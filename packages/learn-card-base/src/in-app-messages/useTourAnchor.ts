@@ -11,7 +11,7 @@ const inViewport = (rect: TourRect): boolean =>
     rect.top < window.innerHeight;
 
 const MISSING_ANCHOR_TIMEOUT_MS = 3_000;
-const CROSS_ROUTE_TIMEOUT_MS = 20_000;
+const INITIAL_OR_NAVIGATION_TIMEOUT_MS = 20_000;
 
 const findTourAnchor = (id: string): HTMLElement | undefined => {
     // The same control can exist in cached Ionic pages and responsive navigation.
@@ -66,7 +66,7 @@ export const useTourAnchor = (
         }
         let element: HTMLElement | undefined;
         let missingSince = Date.now();
-        const navigationDeadline = missingSince + CROSS_ROUTE_TIMEOUT_MS;
+        const initialDeadline = missingSince + INITIAL_OR_NAVIGATION_TIMEOUT_MS;
         let hasResolved = false;
         let timer: ReturnType<typeof setTimeout>;
         let frame = 0;
@@ -126,11 +126,11 @@ export const useTourAnchor = (
                 );
             } else {
                 setTarget(null);
-                // A route may commit before its lazy content renders. Give the first
-                // cross-route target a bounded window for both navigation and rendering.
+                // The current route can commit before lazy content renders. Bound the
+                // first target and navigation waits without delaying later missing targets.
                 const timedOut =
-                    shouldNavigate && !hasResolved
-                        ? Date.now() >= navigationDeadline
+                    (index === 0 || shouldNavigate) && !hasResolved
+                        ? Date.now() >= initialDeadline
                         : Date.now() - missingSince >= MISSING_ANCHOR_TIMEOUT_MS;
                 if (timedOut) {
                     callbacks.current.onMissing();

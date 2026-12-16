@@ -94,10 +94,52 @@ describe('useTourAnchor navigation', () => {
         expect(onMissing).not.toHaveBeenCalled();
     });
 
-    it('times out a missing anchor on the current route after three seconds', () => {
+    it('waits for the first anchor on the already committed route', () => {
+        router.location = { ...router.location, pathname: '/launchpad', key: 'destination' };
+        const missing = vi.fn();
+        const { result } = renderHook(() =>
+            useTourAnchor(0, step, true, prefixes, vi.fn(), missing)
+        );
+        act(() => vi.advanceTimersByTime(3_500));
+        expect(missing).not.toHaveBeenCalled();
+        const anchor = addAnchor();
+        act(() => vi.advanceTimersByTime(200));
+        expect(result.current?.element).toBe(anchor);
+    });
+
+    it('bounds the initial same-route wait to 20 seconds', () => {
         router.location = { ...router.location, pathname: '/launchpad', key: 'destination' };
         const missing = vi.fn();
         renderHook(() => useTourAnchor(0, step, true, prefixes, vi.fn(), missing));
+        act(() => vi.advanceTimersByTime(19_900));
+        expect(missing).not.toHaveBeenCalled();
+        act(() => vi.advanceTimersByTime(100));
+        expect(missing).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for a slowly mounted initial target without an explicit route', () => {
+        const missing = vi.fn();
+        const { result } = renderHook(() =>
+            useTourAnchor(
+                0,
+                { anchor: 'nav.apps', title: 'Your apps' },
+                true,
+                prefixes,
+                vi.fn(),
+                missing
+            )
+        );
+        act(() => vi.advanceTimersByTime(3_500));
+        expect(missing).not.toHaveBeenCalled();
+        const anchor = addAnchor();
+        act(() => vi.advanceTimersByTime(200));
+        expect(result.current?.element).toBe(anchor);
+    });
+
+    it('times out a later missing anchor on the current route after three seconds', () => {
+        router.location = { ...router.location, pathname: '/launchpad', key: 'destination' };
+        const missing = vi.fn();
+        renderHook(() => useTourAnchor(1, step, true, prefixes, vi.fn(), missing));
         act(() => vi.advanceTimersByTime(3100));
         expect(missing).toHaveBeenCalledTimes(1);
     });
