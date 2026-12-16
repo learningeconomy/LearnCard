@@ -157,6 +157,7 @@ export const ShareLinkCreate = ({
     const [notifyOnView, setNotifyOnView] = useState(editShare?.notifyOnView ?? false);
     const [copied, setCopied] = useState(false);
     const [publicationStarted, setPublicationStarted] = useState(false);
+    const [retryingEndorsements, setRetryingEndorsements] = useState(false);
     const prepared = useRef<PreparedShare | PreparedShareUpdate>(undefined);
     const editRecovery = useRef<ShareRecoveryPlaintext>(undefined);
     const operation = useRef<{ id: string; operationId: string }>(undefined);
@@ -407,6 +408,24 @@ export const ShareLinkCreate = ({
         } finally {
             busy.current = false;
             if (alive.current) setLoading(false);
+        }
+    };
+
+    const retryEndorsements = async () => {
+        const draft = prepared.current;
+        if (busy.current || publicationStarted || !draft?.retryEndorsements) return;
+        busy.current = true;
+        setRetryingEndorsements(true);
+        try {
+            const wallet = shareWallet(await walletRef.current());
+            if (!alive.current || wallet.id.did() !== draft.ownerDid) return;
+            await draft.retryEndorsements(wallet);
+            draft.retryEndorsements = undefined;
+        } catch {
+            // Keep the warning and the same preview available for another attempt.
+        } finally {
+            busy.current = false;
+            if (alive.current) setRetryingEndorsements(false);
         }
     };
 
@@ -942,6 +961,30 @@ export const ShareLinkCreate = ({
                     )}
                     {step === 'preview' && prepared.current && (
                         <div className="space-y-v3-5">
+                            {prepared.current.retryEndorsements && (
+                                <div
+                                    role="alert"
+                                    className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-900"
+                                >
+                                    <p>{m['shareLinks.endorsementsUnavailable']()}</p>
+                                    {!publicationStarted && (
+                                        <button
+                                            type="button"
+                                            className={`${secondary} mt-3 bg-white`}
+                                            disabled={retryingEndorsements || loading}
+                                            onClick={() => void retryEndorsements()}
+                                        >
+                                            {retryingEndorsements ? (
+                                                <Busy>
+                                                    {m['shareLinks.retryingEndorsements']()}
+                                                </Busy>
+                                            ) : (
+                                                m['shareLinks.retry']()
+                                            )}
+                                        </button>
+                                    )}
+                                </div>
+                            )}
                             <ShareLinkPreview
                                 heading={m['shareLinks.previewHeading']()}
                                 title={prepared.current.input.title ?? editShare?.title ?? title}
@@ -1078,7 +1121,7 @@ export const ShareLinkCreate = ({
                         </button>
                     ) : step === 'preview' ? (
                         <button
-                            disabled={loading || publicationStarted}
+                            disabled={loading || publicationStarted || retryingEndorsements}
                             className={`${secondary} inline-flex items-center justify-center gap-2`}
                             onClick={() => {
                                 prepared.current = undefined;
@@ -1140,7 +1183,12 @@ export const ShareLinkCreate = ({
                     {step === 'preview' && (
                         <button
                             className={primary}
-                            disabled={loading || !prepared.current || passcodeIsInvalid}
+                            disabled={
+                                loading ||
+                                retryingEndorsements ||
+                                !prepared.current ||
+                                passcodeIsInvalid
+                            }
                             onClick={() => void publish()}
                         >
                             {loading ? (

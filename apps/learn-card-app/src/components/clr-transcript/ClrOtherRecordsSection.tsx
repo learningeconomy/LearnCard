@@ -8,6 +8,7 @@ import ClrAlignmentList from './ClrAlignmentList';
 import ClrRelationshipChips from './ClrRelationshipChips';
 import ClrTranscriptEvidenceList from './ClrTranscriptEvidenceList';
 import ClrResultWithScaleList from './ClrResultWithScaleList';
+import { ClrRecordEndorsementCount } from '../clr-renderer/ClrRecordEndorsementCount';
 
 /** Keeps mixed and nonacademic children visible alongside the transcript's academic records. */
 export const ClrOtherRecordsSection = ({
@@ -46,19 +47,22 @@ export const ClrOtherRecordsSection = ({
                     key={other.sourceCredentialId}
                     className="space-y-v3-3 rounded-[20px] border border-grayscale-200 bg-white p-4"
                 >
-                    <h4 className="text-base font-semibold text-grayscale-900">
-                        {onSelectRecord ? (
-                            <button
-                                type="button"
-                                className="text-left hover:underline"
-                                onClick={() => onSelectRecord(other.sourceCredentialId)}
-                            >
-                                {other.name?.value || m['clrTranscript.details.record']()}
-                            </button>
-                        ) : (
-                            other.name?.value || m['clrTranscript.details.record']()
-                        )}
-                    </h4>
+                    <div className="flex items-start justify-between gap-2">
+                        <h4 className="text-base font-semibold text-grayscale-900">
+                            {onSelectRecord ? (
+                                <button
+                                    type="button"
+                                    className="text-left hover:underline"
+                                    onClick={() => onSelectRecord(other.sourceCredentialId)}
+                                >
+                                    {other.name?.value || m['clrTranscript.details.record']()}
+                                </button>
+                            ) : (
+                                other.name?.value || m['clrTranscript.details.record']()
+                            )}
+                        </h4>
+                        <ClrRecordEndorsementCount recordId={other.sourceCredentialId} />
+                    </div>
                     {other.description?.value && (
                         <p className="text-sm leading-relaxed text-grayscale-600">
                             {other.description.value}

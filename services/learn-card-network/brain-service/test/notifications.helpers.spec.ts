@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONTRACT_REFERRAL_UPDATED_NOTIFICATION, type LCNNotification } from '@learncard/types';
+import * as learnCardHelpers from '@helpers/learnCard.helpers';
+import * as notificationTransport from '@helpers/notification-webhook-fetch.helpers';
 
 import {
     parseNotificationWebhookResponse,
@@ -18,6 +20,72 @@ const referralNotification: LCNNotification = {
     webhookUrl: 'https://external.example.test/explicit-webhook',
     data: { metadata: { type: CONTRACT_REFERRAL_UPDATED_NOTIFICATION } },
 };
+
+describe('notification recipient DIDs', () => {
+    beforeEach(() => {
+        vi.stubEnv('DOMAIN_NAME', 'localhost%3A3000');
+        vi.stubEnv('IS_OFFLINE', 'true');
+        vi.spyOn(learnCardHelpers, 'getDidWebLearnCard').mockResolvedValue({
+            invoke: { getDidAuthVp: async () => 'synthetic-did-auth' },
+        } as unknown as Awaited<ReturnType<typeof learnCardHelpers.getDidWebLearnCard>>);
+        vi.spyOn(notificationTransport, 'fetchNotificationWebhook').mockResolvedValue(
+            new Response('true')
+        );
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllEnvs();
+    });
+
+    const delivered = async (notification: LCNNotification): Promise<LCNNotification> => {
+        await expect(sendNotification(notification)).resolves.toBe(true);
+        const transport = vi.mocked(notificationTransport.fetchNotificationWebhook);
+        expect(transport).toHaveBeenCalledOnce();
+        return JSON.parse(String(transport.mock.calls[0]![1].body)) as LCNNotification;
+    };
+
+    const makeNotification = (type: LCNNotification['type']): LCNNotification => ({
+        type,
+        webhookUrl: 'http://localhost:8820/issuer',
+        to: { did: 'did:key:issuer' },
+        from: { did: 'did:key:learner' },
+    });
+
+    describe.each(['ISSUANCE_CLAIMED', 'ISSUANCE_DELIVERED', 'ISSUANCE_ERROR'] as const)(
+        '%s',
+        type => {
+            it.each([undefined, ''])(
+                'preserves an explicit DID with profileId %j',
+                async profileId => {
+                    const notification = makeNotification(type);
+                    notification.to = { did: 'did:key:issuer', profileId };
+                    const payload = await delivered(notification);
+                    expect(payload.to).toMatchObject({ did: 'did:key:issuer' });
+                    expect(payload.from).toEqual({ did: 'did:key:learner' });
+                }
+            );
+        }
+    );
+
+    it.each(['BOOST_RECEIVED', 'CONSENT_FLOW_TRANSACTION'] as const)(
+        'retains profile-based normalization for %s',
+        async type => {
+            const notification = makeNotification(type);
+            notification.to = { did: 'did:key:recipient', profileId: 'recipient' };
+            notification.from = { did: 'did:key:sender', profileId: 'sender' };
+            const payload = await delivered(notification);
+            expect(payload.to).toMatchObject({ did: 'did:web:localhost%3A3000:users:recipient' });
+            expect(payload.from).toMatchObject({ did: 'did:web:localhost%3A3000:users:sender' });
+        }
+    );
+
+    it('preserves DID-only recipients for other notification types', async () => {
+        const notification = makeNotification('BOOST_RECEIVED');
+        notification.to = { did: 'did:key:recipient' };
+        expect((await delivered(notification)).to).toEqual({ did: 'did:key:recipient' });
+    });
+});
 
 describe('parseNotificationWebhookResponse', () => {
     afterEach(() => {

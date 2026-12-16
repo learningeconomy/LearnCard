@@ -1,4 +1,13 @@
 {
+    "apiTokenScopes": {
+        "referrer": "Integración de derivaciones",
+        "referrerDescription": "Envía derivaciones, consulta solicitudes y lee resultados permitidos por el consentimiento.",
+        "contractDataRead": "Datos del contrato (lectura)",
+        "contractDataReadDescription": "Lee resultados consentidos; no permite consultar solicitudes.",
+        "custom": "Permisos personalizados",
+        "customDescription": "Introduce solo los permisos necesarios para este token, separados por espacios.",
+        "invalid": "Usa permisos válidos con formato recurso:acción, separados por espacios."
+    },
     "wagePresentation": {
         "unitWithCurrency": "{{unit}} · {{currency}}",
         "sourceLabel": "Fuente: {{source}}",
@@ -499,6 +508,7 @@
     },
     "clrTranscript": {
         "credits": {
+            "sectionTitle": "Créditos",
             "earnedNotSuppliedAria": "No se han proporcionado los créditos obtenidos",
             "earnedNotSupplied": "Obtenidos —",
             "earnedQuantity": "{{value}} obtenidos",
@@ -4164,6 +4174,7 @@
             "deleteCredentialError": "Error al eliminar credencial: no se pudo ubicar el ID del registro.",
             "shareLinkCopied": "Enlace para compartir copiado al portapapeles",
             "shareLinkCopyFailed": "No se pudo copiar el enlace para compartir",
+            "clrEndorsementsUnavailable": "Tu enlace funciona, pero no se pudieron añadir los respaldos de los logros incluidos.",
             "shareLinkGenerationFailed": "No pudimos crear un enlace para compartir. Inténtalo de nuevo.",
             "templateIdCopied": "ID de plantilla copiado al portapapeles",
             "templateIdCopyFailed": "No se pudo copiar el ID de plantilla",
@@ -4573,6 +4584,8 @@
     },
     "base": {
         "inAppMessages": {
+            "skip": "Omitir",
+            "tourProgress": "{{current}} de {{total}}",
             "next": "Siguiente",
             "previous": "Anterior",
             "done": "Listo",
@@ -4882,6 +4895,26 @@
         }
     },
     "endorsement": {
+        "child": {
+            "title": "Avales",
+            "count": "Avales: {{count}}",
+            "wholeRecordTitle": "Avales de todo el historial de aprendizaje",
+            "requested": "<0>{{name}}</0> te ha pedido que avales un solo elemento de su historial de aprendizaje.",
+            "partOf": "Parte de {{title}}",
+            "issuedBy": "Emitido por {{issuer}}",
+            "supportingEvidence": "Evidencia de respaldo",
+            "unavailable": "No puedes solicitar un aval para este elemento.",
+            "view": "Ver aval",
+            "entryActions": "Acciones para el aval de {{name}}",
+            "show": "Mostrar aval",
+            "hide": "Ocultar aval",
+            "delete": "Eliminar aval…",
+            "confirmDelete": "¿Eliminar el aval de {{name}}?",
+            "unknownEndorser": "Persona que avala desconocida",
+            "saveFailed": "No pudimos actualizar este aval. Inténtalo de nuevo.",
+            "publishFailed": "Aval aceptado. No pudimos confirmar si se ve en los enlaces. Comprueba la visibilidad desde el elemento.",
+            "loadFailed": "No pudimos cargar los avales. Inténtalo de nuevo."
+        },
         "optional": "Opcional",
         "button": {
             "request": "Solicitar aval"
@@ -4943,10 +4976,12 @@
         "request": {
             "header": {
                 "title": "Solicitud de aval",
-                "text": "Envía una solicitud a alguien que pueda dar fe de tu {{categoryType}}, <0>{{title}}</0>."
+                "text": "Envía una solicitud a alguien que pueda dar fe de tu {{categoryType}}, <0>{{title}}</0>.",
+                "childText": "Envía una solicitud a alguien que pueda dar fe de <0>{{title}}</0>."
             },
             "options": {
                 "howToSend": "¿Cómo quieres enviarlo?",
+                "childDisclosure": "Este enlace comparte esta credencial y el título de su historial de aprendizaje, pero no el resto del historial.",
                 "copyLink": "Copiar enlace",
                 "generating": "Generando...",
                 "getCode": "Obtener código",
@@ -5017,6 +5052,7 @@
             "confirm": "Sí, eliminar"
         },
         "viewRequest": {
+            "dismiss": "Descartar",
             "ok": "Aceptar",
             "errorOpening": "No pudimos abrir esta credencial. Inténtalo de nuevo."
         }
@@ -10862,6 +10898,8 @@
         "preview": "Vista previa",
         "preparing": "Preparando la vista previa…",
         "previewTitle": "Revisa antes de publicar",
+        "endorsementsUnavailable": "No se pudieron incluir algunos respaldos de los elementos. Puedes publicar el enlace sin ellos.",
+        "retryingEndorsements": "Añadiendo respaldos…",
         "previewHint": "Esto es exactamente lo que verá el destinatario. Aún no se ha publicado nada.",
         "previewHeading": "Vista previa del destinatario",
         "edit": "Editar",

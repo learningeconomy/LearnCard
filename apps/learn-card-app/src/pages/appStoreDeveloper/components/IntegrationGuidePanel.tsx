@@ -26,17 +26,18 @@ import {
     Sparkles,
     Award,
 } from 'lucide-react';
-import { getLogger } from 'learn-card-base';
-const log = getLogger('integration-guide-panel');
+import { Clipboard } from '@capacitor/clipboard';
+import { getLogger, useWallet, useToast, ToastTypeEnum, useConfirmation } from 'learn-card-base';
 
+import { API_TOKEN_SCOPES } from '../../../helpers/apiTokenScopes';
 import * as m from '../../../paraglide/messages.js';
 import { OBv3CredentialBuilder } from '../../../components/credentials/OBv3CredentialBuilder';
-import { Clipboard } from '@capacitor/clipboard';
 import { CodeBlock } from './CodeBlock';
 
-import { useWallet, useToast, ToastTypeEnum, useConfirmation } from 'learn-card-base';
 import type { AppPermission } from '../types';
 import { getAppBaseUrl, getResolvedTenantConfig } from '../../../config/bootstrapTenantConfig';
+
+const log = getLogger('integration-guide-panel');
 
 type AuthGrant = {
     id: string;
@@ -86,28 +87,33 @@ const StepCard: React.FC<{
 const getScopeOptions = () => [
     {
         label: m['developerPortal.integrationGuide.scopeOptions.fullAccess'](),
-        value: '*:*',
+        value: API_TOKEN_SCOPES.full,
         description: m['developerPortal.integrationGuide.scopeOptions.fullAccessDesc'](),
     },
     {
         label: m['developerPortal.integrationGuide.scopeOptions.readOnly'](),
-        value: '*:read',
+        value: API_TOKEN_SCOPES.read,
         description: m['developerPortal.integrationGuide.scopeOptions.readOnlyDesc'](),
     },
     {
         label: m['developerPortal.integrationGuide.scopeOptions.profileMgmt'](),
-        value: 'profile:* profileManager:*',
+        value: API_TOKEN_SCOPES.profiles,
         description: m['developerPortal.integrationGuide.scopeOptions.profileMgmtDesc'](),
     },
     {
         label: m['developerPortal.integrationGuide.scopeOptions.credMgmt'](),
-        value: 'credential:* presentation:* boosts:*',
+        value: API_TOKEN_SCOPES.credentials,
         description: m['developerPortal.integrationGuide.scopeOptions.credMgmtDesc'](),
     },
     {
         label: m['developerPortal.integrationGuide.scopeOptions.contracts'](),
-        value: 'contracts:*',
+        value: API_TOKEN_SCOPES.contracts,
         description: m['developerPortal.integrationGuide.scopeOptions.contractsDesc'](),
+    },
+    {
+        label: m['apiTokenScopes.referrer'](),
+        value: API_TOKEN_SCOPES.referrer,
+        description: m['apiTokenScopes.referrerDescription'](),
     },
 ];
 

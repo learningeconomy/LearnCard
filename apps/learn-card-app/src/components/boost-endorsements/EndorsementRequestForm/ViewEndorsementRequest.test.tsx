@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
     readCredential: vi.fn(),
     useGetCredentialWithEdits: vi.fn(() => ({ credentialWithEdits: undefined })),
     verifyCredential: vi.fn(),
+    verifyChild: vi.fn(),
+    footer: vi.fn(),
 }));
 
 vi.mock('react-router', () => ({ useLocation: () => ({}) }));
@@ -24,8 +26,18 @@ vi.mock('learn-card-base/helpers/walletHelpers', () => ({
         invoke: { verifyCredential: mocks.verifyCredential },
     }),
 }));
+vi.mock('./clrChildInvitation', () => ({ verifyClrChildInvitation: mocks.verifyChild }));
+vi.mock('../../clr-renderer/clrChildEndorsementTarget', () => ({
+    isClrChildEndorsementTargetId: (id: unknown) =>
+        typeof id === 'string' && /^urn:learncard:clr-child:sha256:[a-f0-9]{64}$/.test(id),
+}));
 vi.mock('../EndorsementForm/EndorsementFormHeader', () => ({ default: () => null }));
-vi.mock('../EndorsementsList/EndorsementReviewFooter', () => ({ default: () => null }));
+vi.mock('../EndorsementsList/EndorsementReviewFooter', () => ({
+    default: (props: unknown) => {
+        mocks.footer(props);
+        return null;
+    },
+}));
 vi.mock('../EndorsementsList/EndorsementFullView', () => ({ default: () => null }));
 vi.mock('../EndorsementForm/EndorsementFormBoostPreviewCard', () => ({ default: () => null }));
 vi.mock('../boost-endorsement.helpers', () => ({
@@ -47,6 +59,7 @@ describe('ViewEndorsementRequest', () => {
         vi.clearAllMocks();
         mocks.readCredential.mockResolvedValue({ verifiableCredential: credential });
         mocks.verifyCredential.mockResolvedValue([]);
+        mocks.verifyChild.mockResolvedValue(undefined);
     });
 
     it('does not pass the encrypted presentation URI as a Boost edit fallback', async () => {
@@ -60,5 +73,27 @@ describe('ViewEndorsementRequest', () => {
         expect(
             mocks.useGetCredentialWithEdits.mock.calls.every(arguments_ => arguments_.length === 1)
         ).toBe(true);
+    });
+
+    it('fails closed when a signed child subject has missing request metadata', async () => {
+        const target = `urn:learncard:clr-child:sha256:${'a'.repeat(64)}`;
+        const onVerifiedChildTarget = vi.fn();
+        render(
+            <ViewEndorsementRequest
+                sharedLink={{ uri: storageUri, seed: 'seed', pin: '1234' }}
+                endorsementVC={{ credentialSubject: [{ id: target }] } as never}
+                onVerifiedChildTarget={onVerifiedChildTarget}
+            />
+        );
+        await waitFor(() => expect(mocks.verifyChild).toHaveBeenCalled());
+        expect(mocks.footer).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                isApprovalUnavailable: true,
+                showDeleteButton: false,
+            })
+        );
+        expect(onVerifiedChildTarget).not.toHaveBeenCalledWith(
+            expect.objectContaining({ id: target })
+        );
     });
 });
