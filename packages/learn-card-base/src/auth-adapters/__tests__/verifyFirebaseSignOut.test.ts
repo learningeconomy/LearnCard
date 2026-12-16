@@ -66,7 +66,7 @@ describe('Firebase sign-out persistence verification', () => {
             if (remaining) {
                 expect(logs.warn).toHaveBeenCalledWith(
                     'Firebase persisted sign-in remains after sign-out',
-                    { liveAuthUserPresent: false }
+                    { report: true, liveAuthUserPresent: false }
                 );
             } else {
                 expect(logs.info).toHaveBeenCalledWith(

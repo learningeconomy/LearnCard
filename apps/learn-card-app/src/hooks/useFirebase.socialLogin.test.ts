@@ -405,6 +405,26 @@ describe('useFirebase social login hardening', () => {
         expect(mocks.presentAlert).toHaveBeenCalledWith('Something went wrong. Please try again.');
     });
 
+    it.each([
+        [{ code: 'network-request-failed' }, 'network'],
+        [new Error('missing initial state'), 'missing_initial_state'],
+        [new Error('INTERNAL ASSERTION FAILED'), 'provider_internal'],
+    ] as const)('keeps Google startup failure %s out of error reporting', async (error, reason) => {
+        mocks.googleSignIn.mockRejectedValueOnce(error);
+        const { result } = renderHook(() => useFirebase());
+
+        await act(async () => {
+            await result.current.googleLogin();
+        });
+
+        expect(mocks.newModal).toHaveBeenCalledOnce();
+        expect(mocks.logWarn).toHaveBeenCalledWith(
+            'Google login did not complete',
+            expect.objectContaining({ failureReason: reason })
+        );
+        expect(mocks.logError).not.toHaveBeenCalled();
+    });
+
     it('shows feedback when Google returns without a user', async () => {
         mocks.googleSignIn.mockRejectedValue(new Error('No authenticated user after sign-in'));
 

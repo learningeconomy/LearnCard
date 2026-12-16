@@ -407,19 +407,19 @@ export const useFirebase = () => {
                 return false;
             }
 
+            const showStartupHelp =
+                failureReason === 'network' ||
+                failureReason === 'missing_initial_state' ||
+                failureReason === 'provider_internal';
             const code = getExpectedFirebaseAuthCode(error);
-            if (code) {
-                log.warn('Google login did not complete', { code });
+            if (code || showStartupHelp) {
+                log.warn('Google login did not complete', { failureReason, code });
             } else {
                 log.error('Google login failed', {
                     failureReason,
                     hasProviderCode: Boolean(errorCode),
                 });
             }
-            const showStartupHelp =
-                failureReason === 'network' ||
-                failureReason === 'missing_initial_state' ||
-                failureReason === 'provider_internal';
             presentGoogleHelpModal(
                 showStartupHelp
                     ? m['login.social.googleStartFailed']()

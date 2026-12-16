@@ -133,6 +133,7 @@ export async function clearPlatformPrivateKey(): Promise<void> {
             );
         });
     } catch (error) {
-        log.warn('clearPlatformPrivateKey: sqlite error', error, { report: true });
+        // Logout may already have cleared or deleted the database.
+        log.warn('clearPlatformPrivateKey: sqlite error', error);
     }
 }
