@@ -31,7 +31,6 @@ import {
 } from './config';
 import {
     readPersonalSendGrant,
-    recognitionPersonalProfileId,
     revokePersonalSendGrant,
     type RecognitionPersonalSendGrant,
 } from './personalSendGrant';
