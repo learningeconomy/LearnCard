@@ -143,11 +143,13 @@ const contentBindingFor = (
     ownerEncryptedRecovery: Record<string, unknown>
 ): {
     contentHash: string;
+    envelopeIv: string;
     contentBytes: number;
     recoveryHash: string;
     recoveryBytes: number;
 } => ({
     contentHash: computeShareLinkPayloadHash({ envelope, ownerEncryptedRecovery }),
+    envelopeIv: envelope.iv,
     ...measurementFor(envelope, ownerEncryptedRecovery),
 });
 

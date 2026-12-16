@@ -630,8 +630,6 @@ export const profilesRouter = t.router({
                     });
                 }
 
-                await deleteDidDocForProfile(profileId);
-
                 actualUpdates.profileId = transformProfileId(profileId);
             }
 
@@ -686,7 +684,15 @@ export const profilesRouter = t.router({
                 actualUpdates.highlightedCredentials = highlightedCredentials;
             if (typeof approved === 'boolean') actualUpdates.approved = approved;
 
-            return updateProfile(profile, actualUpdates);
+            const updated = await updateProfile(profile, actualUpdates);
+            if (updated && actualUpdates.profileId) {
+                await Promise.all([
+                    deleteDidDocForProfile(profile.profileId),
+                    deleteDidDocForProfile(actualUpdates.profileId),
+                ]);
+            }
+
+            return updated;
         }),
 
     deleteProfile: profileRoute

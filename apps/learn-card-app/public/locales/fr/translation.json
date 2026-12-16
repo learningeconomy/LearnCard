@@ -1,4 +1,13 @@
 {
+    "apiTokenScopes": {
+        "referrer": "Intégration des orientations",
+        "referrerDescription": "Envoyez des orientations, consultez les demandes et lisez les résultats autorisés par le consentement.",
+        "contractDataRead": "Données du contrat (lecture)",
+        "contractDataReadDescription": "Lisez les résultats consentis ; ne permet pas de consulter les demandes.",
+        "custom": "Autorisations personnalisées",
+        "customDescription": "Saisissez uniquement les autorisations nécessaires à ce jeton, séparées par des espaces.",
+        "invalid": "Utilisez des autorisations valides au format ressource:action, séparées par des espaces."
+    },
     "wagePresentation": {
         "unitWithCurrency": "{{unit}} · {{currency}}",
         "sourceLabel": "Source : {{source}}",
@@ -499,6 +508,7 @@
     },
     "clrTranscript": {
         "credits": {
+            "sectionTitle": "Crédits",
             "earnedNotSuppliedAria": "Crédits obtenus non renseignés",
             "earnedNotSupplied": "Obtenus —",
             "earnedQuantity": "{{value}} obtenus",
@@ -655,14 +665,24 @@
     },
     "recognitionConnect": {
         "heading": "Connecter Recognition",
-        "primaryProfileRequired": "Utilisez votre profil LearnCard principal pour connecter une organisation.",
+        "primaryProfileRequired": "Utilisez votre profil LearnCard principal pour continuer.",
         "switchToPrimaryProfile": "Passer au profil principal",
         "switchingProfile": "Changement de profil…",
         "switchProfileError": "Impossible de changer de profil. Réessayez.",
-        "profileRequired": "Configurez votre profil LearnCard avant de connecter une organisation.",
+        "profileRequired": "Configurez votre profil LearnCard avant de connecter une application de chat.",
         "loadMoreOrganizations": "Afficher plus d’organisations",
         "loadMoreBadges": "Afficher plus de badges",
         "description": "{{app}} peut préparer des nominations pour le badge que vous choisissez. Une personne examine et approuve chaque nomination avant que son destinataire puisse accepter le badge.",
+        "sessionAwardHeading": "Gagnez un badge dans le chat",
+        "sessionAwardDescription": "{{app}} peut vous proposer le badge « {{badge}} » de {{organization}} si vous remplissez les critères. Vous décidez de l’accepter ou non.",
+        "allowSessionAward": "Autoriser les propositions de badges",
+        "sessionDesignHeading": "Gagnez de nouveaux badges dans le chat",
+        "sessionDesignChatApp": "Application de chat",
+        "sessionDesignIssuer": "Émetteur des badges",
+        "sessionDesignDescription": "L’application de chat peut créer des badges de cet émetteur et vous les proposer lorsque vous démontrez une compétence dans le chat. Elle envoie à LearnCard un court résumé de ce que vous avez démontré. LearnCard conserve ce résumé avec la proposition de badge. Vous choisissez les badges que vous souhaitez accepter.",
+        "sessionDesignWeeklyLimit": "Votre limite hebdomadaire de propositions de badges",
+        "allowSessionDesign": "Autoriser la création et les propositions de badges",
+        "allowNominations": "Autoriser la préparation de nominations",
         "invalidRequest": "Ce lien de connexion est invalide ou a expiré. Recommencez depuis votre application de chat.",
         "loading": "Chargement de la demande de connexion…",
         "loadError": "Impossible de charger cette demande. Réessayez ou lancez une nouvelle demande depuis votre application de chat.",
@@ -4154,6 +4174,7 @@
             "deleteCredentialError": "Erreur lors de la suppression de l'accréditation : impossible de localiser l'ID d'enregistrement.",
             "shareLinkCopied": "Lien de partage copié dans le presse-papiers",
             "shareLinkCopyFailed": "Impossible de copier le lien de partage",
+            "clrEndorsementsUnavailable": "Votre lien fonctionne, mais les recommandations des réalisations incluses n’ont pas pu être ajoutées.",
             "shareLinkGenerationFailed": "Nous n’avons pas pu créer de lien de partage. Réessayez.",
             "templateIdCopied": "ID de modèle copié dans le presse-papiers",
             "templateIdCopyFailed": "Impossible de copier l'ID de modèle",
@@ -4563,6 +4584,8 @@
     },
     "base": {
         "inAppMessages": {
+            "skip": "Passer",
+            "tourProgress": "{{current}} sur {{total}}",
             "next": "Suivant",
             "previous": "Précédent",
             "done": "Terminé",
@@ -4872,6 +4895,26 @@
         }
     },
     "endorsement": {
+        "child": {
+            "title": "Recommandations",
+            "count": "Recommandations : {{count}}",
+            "wholeRecordTitle": "Recommandations pour l’ensemble du dossier d’apprentissage",
+            "requested": "<0>{{name}}</0> vous a demandé de recommander un seul élément de son dossier d’apprentissage.",
+            "partOf": "Fait partie de {{title}}",
+            "issuedBy": "Délivré par {{issuer}}",
+            "supportingEvidence": "Justificatifs",
+            "unavailable": "Vous ne pouvez pas demander de recommandation pour cet élément.",
+            "view": "Voir la recommandation",
+            "entryActions": "Actions pour la recommandation de {{name}}",
+            "show": "Afficher la recommandation",
+            "hide": "Masquer la recommandation",
+            "delete": "Supprimer la recommandation…",
+            "confirmDelete": "Supprimer la recommandation de {{name}} ?",
+            "unknownEndorser": "Auteur de la recommandation inconnu",
+            "saveFailed": "Impossible de mettre à jour cette recommandation. Réessayez.",
+            "publishFailed": "Recommandation acceptée. Impossible de confirmer sa visibilité dans les liens. Vérifiez la visibilité depuis l’élément.",
+            "loadFailed": "Impossible de charger les recommandations. Réessayez."
+        },
         "optional": "Facultatif",
         "button": {
             "request": "Demander une recommandation"
@@ -4933,10 +4976,12 @@
         "request": {
             "header": {
                 "title": "Demande de recommandation",
-                "text": "Envoyez une demande à quelqu'un qui peut se porter garant de votre {{categoryType}}, <0>{{title}}</0>."
+                "text": "Envoyez une demande à quelqu'un qui peut se porter garant de votre {{categoryType}}, <0>{{title}}</0>.",
+                "childText": "Envoyez une demande à quelqu’un qui peut attester de <0>{{title}}</0>."
             },
             "options": {
                 "howToSend": "Comment souhaitez-vous l'envoyer ?",
+                "childDisclosure": "Ce lien partage cette attestation et le titre de son dossier d’apprentissage, mais pas le reste du dossier.",
                 "copyLink": "Copier le lien",
                 "generating": "Génération...",
                 "getCode": "Obtenir le code",
@@ -5007,6 +5052,7 @@
             "confirm": "Oui, supprimer"
         },
         "viewRequest": {
+            "dismiss": "Ignorer",
             "ok": "OK",
             "errorOpening": "Nous n’avons pas pu ouvrir cette attestation. Veuillez réessayer."
         }
@@ -10852,6 +10898,8 @@
         "preview": "Aperçu",
         "preparing": "Préparation de l’aperçu…",
         "previewTitle": "Vérifiez avant de publier",
+        "endorsementsUnavailable": "Certaines recommandations n’ont pas pu être ajoutées aux éléments. Vous pouvez quand même publier le lien sans elles.",
+        "retryingEndorsements": "Ajout des recommandations…",
         "previewHint": "Voici exactement ce que verra le destinataire. Rien n’est encore publié.",
         "previewHeading": "Aperçu du destinataire",
         "edit": "Modifier",

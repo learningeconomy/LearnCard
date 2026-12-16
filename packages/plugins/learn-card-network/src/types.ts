@@ -1,4 +1,11 @@
 import type {
+    RegisterClrEndorsementShareInput,
+    GetVisibleClrEndorsementsInput,
+    GetVisibleClrEndorsementCountsInput,
+    VisibleClrEndorsementCounts,
+    SetClrEndorsementVisibilityInput,
+} from '@learncard/types';
+import type {
     ReferralAudienceContractUpdate,
     ReferralAudienceInput,
     ReferralAudienceResult,
@@ -33,6 +40,7 @@ import type {
     SendContractRequestResult,
     ContractRequest,
     ContractSentRequest,
+    PaginatedContractSentRequests,
     ConsentFlowContractRequestForProfile,
     GuardianApprovalRequestStatus,
 } from '@learncard/types';
@@ -467,6 +475,13 @@ export type LearnCardNetworkPluginMethods = {
     resolveShareLink: (id: string, passcode?: string) => Promise<ShareLinkPublicState>;
     getShareLinkContent: (id: string, passcode?: string) => Promise<ShareLinkPublicContentView>;
     acknowledgeShareLinkView: (receipt: string) => Promise<AcknowledgeViewOutput>;
+    registerClrEndorsementShare: (input: RegisterClrEndorsementShareInput) => Promise<{ ok: true }>;
+    getVisibleClrEndorsements: (input: GetVisibleClrEndorsementsInput) => Promise<string[]>;
+    getVisibleClrEndorsementCounts: (
+        input: GetVisibleClrEndorsementCountsInput
+    ) => Promise<VisibleClrEndorsementCounts>;
+    setClrEndorsementVisibility: (input: SetClrEndorsementVisibilityInput) => Promise<{ ok: true }>;
+    getOwnedClrEndorsementVisibility: (targetId: string) => Promise<string[]>;
 
     blockProfile: (profileId: string) => Promise<boolean>;
     unblockProfile: (profileId: string) => Promise<boolean>;
@@ -487,7 +502,11 @@ export type LearnCardNetworkPluginMethods = {
     ) => Promise<boolean>;
     getReceivedCredentials: (from?: string) => Promise<SentCredentialInfo[]>;
     getRevokedCredentials: () => Promise<string[]>;
-    getSentCredentials: (to?: string) => Promise<SentCredentialInfo[]>;
+    /** With a recipient and getEndorsementRequestDigest result, return only that request's delivery. */
+    getSentCredentials: (
+        to?: string,
+        endorsementRequestId?: string
+    ) => Promise<SentCredentialInfo[]>;
     getIncomingCredentials: (from?: string) => Promise<SentCredentialInfo[]>;
     deleteCredential: (uri: string) => Promise<boolean>;
 
@@ -986,8 +1005,14 @@ export type LearnCardNetworkPluginMethods = {
         childProfileId?: string
     ) => Promise<boolean>;
 
-    /** A request addressed to an email has no `profile` until it is accepted. */
+    /** Compatibility array: follows pages, falling back to the legacy array only if paging is unavailable. */
     getContractSentRequests: (contractUri: string) => Promise<ContractSentRequest[]>;
+
+    /** Send order; default 25, maximum 200. Email requests omit `profile` until accepted. */
+    getPaginatedContractSentRequests: (
+        contractUri: string,
+        options?: { limit?: number; cursor?: string }
+    ) => Promise<PaginatedContractSentRequests>;
 
     getRequestStatusForProfile: (
         targetProfileId: string,

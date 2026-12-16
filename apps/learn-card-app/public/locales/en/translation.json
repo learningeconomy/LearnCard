@@ -1,4 +1,13 @@
 {
+    "apiTokenScopes": {
+        "referrer": "Referral Integration",
+        "referrerDescription": "Send referrals, poll requests, and read outcomes permitted by consent.",
+        "contractDataRead": "Contract Data (Read)",
+        "contractDataReadDescription": "Read consented outcomes; does not allow polling requests.",
+        "custom": "Custom scopes",
+        "customDescription": "Enter only the permissions this token needs, separated by spaces.",
+        "invalid": "Use valid resource:action scopes separated by spaces."
+    },
     "wagePresentation": {
         "unitWithCurrency": "{{unit}} · {{currency}}",
         "sourceLabel": "Source: {{source}}",
@@ -542,6 +551,7 @@
     },
     "clrTranscript": {
         "credits": {
+            "sectionTitle": "Credits",
             "earnedNotSuppliedAria": "Earned credits not supplied",
             "earnedNotSupplied": "Earned —",
             "earnedQuantity": "{{value}} earned",
@@ -698,14 +708,24 @@
     },
     "recognitionConnect": {
         "heading": "Connect Recognition",
-        "primaryProfileRequired": "Use your primary LearnCard profile to connect an organization.",
+        "primaryProfileRequired": "Use your primary LearnCard profile to continue.",
         "switchToPrimaryProfile": "Switch to primary profile",
         "switchingProfile": "Switching profile…",
         "switchProfileError": "Couldn’t switch profiles. Try again.",
-        "profileRequired": "Set up your LearnCard profile before connecting an organization.",
+        "profileRequired": "Set up your LearnCard profile before connecting a chat app.",
         "loadMoreOrganizations": "Load more organizations",
         "loadMoreBadges": "Load more badges",
         "description": "{{app}} can draft nominations for the badge you choose. A person still reviews and approves each nomination before the recipient can claim it.",
+        "sessionAwardHeading": "Earn a badge in chat",
+        "sessionAwardDescription": "{{app}} can offer you the “{{badge}}” badge from {{organization}} when you meet its requirements. You choose whether to claim it.",
+        "allowSessionAward": "Allow badge offers",
+        "sessionDesignHeading": "Earn new badges in chat",
+        "sessionDesignChatApp": "Chat app",
+        "sessionDesignIssuer": "Badge issuer",
+        "sessionDesignDescription": "The chat app can create badges from this issuer and offer them to you when you demonstrate a skill in chat. It sends LearnCard a short summary of what you demonstrated, which LearnCard keeps with the offer. You choose whether to claim each badge.",
+        "sessionDesignWeeklyLimit": "Your weekly badge offer limit",
+        "allowSessionDesign": "Allow badge creation and offers",
+        "allowNominations": "Allow draft nominations",
         "invalidRequest": "This connection link is invalid or has expired. Start again from your chat app.",
         "loading": "Loading connection request…",
         "loadError": "Couldn’t load this request. Try again or start a new request from your chat app.",
@@ -4195,6 +4215,7 @@
             "deleteCredentialError": "Error deleting credential: unable to locate record ID.",
             "shareLinkCopied": "Share link copied to clipboard",
             "shareLinkCopyFailed": "Unable to copy share link to clipboard",
+            "clrEndorsementsUnavailable": "Your link works, but endorsements on included achievements could not be added.",
             "shareLinkGenerationFailed": "We couldn’t create a share link. Please try again.",
             "templateIdCopied": "Template ID copied to clipboard",
             "templateIdCopyFailed": "Unable to copy template ID to clipboard",
@@ -4615,6 +4636,8 @@
     },
     "base": {
         "inAppMessages": {
+            "skip": "Skip",
+            "tourProgress": "{{current}} of {{total}}",
             "next": "Next",
             "previous": "Previous",
             "done": "Done",
@@ -4925,6 +4948,26 @@
     },
     "endorsement": {
         "optional": "Optional",
+        "child": {
+            "title": "Endorsements",
+            "count": "Endorsements: {{count}}",
+            "wholeRecordTitle": "Endorsements of the entire learning record",
+            "requested": "<0>{{name}}</0> has requested your endorsement for one item in their learning record.",
+            "partOf": "Part of {{title}}",
+            "issuedBy": "Issued by {{issuer}}",
+            "supportingEvidence": "Supporting evidence",
+            "unavailable": "You can’t request an endorsement for this item.",
+            "view": "View Endorsement",
+            "entryActions": "Actions for {{name}}’s endorsement",
+            "show": "Show endorsement",
+            "hide": "Hide endorsement",
+            "delete": "Delete endorsement…",
+            "confirmDelete": "Delete {{name}}’s endorsement?",
+            "unknownEndorser": "Unknown endorser",
+            "saveFailed": "Couldn’t update this endorsement. Try again.",
+            "publishFailed": "Endorsement accepted. Couldn’t confirm that it’s visible on links. Check its visibility from the item.",
+            "loadFailed": "Couldn’t load endorsements. Try again."
+        },
         "button": {
             "request": "Request Endorsement"
         },
@@ -4985,10 +5028,12 @@
         "request": {
             "header": {
                 "title": "Endorsement Request",
-                "text": "Send a request to someone who can vouch for your {{categoryType}}, <0>{{title}}</0>."
+                "text": "Send a request to someone who can vouch for your {{categoryType}}, <0>{{title}}</0>.",
+                "childText": "Send a request to someone who can vouch for <0>{{title}}</0>."
             },
             "options": {
                 "howToSend": "How do you want to send it?",
+                "childDisclosure": "This link shares this credential and the title of its learning record, but not the rest of the record.",
                 "copyLink": "Copy Link",
                 "generating": "Generating...",
                 "getCode": "Get Code",
@@ -5059,6 +5104,7 @@
             "confirm": "Yes, Delete"
         },
         "viewRequest": {
+            "dismiss": "Dismiss",
             "ok": "OK",
             "errorOpening": "We couldn't open this credential. Please try again."
         }
@@ -10904,6 +10950,8 @@
         "preview": "Preview",
         "preparing": "Preparing preview…",
         "previewTitle": "Review before publishing",
+        "endorsementsUnavailable": "Some item endorsements couldn’t be included. You can still publish the link without them.",
+        "retryingEndorsements": "Adding endorsements…",
         "previewHint": "This is exactly what the recipient will see. Nothing is published yet.",
         "previewHeading": "Recipient preview",
         "edit": "Edit",

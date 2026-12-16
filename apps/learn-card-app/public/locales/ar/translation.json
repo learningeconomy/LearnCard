@@ -1,4 +1,13 @@
 {
+    "apiTokenScopes": {
+        "referrer": "تكامل الإحالات",
+        "referrerDescription": "أرسل الإحالات وتابع الطلبات واقرأ النتائج المسموح بها بموجب الموافقة.",
+        "contractDataRead": "بيانات العقد (قراءة)",
+        "contractDataReadDescription": "قراءة النتائج الموافق عليها؛ لا يسمح بمتابعة الطلبات.",
+        "custom": "صلاحيات مخصصة",
+        "customDescription": "أدخل الصلاحيات التي يحتاجها هذا الرمز فقط، مفصولة بمسافات.",
+        "invalid": "استخدم صلاحيات صالحة بتنسيق المورد:الإجراء، مفصولة بمسافات."
+    },
     "wagePresentation": {
         "unitWithCurrency": "{{unit}} · {{currency}}",
         "sourceLabel": "المصدر: {{source}}",
@@ -499,6 +508,7 @@
     },
     "clrTranscript": {
         "credits": {
+            "sectionTitle": "الأرصدة",
             "earnedNotSuppliedAria": "لم تُقدَّم معلومات عن الأرصدة المكتسبة",
             "earnedNotSupplied": "المكتسبة —",
             "earnedQuantity": "{{value}} مكتسبة",
@@ -655,14 +665,24 @@
     },
     "recognitionConnect": {
         "heading": "ربط Recognition",
-        "primaryProfileRequired": "استخدم ملفك الشخصي الأساسي في LearnCard لربط مؤسسة.",
+        "primaryProfileRequired": "استخدم ملفك الشخصي الأساسي في LearnCard للمتابعة.",
         "switchToPrimaryProfile": "التبديل إلى الملف الشخصي الأساسي",
         "switchingProfile": "جارٍ تبديل الملف الشخصي…",
         "switchProfileError": "تعذّر تبديل الملف الشخصي. حاول مجددًا.",
-        "profileRequired": "أعدّ ملفك الشخصي في LearnCard قبل ربط مؤسسة.",
+        "profileRequired": "أعدّ ملفك الشخصي في LearnCard قبل ربط تطبيق محادثة.",
         "loadMoreOrganizations": "تحميل المزيد من المؤسسات",
         "loadMoreBadges": "تحميل المزيد من الشارات",
         "description": "يمكن لتطبيق {{app}} إعداد ترشيحات للشارة التي تختارها. يراجع شخص كل ترشيح ويوافق عليه قبل أن يتمكن المستلم من قبول الشارة.",
+        "sessionAwardHeading": "اكسب شارة في المحادثة",
+        "sessionAwardDescription": "يمكن لتطبيق {{app}} أن يعرض عليك شارة «{{badge}}» من {{organization}} عند استيفاء متطلباتها. وأنت تختار ما إذا كنت تريد قبولها.",
+        "allowSessionAward": "السماح بعروض الشارات",
+        "sessionDesignHeading": "اكسب شارات جديدة في المحادثة",
+        "sessionDesignChatApp": "تطبيق المحادثة",
+        "sessionDesignIssuer": "جهة إصدار الشارات",
+        "sessionDesignDescription": "يمكن لتطبيق المحادثة إنشاء شارات من جهة الإصدار هذه وعرضها عليك عندما تُظهر مهارةً في المحادثة. يرسل التطبيق إلى LearnCard ملخصًا قصيرًا لما أظهرته، ويحتفظ LearnCard بالملخص مع عرض الشارة. وأنت تختار ما إذا كنت ستقبل كل شارة.",
+        "sessionDesignWeeklyLimit": "حدّك الأسبوعي لعروض الشارات",
+        "allowSessionDesign": "السماح بإنشاء الشارات وعرضها",
+        "allowNominations": "السماح بإعداد الترشيحات",
         "invalidRequest": "رابط الربط غير صالح أو انتهت صلاحيته. ابدأ من جديد من تطبيق المحادثة.",
         "loading": "جارٍ تحميل طلب الربط…",
         "loadError": "تعذر تحميل هذا الطلب. حاول مرة أخرى أو ابدأ طلبًا جديدًا من تطبيق المحادثة.",
@@ -4154,6 +4174,7 @@
             "deleteCredentialError": "خطأ في حذف بيانات الاعتماد: تعذر تحديد موقع معرف السجل.",
             "shareLinkCopied": "تم نسخ رابط المشاركة إلى الحافظة",
             "shareLinkCopyFailed": "تعذر نسخ رابط المشاركة",
+            "clrEndorsementsUnavailable": "الرابط يعمل، لكن تعذرت إضافة تزكيات الإنجازات المضمنة.",
             "shareLinkGenerationFailed": "تعذر إنشاء رابط للمشاركة. حاول مجددًا.",
             "templateIdCopied": "تم نسخ معرف القالب إلى الحافظة",
             "templateIdCopyFailed": "تعذر نسخ معرف القالب",
@@ -4560,6 +4581,8 @@
     },
     "base": {
         "inAppMessages": {
+            "skip": "تخطّ",
+            "tourProgress": "{{current}} من {{total}}",
             "next": "التالي",
             "previous": "السابق",
             "done": "تم",
@@ -4869,6 +4892,26 @@
         }
     },
     "endorsement": {
+        "child": {
+            "title": "التوصيات",
+            "count": "التوصيات: {{count}}",
+            "wholeRecordTitle": "التوصيات الخاصة بسجل التعلّم كاملاً",
+            "requested": "طلب منك <0>{{name}}</0> تقديم توصية لعنصر واحد في سجلّ التعلّم الخاص به.",
+            "partOf": "جزء من {{title}}",
+            "issuedBy": "صادر عن {{issuer}}",
+            "supportingEvidence": "الأدلة الداعمة",
+            "unavailable": "لا يمكنك طلب توصية لهذا العنصر.",
+            "view": "عرض التوصية",
+            "entryActions": "إجراءات توصية {{name}}",
+            "show": "إظهار التوصية",
+            "hide": "إخفاء التوصية",
+            "delete": "حذف التوصية…",
+            "confirmDelete": "هل تريد حذف توصية {{name}}؟",
+            "unknownEndorser": "مقدّم التوصية غير معروف",
+            "saveFailed": "تعذّر تحديث هذه التوصية. حاول مرة أخرى.",
+            "publishFailed": "تم قبول التوصية. تعذّر تأكيد ظهورها في الروابط. تحقّق من إعدادات ظهورها من العنصر.",
+            "loadFailed": "تعذّر تحميل التوصيات. حاول مرة أخرى."
+        },
         "optional": "اختياري",
         "button": {
             "request": "طلب توصية"
@@ -4930,10 +4973,12 @@
         "request": {
             "header": {
                 "title": "طلب توصية",
-                "text": "أرسل طلبًا إلى شخص يمكنه الإشهاد بـ {{categoryType}} الخاص بك، <0>{{title}}</0>."
+                "text": "أرسل طلبًا إلى شخص يمكنه الإشهاد بـ {{categoryType}} الخاص بك، <0>{{title}}</0>.",
+                "childText": "أرسل طلبًا إلى شخص يمكنه تقديم توصية بشأن <0>{{title}}</0>."
             },
             "options": {
                 "howToSend": "كيف تريد إرسالها؟",
+                "childDisclosure": "يشارك هذا الرابط بيانات الاعتماد هذه وعنوان سجلّ التعلّم الخاص بها، دون بقية محتويات السجل.",
                 "copyLink": "نسخ الرابط",
                 "generating": "جارٍ الإنشاء...",
                 "getCode": "الحصول على الرمز",
@@ -5004,6 +5049,7 @@
             "confirm": "نعم، حذف"
         },
         "viewRequest": {
+            "dismiss": "تجاهل",
             "ok": "حسنًا",
             "errorOpening": "تعذّر فتح بيانات الاعتماد هذه. يُرجى المحاولة مرة أخرى."
         }
@@ -10941,6 +10987,8 @@
         "preview": "معاينة",
         "preparing": "جارٍ إعداد المعاينة…",
         "previewTitle": "راجع قبل النشر",
+        "endorsementsUnavailable": "تعذّر تضمين بعض تزكيات العناصر. لا يزال بإمكانك نشر الرابط من دونها.",
+        "retryingEndorsements": "جارٍ إضافة التزكيات…",
         "previewHint": "هذا بالضبط ما سيراه المستلم. لم يُنشر شيء بعد.",
         "previewHeading": "معاينة المستلم",
         "edit": "تعديل",

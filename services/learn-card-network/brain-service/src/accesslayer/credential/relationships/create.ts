@@ -7,6 +7,7 @@ import { QueryBuilder, BindParam } from 'neogma';
 import { neogma } from '@instance';
 import type { Transaction } from 'neo4j-driver';
 import type { ConsentFlowExternalGrantExpectation } from '@learncard/types';
+import { getSentEndorsementRequestIds } from '@learncard/helpers';
 import { v4 as uuid } from 'uuid';
 
 import {
@@ -41,13 +42,17 @@ export const createSentCredentialRelationship = async (
     integrationId?: string,
     transaction?: Transaction
 ): Promise<void> => {
-    const properties = flattenObject({
+    const properties: Record<string, unknown> = flattenObject({
         to: to.profileId,
         date: new Date().toISOString(),
         ...(metadata ? { metadata } : {}),
         ...(activityId ? { activityId } : {}),
         ...(integrationId ? { integrationId } : {}),
     });
+    // Keep the derived keys on the edge as a Neo4j list, outside caller-controlled metadata.
+    if (metadata?.type === 'endorsement') {
+        properties.endorsementRequestIds = getSentEndorsementRequestIds(metadata);
+    }
 
     // Always write the Profile -> CREDENTIAL_SENT -> Credential edge from the
     // issuer's owner profile. Many existing queries (getBoostRecipients, etc.)

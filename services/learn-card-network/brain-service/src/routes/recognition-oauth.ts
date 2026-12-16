@@ -1,14 +1,23 @@
+import { createHash } from 'node:crypto';
+
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { getAuthGrantById, isAuthGrantAssociatedWithProfile } from '@accesslayer/auth-grant/read';
 import { getBoostById, getBoostsByIds, getOwnedBoostIds } from '@accesslayer/boost/read';
+import { getProfileByProfileId } from '@accesslayer/profile/read';
 import { getManagedServiceProfiles } from '@accesslayer/profile/relationships/read';
+import { getRecognitionOAuthRuntimeEnvironment } from '@environment';
 import { getDidWeb } from '@helpers/did.helpers';
 import { enforceRateLimits } from '@helpers/rateLimit.helpers';
 import { profileRouteWithoutInputCapture, t } from '@routes';
 import { getClaimableRecognitionTemplate } from '@routes/recognition';
 import { isRecognitionControllerDid } from '../recognition/approvalPolicy';
 import { PUBLISHED_RECOGNITION_TEMPLATE_STATUSES } from '../recognition/approvals';
+import {
+    getRecognitionDraftTemplateIds,
+    RECOGNITION_DRAFT_GRANT_PREFIX,
+} from '../recognition/grants';
 import {
     createRecognitionConnection,
     findConsentOrganization,
@@ -17,6 +26,11 @@ import {
 } from '../recognition/oauth/bindings';
 import { getRecognitionOAuthServer } from '../recognition/oauth/runtime';
 import { RecognitionConsentRestartError } from '../recognition/oauth/server';
+import { getConfiguredSessionRecognitionGrantId } from '../recognition/scheduleApprovalPolicy';
+import {
+    getConfiguredSessionDesignGrantId,
+    readSessionDesignGrant,
+} from '../recognition/sessionDesignPolicy';
 import type { ProfileType } from 'types/profile';
 
 const request = z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
@@ -24,6 +38,17 @@ const organizationId = z.string().min(1).max(120);
 const selection = z.object({ organizationId, boostId: z.uuid() });
 const organizationOutput = z.object({ profileId: z.string(), displayName: z.string() });
 const badgeOutput = z.object({ boostId: z.string(), name: z.string() });
+const sessionAwardEnrollmentId = z.string().regex(/^[a-f0-9]{64}$/u);
+const sessionAwardOutput = z.object({
+    enrollmentId: sessionAwardEnrollmentId,
+    organizationName: z.string(),
+    badgeName: z.string(),
+});
+const sessionDesignOutput = z.object({
+    enrollmentId: sessionAwardEnrollmentId,
+    organizationName: z.string(),
+    weeklyLimit: z.number().int().min(1).max(5),
+});
 const nextCursor = z.string().optional();
 const PAGE_SIZE = 30;
 const CANDIDATE_PAGE_SIZE = 50;
@@ -61,6 +86,122 @@ const requireOrganization = async (actor: ProfileType, id: string): Promise<Prof
         throw new TRPCError({ code: 'FORBIDDEN', message: 'You cannot connect this organization' });
     }
     return organization;
+};
+
+type SessionAwardConsent = z.infer<typeof sessionAwardOutput> & { grantId: string };
+
+const readSessionDesignConsent = async (actor: ProfileType, clientId: string) => {
+    const {
+        RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID: organizationId,
+        RECOGNITION_PILOT_CLIENT_ID: enrolledClientId,
+    } = getRecognitionOAuthRuntimeEnvironment();
+    const grantId = getConfiguredSessionDesignGrantId();
+    if (!grantId || !organizationId || clientId !== enrolledClientId) return;
+    const grant =
+        (await readSessionDesignGrant(grantId, actor.did)) ??
+        (await readSessionDesignGrant(grantId));
+    if (
+        !grant ||
+        grant.provider.profileId !== organizationId ||
+        grant.recipient.profileId !== actor.profileId ||
+        grant.recipient.did !== actor.did ||
+        !isRecognitionConsentOrganization(grant.provider)
+    )
+        return;
+
+    const enrollmentId = createHash('sha256')
+        .update(
+            JSON.stringify([
+                'session-design',
+                clientId,
+                grant.id,
+                grant.provider.profileId,
+                grant.provider.did,
+                grant.provider.displayName,
+                grant.recipient.profileId,
+                grant.recipient.did,
+                grant.weeklyLimit,
+                ...(grant.mode === 'staging-opt-in' ? [grant.mode, grant.providerWeeklyLimit] : []),
+            ])
+        )
+        .digest('hex');
+    return {
+        grantId: grant.id,
+        enrollmentId,
+        organizationName: grant.provider.displayName?.trim() || `@${grant.provider.profileId}`,
+        weeklyLimit: grant.weeklyLimit,
+        ...(grant.mode === 'staging-opt-in' && { sessionDesignOptIn: true as const }),
+    };
+};
+
+const readSessionAwardConsent = async (
+    actor: ProfileType,
+    clientId: string
+): Promise<SessionAwardConsent | undefined> => {
+    const {
+        RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID: organizationId,
+        RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID: recipientProfileId,
+        RECOGNITION_PILOT_SESSION_RECIPIENT_DID: recipientDid,
+        RECOGNITION_PILOT_CLIENT_ID: enrolledClientId,
+        RECOGNITION_PILOT_BOOST_ID: boostId,
+    } = getRecognitionOAuthRuntimeEnvironment();
+    const grantId = getConfiguredSessionRecognitionGrantId();
+    if (
+        !grantId ||
+        !organizationId ||
+        !boostId ||
+        actor.profileId !== recipientProfileId ||
+        actor.did !== recipientDid ||
+        clientId !== enrolledClientId
+    ) {
+        return;
+    }
+
+    const [grant, associated, organization, boost] = await Promise.all([
+        getAuthGrantById(grantId),
+        isAuthGrantAssociatedWithProfile(grantId, organizationId),
+        getProfileByProfileId(organizationId),
+        getBoostById(boostId),
+    ]);
+    if (
+        !associated ||
+        !organization ||
+        !isRecognitionConsentOrganization(organization) ||
+        !isRecognitionControllerDid(organization.did) ||
+        !boost ||
+        grant?.status !== 'active' ||
+        !grant.challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX) ||
+        grant.actAs ||
+        (grant.expiresAt && !(Date.parse(grant.expiresAt) > Date.now()))
+    ) {
+        return;
+    }
+    const templateIds = getRecognitionDraftTemplateIds(grant.scope);
+    if (templateIds?.size !== 1 || !templateIds.has(boostId)) return;
+
+    const badge = await getClaimableRecognitionTemplate(boost, organization);
+    if (!badge?.name) return;
+    const enrollmentId = createHash('sha256')
+        .update(
+            JSON.stringify([
+                clientId,
+                actor.profileId,
+                actor.did,
+                organization.profileId,
+                organization.did,
+                grantId,
+                boostId,
+                organization.displayName,
+                badge.name,
+            ])
+        )
+        .digest('hex');
+    return {
+        grantId,
+        enrollmentId,
+        organizationName: organization.displayName,
+        badgeName: badge.name,
+    };
 };
 
 type ConsentCandidate<T> = { cursor: string; value?: T };
@@ -109,37 +250,51 @@ export const recognitionOAuthRouter = t.router({
                 actorProfileId: z.string(),
                 organizations: z.array(organizationOutput),
                 nextCursor,
+                sessionAward: sessionAwardOutput.optional(),
+                sessionDesign: sessionDesignOutput.optional(),
             })
         )
         .query(async ({ input, ctx }) => {
             const pending = await ctx.oauth.getPendingRequest(input.request);
             if (!pending) throw unavailableRequest();
             const actor = ctx.user.profile;
-            const page = await readEligibleConsentPage(
-                input.cursor,
-                async cursor => {
-                    const candidates = await getManagedServiceProfiles(actor.profileId, {
-                        limit: CANDIDATE_PAGE_SIZE,
-                        cursor,
-                    });
-                    return candidates.map(candidate => ({
-                        cursor: candidate.profileId,
-                        value:
-                            candidate.profileId !== actor.profileId &&
-                            isRecognitionConsentOrganization(candidate)
-                                ? organizationOption(candidate)
-                                : undefined,
-                    }));
-                },
-                isRecognitionConsentOrganization(actor)
-                    ? { cursor: actor.profileId, value: organizationOption(actor) }
-                    : undefined
-            );
+            const [sessionAward, sessionDesign, page] = await Promise.all([
+                readSessionAwardConsent(actor, pending.clientId),
+                readSessionDesignConsent(actor, pending.clientId),
+                readEligibleConsentPage(
+                    input.cursor,
+                    async cursor => {
+                        const candidates = await getManagedServiceProfiles(actor.profileId, {
+                            limit: CANDIDATE_PAGE_SIZE,
+                            cursor,
+                        });
+                        return candidates.map(candidate => ({
+                            cursor: candidate.profileId,
+                            value:
+                                candidate.profileId !== actor.profileId &&
+                                isRecognitionConsentOrganization(candidate)
+                                    ? organizationOption(candidate)
+                                    : undefined,
+                        }));
+                    },
+                    isRecognitionConsentOrganization(actor)
+                        ? { cursor: actor.profileId, value: organizationOption(actor) }
+                        : undefined
+                ),
+            ]);
             return {
                 clientName: pending.clientName,
                 actorProfileId: actor.profileId,
                 organizations: page.records,
                 nextCursor: page.nextCursor,
+                ...(sessionAward && {
+                    sessionAward: {
+                        enrollmentId: sessionAward.enrollmentId,
+                        organizationName: sessionAward.organizationName,
+                        badgeName: sessionAward.badgeName,
+                    },
+                }),
+                ...(sessionDesign && { sessionDesign: sessionDesignOutput.parse(sessionDesign) }),
             };
         }),
 
@@ -173,7 +328,23 @@ export const recognitionOAuthRouter = t.router({
         }),
 
     decide: recognitionConsentRoute
-        .input(z.object({ request, selection: selection.optional() }))
+        .input(
+            z
+                .object({
+                    request,
+                    selection: selection.optional(),
+                    sessionAward: sessionAwardEnrollmentId.optional(),
+                    sessionDesign: sessionAwardEnrollmentId.optional(),
+                })
+                .refine(
+                    input =>
+                        [input.selection, input.sessionAward, input.sessionDesign].filter(Boolean)
+                            .length <= 1,
+                    {
+                        message: 'Choose one Recognition authorization',
+                    }
+                )
+        )
         .output(z.object({ redirectUrl: z.string().url() }))
         .mutation(async ({ input, ctx }) => {
             const actor = ctx.user.profile;
@@ -188,6 +359,30 @@ export const recognitionOAuthRouter = t.router({
             const selected = input.selection;
             const result = await ctx.oauth
                 .completeConsent(input.request, async pending => {
+                    const enrollmentId = input.sessionDesign ?? input.sessionAward;
+                    if (enrollmentId) {
+                        const enrollment = input.sessionDesign
+                            ? await readSessionDesignConsent(actor, pending.clientId)
+                            : await readSessionAwardConsent(actor, pending.clientId);
+                        if (!enrollment || enrollment.enrollmentId !== enrollmentId) {
+                            throw new TRPCError({
+                                code: 'FORBIDDEN',
+                                message: 'This session badge is unavailable',
+                            });
+                        }
+                        return {
+                            approve: async () => ({
+                                subject: input.sessionDesign
+                                    ? actor.did
+                                    : getDidWeb(ctx.domain, actor.profileId),
+                                grantId: enrollment.grantId,
+                                ...(input.sessionDesign &&
+                                    'sessionDesignOptIn' in enrollment && {
+                                        sessionDesignOptIn: enrollment.sessionDesignOptIn,
+                                    }),
+                            }),
+                        };
+                    }
                     if (!selected) return null;
                     const org = await requireOrganization(actor, selected.organizationId);
                     const boost = await getBoostById(selected.boostId);

@@ -45,6 +45,7 @@ export type ShareLinkRecord = {
     activeObjectRef: string | null;
     activeObjectOperationId: string | null;
     activeContentHash: string | null;
+    activeEnvelopeIv?: string;
     activeContentBytes: number | null;
     activeRecoveryHash: string | null;
     /** Operation binding: the operation id that produced the visible revision. */
@@ -104,6 +105,7 @@ export const ShareLink = ModelFactory<ShareLinkProperties, Record<string, never>
             activeObjectRef: { type: 'string', required: false },
             activeObjectOperationId: { type: 'string', required: false },
             activeContentHash: { type: 'string', required: false },
+            activeEnvelopeIv: { type: 'string', required: false },
             activeContentBytes: { type: 'number', required: false },
             activeRecoveryHash: { type: 'string', required: false },
             lastOperationId: { type: 'string', required: false },

@@ -448,7 +448,7 @@ await learncardApiClient.post('/inbox/issue', {
 });
 ```
 
-**What Happens:** When the user claims their record, our system will send a `POST` request to your webhook URL with a payload containing the `issuanceId`, a `status` of `CLAIMED`, and the user's permanent `recipientDid`.
+**What Happens:** When the user claims their record, our system sends a `POST` request to your webhook URL with notification `type: "ISSUANCE_CLAIMED"`. The nested `data.inbox` object contains `issuanceId`, `status: "ISSUED"`, and `recipient.learnCardId` (the user's DID). The notification type describes the claim event; the inbox status describes the issued record. The recipient DID is at `data.inbox.recipient.learnCardId`, not a top-level `recipientDid` field.
 
 ### Want an ongoing relationship instead of one-off sends?
 

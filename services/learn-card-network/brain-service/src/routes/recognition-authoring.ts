@@ -24,7 +24,7 @@ import { BoostStatus } from 'types/boost';
 
 type Preview = Extract<RecognitionTemplatePreviewResult, { valid: true }>['preview'];
 
-const makeBadgeTemplate = (preview: Preview, issuerDid: string) => {
+export const makeBadgeTemplate = (preview: Preview, issuerDid: string) => {
     const { name, description, criteria, image, alignment, ctid } = preview;
     const artwork = image ? { id: image, type: 'Image' } : undefined;
 

@@ -29,6 +29,8 @@ For recurring recognition, set the cadence and approved evidence source in your 
 
 For an operator-enrolled learning session that advertises `award_session_badge`, follow the [session awards pilot](./SESSION-AWARDS.md). The provider authorizes the badge version and learner. Generate a fresh UUID for each completed assessment and reuse it with the exact evidence only when retrying that assessment. Tell the learner the badge is ready only if LearnCard returns a `claimUrl`.
 
+For a provider-enrolled connection that advertises `create_and_offer_session_badge`, follow [Offer badges during a conversation](./CONVERSATION-BADGES.md). The provider enrolls a chat client for one learner or opens the pilot to staging learners who choose to connect, with weekly offer limits. The agent’s instructions set what to look for and can cover any topic.
+
 ## Verify a standalone staging handoff
 
 This example exercises the manual review handoff. Use a staging pilot organization with one published badge and a registered signing authority, a test recipient with a verified profile ID, and an owner or configured delegate who can sign in to LearnCard. Use an operator-approved public HTTPS directory of synthetic evidence. Check the fixture is visible without sign-in and contains only sample data. Check that Recognition's protected-resource metadata and the advertised issuer's discovery document are reachable. Complete the supported enrollment and consent flow before running the [SDK example](./examples/standalone-review.ts) with that client's issued Recognition access token. The example takes care of the MCP handoff after consent.

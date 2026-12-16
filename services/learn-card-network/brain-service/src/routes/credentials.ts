@@ -14,6 +14,7 @@ import {
     getIncomingCredentialsForProfile,
     getReceivedCredentialsForProfile,
     getSentCredentialsForProfile,
+    getSentEndorsementForRequest,
     getRevokedCredentialUrisForProfile,
 } from '@accesslayer/credential/read';
 import { getHolderExportMetadataForProfile } from '@accesslayer/consentflowcontract/relationships/read';
@@ -167,11 +168,29 @@ export const credentialsRouter = t.router({
                 .object({
                     limit: z.number().int().positive().lt(100).default(25),
                     to: z.string().optional(),
+                    endorsementRequestId: z
+                        .string()
+                        .regex(/^[a-f0-9]{64}$/)
+                        .optional(),
                 })
                 .default({ limit: 25 })
         )
         .output(SentCredentialInfoValidator.array())
-        .query(async ({ input: { limit, to }, ctx }) => {
+        .query(async ({ input: { limit, to, endorsementRequestId }, ctx }) => {
+            if (endorsementRequestId) {
+                if (!to) {
+                    throw new TRPCError({
+                        code: 'BAD_REQUEST',
+                        message: 'An endorsement request lookup requires a recipient.',
+                    });
+                }
+                return getSentEndorsementForRequest(
+                    ctx.domain,
+                    ctx.user.profile.profileId,
+                    to,
+                    endorsementRequestId
+                );
+            }
             return getSentCredentialsForProfile(ctx.domain, ctx.user.profile, {
                 limit,
                 to: typeof to === 'string' ? [to] : to,

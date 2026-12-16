@@ -13,6 +13,7 @@ import {
 import { metadataHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/metadata.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import type { ProxyOAuthServerProvider } from '@modelcontextprotocol/sdk/server/auth/providers/proxyProvider.js';
+import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import { isJSONRPCRequest } from '@modelcontextprotocol/sdk/types.js';
 
 import { httpErrorBody } from './errors';
@@ -56,8 +57,8 @@ export type McpAuthOptions = {
 
 export type CreateMcpAppOptions = {
     serverInfo: McpServerInfo;
-    /** Tools registered on every per-request server. A function is re-run per request. */
-    tools: readonly McpToolDefinition[] | (() => readonly McpToolDefinition[]);
+    /** A tool factory receives the verified auth on requests and undefined at startup. */
+    tools: readonly McpToolDefinition[] | ((auth?: AuthInfo) => readonly McpToolDefinition[]);
     uiResources?: readonly McpUiResource[];
     auth: McpAuthOptions;
     /** Path the StreamableHTTP endpoint is mounted on. Defaults to `/`. */
@@ -72,8 +73,8 @@ export type CreateMcpAppOptions = {
     beforeErrorHandler?: (app: express.Express) => void;
 };
 
-const resolveTools = (tools: CreateMcpAppOptions['tools']) =>
-    typeof tools === 'function' ? tools() : tools;
+const resolveTools = (tools: CreateMcpAppOptions['tools'], auth?: AuthInfo) =>
+    typeof tools === 'function' ? tools(auth) : tools;
 
 const withToolArguments = (message: unknown): unknown => {
     if (
@@ -142,10 +143,10 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
     const emit = options.onEvent ?? (() => undefined);
     const mcpPath = options.mcpPath ?? '/';
     const { auth } = options;
-    const buildServer = (onToolError?: () => void) =>
+    const buildServer = (authInfo?: AuthInfo, onToolError?: () => void) =>
         createMcpServer(
             options.serverInfo,
-            resolveTools(options.tools),
+            resolveTools(options.tools, authInfo),
             onToolError,
             options.uiResources
         );
@@ -245,7 +246,7 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
                     sessionIdGenerator: undefined,
                     enableJsonResponse: true,
                 });
-                const server = buildServer(() => emit('error', 'request_failed'));
+                const server = buildServer(req.auth, () => emit('error', 'request_failed'));
 
                 res.on('close', () => {
                     // Closing the server closes its transport; close the transport too in
