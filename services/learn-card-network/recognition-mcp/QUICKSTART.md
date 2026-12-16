@@ -31,6 +31,12 @@ For an operator-enrolled learning session that advertises `award_session_badge`,
 
 For a provider-enrolled connection that advertises `create_and_offer_session_badge`, follow [Offer badges during a conversation](./CONVERSATION-BADGES.md). The provider enrolls a chat client for one learner or opens the pilot to staging learners who choose to connect, with weekly offer limits. The agent’s instructions set what to look for and can cover any topic.
 
+## Send a personal badge
+
+If the staging consent screen offers **Connect personal badges**, use it to connect your own LearnCard account. Ask your agent to send a badge to a friend. For example, “Hey, I’d like to send a badge to my friend Taylor for helping to teach me about post-quantum cryptography.” Give the agent the recipient’s exact LearnCard handle if it only has their name.
+
+The agent can call `prepare_personal_badge` to preview the badge. **Sends from you** means your personal profile is the issuer. Open **Review in LearnCard** and check the recipient and badge before pressing **Send**. LearnCard signs using your wallet and delivers the badge through the recipient’s normal Inbox. The preview creates no badge or delivery. Agents should say that a badge is ready to review and let the sender confirm in LearnCard.
+
 ## Verify a standalone staging handoff
 
 This example exercises the manual review handoff. Use a staging pilot organization with one published badge and a registered signing authority, a test recipient with a verified profile ID, and an owner or configured delegate who can sign in to LearnCard. Use an operator-approved public HTTPS directory of synthetic evidence. Check the fixture is visible without sign-in and contains only sample data. Check that Recognition's protected-resource metadata and the advertised issuer's discovery document are reachable. Complete the supported enrollment and consent flow before running the [SDK example](./examples/standalone-review.ts) with that client's issued Recognition access token. The example takes care of the MCP handoff after consent.
