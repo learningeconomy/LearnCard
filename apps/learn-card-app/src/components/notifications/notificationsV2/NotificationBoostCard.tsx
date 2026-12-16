@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router';
-import { capitalize } from 'lodash-es';
+import { upperFirst } from 'lodash-es';
 import useOnScreen from 'learn-card-base/hooks/useOnScreen';
 
 import X from 'learn-card-base/svgs/X';
@@ -609,7 +609,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                     )}
                     <button
                         type="button"
-                        aria-label={`View ${capitalize(title)}`}
+                        aria-label={`View ${upperFirst(title)}`}
                         className="notification-card-left-side px-[0px] flex cursor-pointer"
                         onClick={handleCardClick}
                     >
@@ -701,7 +701,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                                     className="cursor-pointer text-left"
                                     onClick={handleCardClick}
                                 >
-                                    {capitalize(title)}
+                                    {upperFirst(title)}
                                 </button>
                             </h3>
                             <p

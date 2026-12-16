@@ -389,3 +389,22 @@ describe('NotificationBoostCard claim deep link', () => {
         expect(mocks.newModal).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('NotificationBoostCard title', () => {
+    it("keeps the sender name's own capitalization (only the first letter is raised)", async () => {
+        mocks.query = new URLSearchParams();
+        const named = {
+            ...notification,
+            message: {
+                title: 'Credential Received',
+                body: 'South Carolina Transcript Issuer has sent you a credential',
+            },
+        } as unknown as NotificationType;
+
+        const view = render(<NotificationBoostCard notification={named} />);
+
+        expect(
+            await view.findByText('South Carolina Transcript Issuer has sent you a credential')
+        ).toBeTruthy();
+    });
+});
