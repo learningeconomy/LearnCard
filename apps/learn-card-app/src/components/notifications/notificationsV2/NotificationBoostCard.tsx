@@ -381,6 +381,8 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                     expectedIssuerDid: issuerDid,
                     userDid,
                     requestedAt: latest.requestedAt,
+                    // Set by the network when the issuer sent it, never by the issuer.
+                    sentAt: notification?.sent,
                     expectedRequestId: requestId,
                     wallet,
                 });

@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({
     unstableWalletFns: false,
     claimIncomingCredential: vi.fn().mockResolvedValue({ added: true, accepted: true }),
     incomingCredentials: {
-        data: undefined as Array<{ uri: string; from: string }> | undefined,
+        data: undefined as Array<{ uri: string; from: string; sent?: string }> | undefined,
         refetch: vi.fn(),
     },
     track: vi.fn(),
@@ -125,6 +125,8 @@ import { readTranscriptReceipt } from './transcriptReceipt';
 const ISSUER_DID = 'did:web:records.example.org';
 const USER_DID = 'did:user';
 const REQUESTED_AT = '2024-01-01T00:00:00.000Z';
+/** The network's own delivery time (`sent`), after the request. */
+const SENT_AFTER_REQUEST = '2024-01-01T00:00:05.000Z';
 /** Brain-service sets `from` to the sender's profileId, never a DID. */
 const ISSUER_PROFILE_ID = 'state-records-issuer';
 /**
@@ -147,6 +149,7 @@ const match = (overrides: Partial<EvaluateTranscriptCandidateParams>): Promise<b
         expectedIssuerDid: ISSUER_DID,
         userDid: USER_DID,
         requestedAt: REQUESTED_AT,
+        sentAt: SENT_AFTER_REQUEST,
         wallet,
         ...overrides,
     });
@@ -230,21 +233,49 @@ describe('isMatchingTranscript', () => {
         await expect(match({ vc })).resolves.toBe(false);
     });
 
-    it('rejects a credential issued before the request', async () => {
-        const vc = { ...VALID_VC, validFrom: '2023-12-31T00:00:00.000Z' };
-        await expect(match({ vc })).resolves.toBe(false);
+    it('rejects a credential the network delivered before the request', async () => {
+        await expect(match({ sentAt: '2023-12-31T00:00:00.000Z' })).resolves.toBe(false);
     });
 
-    it('tolerates clock skew: a whole-second validFrom just before requestedAt matches', async () => {
-        const vc = { ...VALID_VC, validFrom: '2024-01-01T10:00:00Z' } as unknown as VC;
-        await expect(match({ vc, requestedAt: '2024-01-01T10:00:00.350Z' })).resolves.toBe(true);
-        // A few minutes of issuer/server clock disagreement is still accepted.
-        await expect(match({ vc, requestedAt: '2024-01-01T10:04:00.000Z' })).resolves.toBe(true);
+    it('rejects a credential with no (or an unreadable) delivery time', async () => {
+        await expect(match({ sentAt: undefined })).resolves.toBe(false);
+        await expect(match({ sentAt: 'not a date' })).resolves.toBe(false);
     });
 
-    it('still rejects a credential issued before the request beyond the skew allowance', async () => {
-        const vc = { ...VALID_VC, validFrom: '2024-01-01T10:00:00Z' } as unknown as VC;
-        await expect(match({ vc, requestedAt: '2024-01-01T10:05:01.000Z' })).resolves.toBe(false);
+    it('tolerates server clock skew on the delivery time', async () => {
+        const sentAt = '2024-01-01T10:00:00.000Z';
+        await expect(match({ sentAt, requestedAt: '2024-01-01T10:00:00.350Z' })).resolves.toBe(
+            true
+        );
+        await expect(match({ sentAt, requestedAt: '2024-01-01T10:05:00.000Z' })).resolves.toBe(
+            true
+        );
+        await expect(match({ sentAt, requestedAt: '2024-01-01T10:05:01.000Z' })).resolves.toBe(
+            false
+        );
+    });
+
+    it("ignores the credential's own dates: a backdated or previously signed CLR matches", async () => {
+        // validFrom is when the payload became valid (months ago) and the issuer re-sent a
+        // CLR it signed earlier; only the network delivery time ties it to this request.
+        const vc = {
+            ...VALID_VC,
+            validFrom: '2023-05-29T00:00:00Z',
+            proof: {
+                type: 'Ed25519Signature2020',
+                created: '2023-06-01T00:00:00Z',
+                proofPurpose: 'assertionMethod',
+                verificationMethod: `${ISSUER_DID}#key-1`,
+                proofValue: 'z123',
+            },
+        } as unknown as VC;
+        await expect(match({ vc })).resolves.toBe(true);
+
+        const { validFrom: _validFrom, ...undated } = VALID_VC as unknown as Record<
+            string,
+            unknown
+        >;
+        await expect(match({ vc: undated as unknown as VC })).resolves.toBe(true);
     });
 
     describe('when the device clock is behind the issuer', () => {
@@ -257,6 +288,7 @@ describe('isMatchingTranscript', () => {
                 expectedIssuerDid: ISSUER_DID,
                 userDid: USER_DID,
                 requestedAt: REQUESTED_AT,
+                sentAt: SENT_AFTER_REQUEST,
                 wallet,
             });
 
@@ -364,7 +396,9 @@ describe('useTranscriptArrival', () => {
     };
 
     it('does nothing when inactive (no status) — no listeners, no claim', async () => {
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         mocks.wallet.read.get.mockResolvedValue(VALID_VC);
 
         renderHook(() => useTranscriptArrival({ ...activeParams, status: undefined }));
@@ -376,7 +410,9 @@ describe('useTranscriptArrival', () => {
     });
 
     it('does nothing once a receivedAt is already set', async () => {
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         mocks.wallet.read.get.mockResolvedValue(VALID_VC);
 
         renderHook(() =>
@@ -388,7 +424,9 @@ describe('useTranscriptArrival', () => {
     });
 
     it('does nothing without a configured issuer profile ID', async () => {
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         mocks.wallet.read.get.mockResolvedValue(VALID_VC);
 
         renderHook(() => useTranscriptArrival({ ...activeParams, issuerProfileId: undefined }));
@@ -400,7 +438,9 @@ describe('useTranscriptArrival', () => {
 
     it('auto-accepts with the documented config: partner-signed CLR sent from its network profile', async () => {
         // vc.issuer is the partner's own DID; the sending profile's network DID differs.
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         mocks.wallet.read.get.mockResolvedValue(VALID_VC);
 
         renderHook(() => useTranscriptArrival(activeParams));
@@ -409,7 +449,9 @@ describe('useTranscriptArrival', () => {
     });
 
     it('rejects a different sender profile without any lookup or credential read', async () => {
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: 'someone-else' }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: 'someone-else', sent: SENT_AFTER_REQUEST },
+        ];
         mocks.wallet.read.get.mockResolvedValue(VALID_VC);
 
         renderHook(() => useTranscriptArrival(activeParams));
@@ -423,7 +465,9 @@ describe('useTranscriptArrival', () => {
 
     it('rejects an app-listing sender once, with no lookups on later polls', async () => {
         // `from` can be an AppStoreListing listing_id, which has no profile.
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: 'listing-123' }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: 'listing-123', sent: SENT_AFTER_REQUEST },
+        ];
         mocks.wallet.read.get.mockResolvedValue(VALID_VC);
 
         renderHook(() => useTranscriptArrival(activeParams));
@@ -436,8 +480,8 @@ describe('useTranscriptArrival', () => {
 
     it('never treats a DID in `from` as the issuer, even the issuer DID itself', async () => {
         mocks.incomingCredentials.data = [
-            { uri: 'u1', from: ISSUER_DID },
-            { uri: 'u2', from: NETWORK_DID_FOR_ISSUER },
+            { uri: 'u1', from: ISSUER_DID, sent: SENT_AFTER_REQUEST },
+            { uri: 'u2', from: NETWORK_DID_FOR_ISSUER, sent: SENT_AFTER_REQUEST },
         ];
         mocks.wallet.read.get.mockResolvedValue(VALID_VC);
 
@@ -449,7 +493,9 @@ describe('useTranscriptArrival', () => {
 
     it('never re-reads an already rejected URI', async () => {
         const otherVc = { ...VALID_VC, type: ['VerifiableCredential'] } as unknown as VC;
-        mocks.incomingCredentials.data = [{ uri: 'not-a-transcript', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'not-a-transcript', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         mocks.wallet.read.get.mockResolvedValue(otherVc);
 
         renderHook(() => useTranscriptArrival(activeParams));
@@ -463,7 +509,9 @@ describe('useTranscriptArrival', () => {
     });
 
     it('re-evaluates a candidate when verification failed transiently', async () => {
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         mocks.wallet.read.get.mockResolvedValue(VALID_VC);
         mocks.wallet.invoke.verifyCredential.mockRejectedValueOnce(new Error('offline'));
 
@@ -476,7 +524,9 @@ describe('useTranscriptArrival', () => {
     });
 
     it('claims a matching transcript exactly once: adds, marks received, invalidates, tracks arrival', async () => {
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         mocks.wallet.read.get.mockResolvedValue(VALID_VC);
 
         const { rerender } = renderHook(props => useTranscriptArrival(props), {
@@ -500,7 +550,9 @@ describe('useTranscriptArrival', () => {
         // A later refetch that still includes the same matching credential (e.g. a
         // slow second poll tick) must never trigger a second claim for one request.
         rerender({ ...activeParams });
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         rerender({ ...activeParams });
         await Promise.resolve();
 
@@ -508,7 +560,9 @@ describe('useTranscriptArrival', () => {
     });
 
     it('confirms the wallet entry when the claim reports nothing added, before acknowledging', async () => {
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         mocks.wallet.read.get.mockResolvedValue(VALID_VC);
         mocks.claimIncomingCredential.mockResolvedValueOnce({ added: false, accepted: true });
         mocks.wallet.index.LearnCloud.get.mockResolvedValue([]);
@@ -522,7 +576,9 @@ describe('useTranscriptArrival', () => {
     });
 
     it('claims once across two mounted instances (e.g. WalletPage and SchoolConnect)', async () => {
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         mocks.wallet.read.get.mockResolvedValue(VALID_VC);
         let release: () => void = () => undefined;
         mocks.claimIncomingCredential.mockImplementationOnce(
@@ -546,7 +602,9 @@ describe('useTranscriptArrival', () => {
 
     it('never claims a transcript the notification deep link already claimed', async () => {
         await claimTranscriptOnce('req-1', async () => undefined);
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         mocks.wallet.read.get.mockResolvedValue(VALID_VC);
 
         renderHook(() => useTranscriptArrival(activeParams));
@@ -558,7 +616,9 @@ describe('useTranscriptArrival', () => {
 
     it('does not re-run the check on every render when useWallet returns new functions', async () => {
         mocks.unstableWalletFns = true;
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         // A candidate that resolves to `retry` would be re-verified by every extra check.
         mocks.wallet.read.get.mockResolvedValue(VALID_VC);
         mocks.wallet.invoke.verifyCredential.mockRejectedValue(new Error('offline'));
@@ -578,7 +638,9 @@ describe('useTranscriptArrival', () => {
     });
 
     it('resets the accept guard when a new request starts', async () => {
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         mocks.wallet.read.get.mockResolvedValue(VALID_VC);
 
         const { rerender } = renderHook(props => useTranscriptArrival(props), {
@@ -586,7 +648,9 @@ describe('useTranscriptArrival', () => {
         });
         await vi.waitFor(() => expect(mocks.claimIncomingCredential).toHaveBeenCalledTimes(1));
 
-        mocks.incomingCredentials.data = [{ uri: 'u2', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u2', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         rerender({ ...activeParams, requestId: 'req-2', receivedAt: undefined });
 
         await vi.waitFor(() => expect(mocks.claimIncomingCredential).toHaveBeenCalledTimes(2));
@@ -598,7 +662,9 @@ describe('useTranscriptArrival', () => {
     it.each([false, true])(
         'retries acknowledgement without claiming again (remount: %s)',
         async remount => {
-            mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+            mocks.incomingCredentials.data = [
+                { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+            ];
             mocks.wallet.read.get.mockResolvedValue(VALID_VC);
             mocks.wallet.invoke.transcriptsMarkReceived.mockRejectedValueOnce(new Error('offline'));
             const hook = renderHook(() => useTranscriptArrival(activeParams));
@@ -665,7 +731,9 @@ describe('useTranscriptArrival', () => {
 
     it('checkAgain restarts polling and re-reads previously rejected credentials', async () => {
         const otherVc = { ...VALID_VC, type: ['VerifiableCredential'] } as unknown as VC;
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         mocks.wallet.read.get.mockResolvedValue(otherVc);
 
         const { result } = renderHook(() => useTranscriptArrival(activeParams));
@@ -720,7 +788,9 @@ describe('useTranscriptArrival', () => {
         expect(mocks.incomingCredentials.refetch).toHaveBeenCalledTimes(1);
     });
     it('re-reads a "not valid yet" candidate on a later tick instead of caching a rejection', async () => {
-        mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
         const soon = new Date(Date.now() + 3_000).toISOString();
         mocks.wallet.read.get.mockResolvedValue({ ...VALID_VC, validFrom: soon });
         mocks.wallet.invoke.verifyCredential.mockResolvedValueOnce({
@@ -740,8 +810,6 @@ describe('useTranscriptArrival', () => {
     });
 
     describe('a transcript the student already accepted by hand', () => {
-        const SENT_AFTER_REQUEST = '2024-01-02T00:00:00.000Z';
-
         it('is acknowledged (never claimed again) once it has left the incoming list', async () => {
             mocks.incomingCredentials.data = [];
             mocks.wallet.invoke.getReceivedCredentials.mockResolvedValue([
@@ -982,7 +1050,9 @@ describe('useTranscriptArrival', () => {
 
             // ...when the refetch lands with the transcript in the incoming list.
             mocks.wallet.read.get.mockResolvedValue(VALID_VC);
-            mocks.incomingCredentials.data = [{ uri: 'u1', from: ISSUER_PROFILE_ID }];
+            mocks.incomingCredentials.data = [
+                { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+            ];
             rerender({ ...activeParams });
             await vi.advanceTimersByTimeAsync(0);
             expect(mocks.claimIncomingCredential).not.toHaveBeenCalled();
