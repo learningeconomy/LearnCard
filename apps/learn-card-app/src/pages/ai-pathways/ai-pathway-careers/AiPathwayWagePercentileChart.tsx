@@ -22,7 +22,9 @@ export const AiPathwayWagePercentileChart: React.FC<{
     occupation: string;
     /** Suspend controls and the body-portal tooltip while another surface covers the chart. */
     interactive?: boolean;
-}> = ({ presentation, occupation, interactive = true }) => {
+    /** The drawer footer occludes content but cannot clip a body-portal tooltip. */
+    tooltipFooterRef?: React.RefObject<HTMLElement | null>;
+}> = ({ presentation, occupation, interactive = true, tooltipFooterRef }) => {
     const locale = useLocale();
     const captionId = useId();
     const tooltipId = `${captionId}-tooltip`;
@@ -69,9 +71,18 @@ export const AiPathwayWagePercentileChart: React.FC<{
     useLayoutEffect(() => {
         if (activePercentile === undefined) return;
         const updatePosition = (): void => {
-            const anchor = buttons.current.get(activePercentile)?.getBoundingClientRect();
+            const button = buttons.current.get(activePercentile);
+            const anchor = button?.getBoundingClientRect();
             const bubble = tooltip.current?.getBoundingClientRect();
             if (!anchor || !bubble) return;
+            const footer = tooltipFooterRef?.current?.getBoundingClientRect();
+            const head = button?.lastElementChild?.getBoundingClientRect();
+            // IntersectionObserver handles scrollport clipping, but not an overlapping
+            // sibling footer. Keep partial heads pinned; dismiss only once fully covered.
+            if (footer && head && head.top >= footer.top) {
+                setActive(null);
+                return;
+            }
             const gap = 8;
             const left = Math.max(
                 12,
@@ -92,7 +103,8 @@ export const AiPathwayWagePercentileChart: React.FC<{
                 12,
                 Math.min(
                     above >= 12 ? above : anchor.bottom + gap,
-                    window.innerHeight - bubble.height - 12
+                    Math.min(window.innerHeight - 12, footer ? footer.top - gap : Infinity) -
+                        bubble.height
                 )
             );
             setPosition(current =>
@@ -101,7 +113,7 @@ export const AiPathwayWagePercentileChart: React.FC<{
         };
         updatePosition();
         // A body portal does not inherit drawer clipping. Observe the visible head,
-        // not its larger hit area, including clipping by Ionic's shadow scrollport.
+        // not its larger hit area, including clipping by ancestor scrollports.
         const head = buttons.current.get(activePercentile)?.lastElementChild;
         const visibilityObserver =
             head && typeof IntersectionObserver !== 'undefined'
@@ -121,7 +133,7 @@ export const AiPathwayWagePercentileChart: React.FC<{
             window.removeEventListener('resize', updatePosition);
             document.removeEventListener('scroll', updatePosition, true);
         };
-    }, [activePercentile, locale, presentation]);
+    }, [activePercentile, locale, presentation, tooltipFooterRef]);
     if (presentation.status !== 'available') return null;
 
     const { chart, range, values, rateType, attribution } = presentation;
@@ -205,7 +217,8 @@ export const AiPathwayWagePercentileChart: React.FC<{
             }}
             onKeyDownCapture={() => setPointerFocus(false)}
             aria-labelledby={captionId}
-            className="w-full min-w-0 text-start font-poppins"
+            // Keep marker hit-area ordering local, below surrounding modal chrome.
+            className="isolate w-full min-w-0 text-start font-poppins"
         >
             <figcaption id={captionId} className="sr-only">
                 {m['wagePresentation.chartDescription']({
