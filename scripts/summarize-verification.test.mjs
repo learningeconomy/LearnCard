@@ -225,6 +225,102 @@ test('includes startup and script subphases without exposing directory, script o
     });
 });
 
+test('retains fixed navigation steps while stripping raw errors, URLs and arbitrary labels', async () => {
+    await fixture(async ({ directory, json, summarize }) => {
+        const scriptRun = join(directory, 'scripts', 'private-script-name');
+        await mkdir(scriptRun, { recursive: true });
+        await json(join(scriptRun, 'actions.json'), [
+            {
+                label: 'message-listing-setup',
+                status: 'passed',
+                startedAt: '2026-10-27T00:00:00.000Z',
+                finishedAt: '2026-10-27T00:00:01.500Z',
+                url: 'https://private-token.example',
+                actor: 'private-seed',
+            },
+            {
+                label: 'message-sign-in',
+                status: 'failed',
+                durationMs: 120_000,
+                error: 'TimeoutError: page.goto: Timeout exceeded at https://private-token.example with private-seed',
+                screenshot: '/private-evidence.png',
+            },
+            { label: 'message-partner-app-ready', status: 'passed', durationMs: 2000 },
+            {
+                label: 'message-partner-seed',
+                status: 'failed',
+                durationMs: 90000,
+                error: 'private-seed',
+            },
+            { label: 'tour-navigates-and-highlights', status: 'passed', durationMs: 12 },
+            { label: 'tour-opens-final-control', status: 'passed', durationMs: 13 },
+            { label: 'private-seed', status: 'failed', durationMs: 1 },
+            { label: 'message-open-preview', status: 'private-token', durationMs: -1 },
+            null,
+        ]);
+        const { data, markdown, github } = await summarize();
+        assert.deepEqual(data.scriptCommands, [
+            {
+                timings: [],
+                messageNavigation: [
+                    { step: 'message-listing-setup', status: 'passed', durationMs: 1500 },
+                    {
+                        step: 'message-sign-in',
+                        status: 'failed',
+                        durationMs: 120_000,
+                        failedOperation: 'page.goto',
+                    },
+                    { step: 'message-partner-app-ready', status: 'passed', durationMs: 2000 },
+                    {
+                        step: 'message-partner-seed',
+                        status: 'failed',
+                        durationMs: 90000,
+                        failedOperation: 'other',
+                    },
+                    { step: 'tour-navigates-and-highlights', status: 'passed', durationMs: 12 },
+                    { step: 'tour-opens-final-control', status: 'passed', durationMs: 13 },
+                    { step: 'message-open-preview', status: 'unknown', durationMs: null },
+                ],
+            },
+        ]);
+        assert.match(markdown, /message-sign-in \| failed \| 2m 0.0s/);
+        assert.equal(github, markdown);
+        assert.doesNotMatch(
+            JSON.stringify(data) + markdown,
+            /private-seed|private-token|private-script-name|private-evidence|startedAt|finishedAt/
+        );
+    });
+});
+
+test('never copies an unknown failed operation or arbitrary assertion text', async () => {
+    await fixture(async ({ directory, json, summarize }) => {
+        const scriptRun = join(directory, 'scripts', 'private-script-name');
+        await mkdir(scriptRun, { recursive: true });
+        await json(join(scriptRun, 'actions.json'), [
+            {
+                label: 'message-install-and-open',
+                status: 'failed',
+                error: 'Error: private-token: locator.click: https://private-token.example',
+            },
+        ]);
+        const { data, markdown } = await summarize();
+        assert.equal(data.scriptCommands[0].messageNavigation[0].failedOperation, 'other');
+        assert.doesNotMatch(JSON.stringify(data) + markdown, /private-token|locator.click|https:/);
+    });
+});
+
+test('ignores malformed navigation evidence without inventing a passing step', async () => {
+    await fixture(async ({ directory, summarize }) => {
+        const scriptRun = join(directory, 'scripts', 'private-script-name');
+        await mkdir(scriptRun, { recursive: true });
+        for (const value of ['{', '{"label":"message-sign-in","status":"passed"}']) {
+            await writeFile(join(scriptRun, 'actions.json'), value);
+            const { data } = await summarize();
+            assert.deepEqual(data.scriptCommands, []);
+        }
+    });
+});
+
 test('preserves interrupted and malformed command timings with skipped downstream commands', async () => {
     await fixture(async ({ directory, summarize }) => {
         const startup = join(directory, 'startup', 'private-startup-id');
