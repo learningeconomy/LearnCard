@@ -19,6 +19,17 @@
                 "types": "./dist/index.d.cts",
                 "default": "./dist/index.cjs"
             }
+        },
+        "./backend-sentry": {
+            "development": "./src/backend-sentry.ts",
+            "import": {
+                "types": "./dist/backend-sentry.d.ts",
+                "default": "./dist/backend-sentry.js"
+            },
+            "require": {
+                "types": "./dist/backend-sentry.d.cts",
+                "default": "./dist/backend-sentry.cjs"
+            }
         }
     },
     "files": [
@@ -26,7 +37,7 @@
         "src"
     ],
     "scripts": {
-        "build": "node ./scripts/build.mjs && shx cp ./scripts/mixedEntypoint.js ./dist/index.cjs && tsc --p tsconfig.json && shx cp ./dist/index.d.ts ./dist/index.d.cts",
+        "build": "node ./scripts/build.mjs && shx cp ./scripts/mixedEntypoint.js ./dist/index.cjs && tsc --p tsconfig.json && shx cp ./dist/index.d.ts ./dist/index.d.cts && shx cp ./dist/backend-sentry.d.ts ./dist/backend-sentry.d.cts",
         "typecheck": "tsc --noEmit -p tsconfig.json",
         "start": "aqu watch",
         "lint": "bun run --cwd ../.. lint",

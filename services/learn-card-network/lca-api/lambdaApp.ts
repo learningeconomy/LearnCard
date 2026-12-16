@@ -2,7 +2,7 @@ import serverlessHttp from 'serverless-http';
 import type { Context, APIGatewayProxyResultV2, APIGatewayProxyEventV2 } from 'aws-lambda';
 import { awsLambdaRequestHandler } from '@trpc/server/adapters/aws-lambda';
 import * as Sentry from '@sentry/serverless';
-import { initBackendSentry } from '@learncard/helpers';
+import { initBackendSentry } from '@learncard/helpers/backend-sentry';
 
 import app from './src/openapi';
 import didWebApp from './src/dids';

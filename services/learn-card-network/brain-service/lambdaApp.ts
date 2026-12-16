@@ -8,7 +8,7 @@ import type {
 } from 'aws-lambda';
 import { awsLambdaRequestHandler } from '@trpc/server/adapters/aws-lambda';
 import * as Sentry from '@sentry/serverless';
-import { initBackendSentry } from '@learncard/helpers';
+import { initBackendSentry } from '@learncard/helpers/backend-sentry';
 
 import app from './src/openapi';
 import skillsViewerApp from './src/skills-viewer';

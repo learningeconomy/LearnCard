@@ -4,7 +4,6 @@ import fs from 'fs/promises';
 import esbuild from 'esbuild';
 import { NodeResolvePlugin } from '@esbuild-plugins/node-resolve';
 
-
 const nodeResolveExternal = NodeResolvePlugin({
     extensions: ['.ts', '.js', '.tsx', '.jsx', '.cjs', '.mjs'],
     onResolved: resolved => {
@@ -22,6 +21,13 @@ const nodeResolveExternal = NodeResolvePlugin({
 // to expose named exports to ESM importers. Without it, named imports of this
 // package fail under Node ESM.
 const configurations = [
+    ...['cjs', 'esm'].map(format => ({
+        entryPoints: ['src/backend-sentry.ts'],
+        format,
+        platform: 'node',
+        sourcemap: 'external',
+        outfile: `dist/backend-sentry.${format === 'esm' ? 'js' : 'cjs'}`,
+    })),
     {
         keepNames: true,
         bundle: true,
