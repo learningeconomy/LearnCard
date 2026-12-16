@@ -14,10 +14,7 @@ import {
     getContractDetailsByUri,
     getContractTermsByUri,
 } from '@accesslayer/consentflowcontract/relationships/read';
-import { getLifecycleStatusesForCredentialUris } from '@accesslayer/credential/read';
-import { neogma } from '@instance';
-import { isEncrypted } from '@learncard/helpers';
-import { getDidWeb } from '@helpers/did.helpers';
+import { getDidWeb, isEncrypted } from '@learncard/helpers';
 import { getEmptyLearnCard, getServerDidWebDID } from '@helpers/learnCard.helpers';
 import { constructUri, getIdFromUri, getUriParts } from '@helpers/uri.helpers';
 
@@ -371,7 +368,13 @@ export const credentialSources: CredentialSources = {
             return false;
         }
     },
-    lifecycle: (profileId, uris) => getLifecycleStatusesForCredentialUris(profileId, uris),
+    // Loaded on first use: that module builds the Neo4j models, and main's OAuth schema
+    // test (oauth-schema.test.ts) imports this file with `@instance` mocked.
+    lifecycle: async (profileId, uris) => {
+        const { getLifecycleStatusesForCredentialUris } =
+            await import('@accesslayer/credential/read');
+        return getLifecycleStatusesForCredentialUris(profileId, uris);
+    },
     heldReadable: (holder, hint) => searchHeldReadable(holder, hint),
     heldAt: async ({ profileId, domain }, uri) => {
         let id: string;
