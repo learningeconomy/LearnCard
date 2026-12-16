@@ -3250,6 +3250,9 @@
     },
     "share": {
         "addContact": "Agregar contacto",
+        "inviteLinkReady": "Enlace de invitación listo",
+        "copyInviteLink": "Copiar enlace",
+        "generatingInviteLink": "Generando enlace…",
         "generateLinkFailed": "Error al generar enlace de invitación",
         "inviteLinkCopied": "Enlace de invitación copiado al portapapeles",
         "inviteLinkCopyFailed": "No se pudo copiar el enlace de invitación al portapapeles",

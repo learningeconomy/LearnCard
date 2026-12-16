@@ -3296,6 +3296,9 @@
     },
     "share": {
         "addContact": "Add contact",
+        "inviteLinkReady": "Invite link ready",
+        "copyInviteLink": "Copy link",
+        "generatingInviteLink": "Generating link…",
         "generateLinkFailed": "Failed to generate invite link",
         "inviteLinkCopied": "Invite link copied to clipboard",
         "inviteLinkCopyFailed": "Unable to copy Invite link to clipboard",

@@ -3250,6 +3250,9 @@
     },
     "share": {
         "addContact": "Ajouter un contact",
+        "inviteLinkReady": "Lien d’invitation prêt",
+        "copyInviteLink": "Copier le lien",
+        "generatingInviteLink": "Création du lien…",
         "generateLinkFailed": "Échec de la génération du lien d'invitation",
         "inviteLinkCopied": "Lien d'invitation copié dans le presse-papiers",
         "inviteLinkCopyFailed": "Impossible de copier le lien d'invitation dans le presse-papiers",

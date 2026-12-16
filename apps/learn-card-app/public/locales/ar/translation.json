@@ -3250,6 +3250,9 @@
     },
     "share": {
         "addContact": "إضافة جهة اتصال",
+        "inviteLinkReady": "رابط الدعوة جاهز",
+        "copyInviteLink": "نسخ الرابط",
+        "generatingInviteLink": "جارٍ إنشاء الرابط…",
         "generateLinkFailed": "فشل إنشاء رابط الدعوة",
         "inviteLinkCopied": "تم نسخ رابط الدعوة إلى الحافظة",
         "inviteLinkCopyFailed": "تعذر نسخ رابط الدعوة إلى الحافظة",
