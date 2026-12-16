@@ -114,7 +114,9 @@ const isPersonalProfile = (
 
 const readProfiles = async (wallet: Wallet, proposal: Proposal): Promise<Profiles | undefined> => {
     if (!('recipientEmail' in proposal)) {
-        const senderFingerprint = sha256Hex(JSON.stringify([proposal.proposalId, wallet.id.did()]));
+        const senderFingerprint = sha256Hex(
+            JSON.stringify([proposal.proposalId, wallet.id.did('key')])
+        );
         if (senderFingerprint !== proposal.senderFingerprint) return;
     }
 

@@ -5,6 +5,7 @@ import { CompactEncrypt } from 'jose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMemoryKv } from '../oauth/kv';
+import { readPersonalSendGrant } from '../recognition/oauth/personalSendGrant';
 import type { RecognitionOAuthServer } from '../recognition/oauth/server';
 import type { Context } from './index';
 import { recognitionOAuthRouter } from './recognition-oauth';
@@ -21,6 +22,8 @@ const mocks = vi.hoisted(() => ({
     createPersonalEmailInboxBinding: vi.fn(),
     issueKeyedInboxCredential: vi.fn(),
     enforceRateLimitOnce: vi.fn(),
+    isPersonalChatPilot: vi.fn(),
+    getPrimarySigningAuthorityForUser: vi.fn(),
 }));
 
 vi.mock('@accesslayer/profile/read', async importOriginal => ({
@@ -30,6 +33,10 @@ vi.mock('@accesslayer/profile/read', async importOriginal => ({
 vi.mock('@accesslayer/profile/relationships/read', async importOriginal => ({
     ...(await importOriginal<typeof import('@accesslayer/profile/relationships/read')>()),
     getManagedServiceProfiles: mocks.getManagedServiceProfiles,
+}));
+vi.mock('@accesslayer/signing-authority/relationships/read', async importOriginal => ({
+    ...(await importOriginal<typeof import('@accesslayer/signing-authority/relationships/read')>()),
+    getPrimarySigningAuthorityForUser: mocks.getPrimarySigningAuthorityForUser,
 }));
 vi.mock('@helpers/rateLimit.helpers', () => ({
     enforceRateLimits: vi.fn(),
@@ -55,6 +62,7 @@ vi.mock('../recognition/oauth/runtime', async importOriginal => ({
     }),
     readRecognitionBrokerKey: mocks.readRecognitionBrokerKey,
     getRecognitionOAuthKv: mocks.getRecognitionOAuthKv,
+    isPersonalChatPilot: mocks.isPersonalChatPilot,
 }));
 
 const request = 'a'.repeat(43);
@@ -135,6 +143,44 @@ describe('Recognition personal send consent', () => {
                 /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
             ),
             personalProfileId: person.profileId,
+        });
+        expect(mocks.createRecognitionConnection).not.toHaveBeenCalled();
+    });
+
+    it('creates a personal chat grant only for the pilot wallet with a registered signer', async () => {
+        const kv = createMemoryKv();
+        mocks.getRecognitionOAuthKv.mockReturnValue(kv);
+        const client = caller();
+        await expect(client.getConsent({ request })).resolves.not.toHaveProperty(
+            'personalSendInChatAvailable'
+        );
+        await expect(client.decide({ request, personalSendInChat: true })).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        });
+
+        mocks.isPersonalChatPilot.mockReturnValue(true);
+        await expect(client.getConsent({ request })).resolves.toMatchObject({
+            personalSendInChatAvailable: true,
+        });
+        await expect(client.decide({ request, personalSendInChat: true })).rejects.toMatchObject({
+            code: 'PRECONDITION_FAILED',
+        });
+        expect(mocks.recordApproval).not.toHaveBeenCalled();
+
+        mocks.getPrimarySigningAuthorityForUser.mockResolvedValue({});
+        await expect(client.decide({ request, personalSendInChat: true })).resolves.toEqual({
+            redirectUrl,
+        });
+        const [approval] = mocks.recordApproval.mock.lastCall!;
+        expect(approval).toMatchObject({
+            subject: person.did,
+            personalProfileId: person.profileId,
+            personalSendInChat: true,
+        });
+        await expect(readPersonalSendGrant(kv, approval.grantId)).resolves.toMatchObject({
+            clientId: pending.clientId,
+            subject: person.did,
+            profileId: person.profileId,
         });
         expect(mocks.createRecognitionConnection).not.toHaveBeenCalled();
     });

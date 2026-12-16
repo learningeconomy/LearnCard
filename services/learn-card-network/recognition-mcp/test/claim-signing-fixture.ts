@@ -20,7 +20,11 @@ const readRequestBody = async (request: IncomingMessage): Promise<unknown> => {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 };
 
-export const startRecognitionClaimSigner = async (ownerDid: string, didkit: Uint8Array) => {
+export const startRecognitionClaimSigner = async (
+    ownerDid: string,
+    didkit: Uint8Array,
+    knownWalletDids: string[] = []
+) => {
     const localDid = /^did:web:(?:localhost|127\.0\.0\.1)%3a\d+(?=:|$)/i.exec(ownerDid)?.[0];
     if (!localDid) throw new Error('The signing fixture requires a loopback Brain owner DID');
 
@@ -56,7 +60,8 @@ export const startRecognitionClaimSigner = async (ownerDid: string, didkit: Uint
         const credential = UnsignedVCValidator.safeParse(body?.credential);
         const recipients = asRecord(body?.encryption)?.recipients;
         const isLocalRecipient = (recipient: unknown): recipient is string =>
-            typeof recipient === 'string' && recipient.startsWith(`${localDid}:`);
+            typeof recipient === 'string' &&
+            (recipient.startsWith(`${localDid}:`) || knownWalletDids.includes(recipient));
         if (
             !credential.success ||
             !Array.isArray(recipients) ||

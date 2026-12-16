@@ -48,7 +48,7 @@ vi.mock('../../brain-service/src/oauth/cimd', async importOriginal => {
                 client_name: 'ChatGPT',
                 redirect_uris: [CALLBACK],
                 token_endpoint_auth_method: 'none',
-                grant_types: ['authorization_code'],
+                grant_types: ['authorization_code', 'refresh_token'],
                 response_types: ['code'],
                 localhostOnly: false,
             }),
@@ -57,7 +57,7 @@ vi.mock('../../brain-service/src/oauth/cimd', async importOriginal => {
 });
 
 it(
-    'keeps ordinary nominations, fixed awards, and learner opt-in separate on the same OAuth issuer',
+    'keeps nominations, session awards, and personal sends separate on the same OAuth issuer',
     async () => {
         const issuerUrl =
             process.env.LEARNCARD_RECOGNITION_CIMD_ISSUER ??
@@ -71,6 +71,10 @@ it(
         vi.stubEnv('RECOGNITION_RESOURCE_URL', resourceUrl);
         vi.stubEnv('RECOGNITION_SITE_URL', siteOrigin);
         vi.stubEnv('RECOGNITION_OAUTH_BROKER_KEY', brokerKey.toString('base64url'));
+        if (!MANUAL_PROOF) {
+            vi.stubEnv('RECOGNITION_PERSONAL_CHAT_CLIENT_ID', CLIENT_ID);
+            vi.stubEnv('RECOGNITION_PERSONAL_CHAT_SENDER_PROFILE_ID', 'recognition-test-owner');
+        }
         const keyPem = privateKey.export({ format: 'pem', type: 'pkcs8' });
         vi.stubEnv('RECOGNITION_OAUTH_SIGNING_KEY', Buffer.from(keyPem).toString('base64'));
         const redisContainer = await new GenericContainer('redis:7-alpine')
@@ -341,7 +345,7 @@ it(
                 )!;
                 return { request, verifier };
             };
-            const exchangeConsentForToken = async (redirectUrl: string, verifier: string) => {
+            const exchangeConsentForTokens = async (redirectUrl: string, verifier: string) => {
                 const code = new URL(redirectUrl).searchParams.get('code')!;
                 const exchange = await fetch(`${issuerLocal}/recognition/oauth/token`, {
                     method: 'POST',
@@ -355,8 +359,10 @@ it(
                     }),
                 });
                 expect(exchange.status).toBe(200);
-                const { access_token: token } = (await exchange.json()) as { access_token: string };
-                return token;
+                return (await exchange.json()) as { access_token: string; refresh_token?: string };
+            };
+            const exchangeConsentForToken = async (redirectUrl: string, verifier: string) => {
+                return (await exchangeConsentForTokens(redirectUrl, verifier)).access_token;
             };
             const mcpTransport = (token: string, endpoint = mcpUrl) =>
                 new StreamableHTTPClientTransport(endpoint, {
@@ -1054,6 +1060,96 @@ it(
                 }
             } finally {
                 await Promise.all([learner.close(), signer?.close()]);
+            }
+
+            const personalSigner = await startRecognitionClaimSigner(
+                getDidWeb(domain, 'recognition-test-owner'),
+                didkit,
+                [recipient.id.did('key')]
+            );
+            const personal = new Client({
+                name: 'personal-badge-card-integration',
+                version: '1.0.0',
+            });
+            try {
+                await manager.invoke.registerSigningAuthority(
+                    personalSigner.endpoint,
+                    personalSigner.name,
+                    personalSigner.did
+                );
+                const consent = await beginConsent();
+                const walletOAuth = manager.invoke.getLCNClient().recognitionOAuth;
+                await expect(
+                    walletOAuth.getConsent.query({ request: consent.request })
+                ).resolves.toMatchObject({ personalSendInChatAvailable: true });
+                const approved = await walletOAuth.decide.mutate({
+                    request: consent.request,
+                    personalSendInChat: true,
+                });
+                const initial = await exchangeConsentForTokens(
+                    approved.redirectUrl,
+                    consent.verifier
+                );
+                if (!initial.refresh_token) throw new Error('Expected a renewable chat connection');
+                const refresh = await fetch(`${issuerLocal}/recognition/oauth/token`, {
+                    method: 'POST',
+                    body: new URLSearchParams({
+                        grant_type: 'refresh_token',
+                        client_id: CLIENT_ID,
+                        refresh_token: initial.refresh_token,
+                        resource: resourceUrl,
+                    }),
+                });
+                expect(refresh.status).toBe(200);
+                const renewed = (await refresh.json()) as { access_token: string };
+                await personal.connect(mcpTransport(renewed.access_token));
+
+                const incoming = () =>
+                    recipient.invoke.getIncomingCredentials('recognition-test-owner');
+                expect(await incoming()).toEqual([]);
+                const preview = await personal.callTool({
+                    name: 'prepare_personal_badge',
+                    arguments: {
+                        recipientProfileId,
+                        name: 'Thanks for Teaching',
+                        description: 'For helping me learn about post-quantum cryptography.',
+                    },
+                });
+                expect(preview).toMatchObject({
+                    structuredContent: {
+                        confirmInChat: true,
+                        proposal: { senderProfileId: 'recognition-test-owner', recipientProfileId },
+                    },
+                });
+                expect(await incoming()).toEqual([]);
+                const confirmation = preview._meta?.['learncard/personalBadgeConfirmation'];
+                expect(confirmation).toMatchObject({
+                    proposalId: expect.any(String),
+                    confirmationToken: expect.any(String),
+                });
+                if (!confirmation || typeof confirmation !== 'object') {
+                    throw new Error('Expected private badge card metadata');
+                }
+                const send = () =>
+                    personal.callTool({
+                        name: 'send_personal_badge',
+                        arguments: confirmation as Record<string, unknown>,
+                    });
+                const sent = await send();
+                expect(sent).toMatchObject({ structuredContent: { status: 'sent' } });
+                expect((await send()).structuredContent).toEqual(sent.structuredContent);
+                const badges = await incoming();
+                expect(badges).toHaveLength(1);
+                const badge = badges[0];
+                if (!badge) throw new Error('Expected an incoming personal badge');
+                await recipient.invoke.acceptCredential(badge.uri);
+                expect(await recipient.invoke.getReceivedCredentials()).toEqual(
+                    expect.arrayContaining([expect.objectContaining({ uri: badge.uri })])
+                );
+                if (environment.NODE_ENV !== 'test')
+                    expect(personalSigner.successfulIssues).toBe(1);
+            } finally {
+                await Promise.all([personal.close(), personalSigner.close()]);
             }
         } finally {
             resourceServer?.closeAllConnections();

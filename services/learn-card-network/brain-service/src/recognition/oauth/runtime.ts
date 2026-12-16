@@ -28,6 +28,15 @@ export const getRecognitionOAuthKv = (): OAuthKv => {
     return createRedisKv(cache.redis, 'recognition-oauth:');
 };
 
+export const isPersonalChatPilot = (
+    clientId: string,
+    profileId: string,
+    settings = getRecognitionOAuthRuntimeEnvironment()
+): boolean =>
+    environment.LAMBDA_STAGE !== 'production' &&
+    clientId === settings.RECOGNITION_PERSONAL_CHAT_CLIENT_ID &&
+    profileId === settings.RECOGNITION_PERSONAL_CHAT_SENDER_PROFILE_ID;
+
 let server: RecognitionOAuthServer | undefined;
 
 export const getRecognitionOAuthServer = (): RecognitionOAuthServer | undefined => {
@@ -52,6 +61,11 @@ export const getRecognitionOAuthServer = (): RecognitionOAuthServer | undefined 
         allowLoopbackConsent: !environment.LAMBDA_STAGE && environment.NODE_ENV !== 'production',
         signer: createRecognitionSigner(Buffer.from(signingKey, 'base64').toString('utf8')),
         kv,
+        ...(settings.RECOGNITION_PERSONAL_CHAT_CLIENT_ID &&
+            settings.RECOGNITION_PERSONAL_CHAT_SENDER_PROFILE_ID && {
+                allowPersonalSendInChat: (clientId: string, _subject: string, profileId: string) =>
+                    isPersonalChatPilot(clientId, profileId),
+            }),
         cimd: createCimdResolver({ cache: kv, reservedIds: [issuerUrl, resourceUrl] }),
     });
     return server;

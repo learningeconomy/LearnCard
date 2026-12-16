@@ -8,9 +8,14 @@ import {
 } from '@learncard/types';
 import { CompactEncrypt } from 'jose';
 
-import { isPersonalSenderDid, RECOGNITION_DRAFT_SCOPE } from './auth';
+import { getPersonalChatAuthorization, isPersonalSenderDid, RECOGNITION_DRAFT_SCOPE } from './auth';
 import { buildRecognitionCardHtml } from './card-shell';
 import { parseRecognitionEndpoint } from './endpoint';
+import {
+    personalChatConfirmation,
+    personalChatReceipt,
+    type PersonalChatBrain,
+} from './personal-chat-brain';
 
 const PERSONAL_BADGE_PREVIEW_TTL_SECONDS = 10 * 60;
 const PERSONAL_BADGE_REVIEW_PATH = '/recognition/send';
@@ -29,7 +34,11 @@ const personalBadgeInput = RecognitionPersonalBadgeProposalValidator.pick({
             Boolean(recipientProfileId) !== Boolean(recipientEmail)
     );
 
-export const createPersonalBadgePreview = (siteOrigin: string, brokerKey?: Buffer) => {
+export const createPersonalBadgePreview = (
+    siteOrigin: string,
+    brokerKey?: Buffer,
+    chatBrain?: PersonalChatBrain
+) => {
     const walletOrigin = parseRecognitionEndpoint(siteOrigin, 'LearnCard wallet origin').origin;
     const emailKey =
         brokerKey?.length === 32
@@ -51,20 +60,33 @@ const element = (tag, text, className) => {
     if (className) node.className = className;
     return node;
 };
-const render = (result) => {
+const render = (result, metadata) => {
     const badge = result?.proposal;
     const review = typeof result?.reviewUrl === 'string' ? URL.parse(result.reviewUrl) : null;
     const emailOffer = badge?.recipientAddressedByEmail === true;
+    const inChat = result?.confirmInChat === true;
+    const confirmation = metadata?.['learncard/personalBadgeConfirmation'];
+    const chatReady = inChat && badge &&
+        typeof badge.proposalId === 'string' && confirmation?.proposalId === badge.proposalId &&
+        /^[A-Za-z0-9_-]{43}$/.test(confirmation.confirmationToken) &&
+        !emailOffer && typeof badge.recipientProfileId === 'string';
     if (
         !badge || typeof badge.name !== 'string' || typeof badge.description !== 'string' ||
-        typeof badge.senderProfileId !== 'string' ||
+        typeof badge.senderProfileId !== 'string'
+    ) {
+        cardRoot.textContent = 'The badge preview is unavailable.';
+        return;
+    }
+    if (inChat ? !chatReady : (
         review?.origin !== walletOrigin || review.pathname !== ${JSON.stringify(PERSONAL_BADGE_REVIEW_PATH)} ||
         review.username || review.password || review.search ||
         (emailOffer
             ? !/^#emailProposal=[A-Za-z0-9_-]+\.\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(review.hash)
             : typeof badge.recipientProfileId !== 'string' || !/^#proposal=[A-Za-z0-9_-]+$/.test(review.hash))
-    ) {
-        cardRoot.textContent = 'The badge preview is unavailable.';
+    )) {
+        cardRoot.textContent = inChat
+            ? 'The send control is unavailable. Open a new badge preview to try again.'
+            : 'The badge preview is unavailable.';
         return;
     }
 
@@ -80,16 +102,39 @@ const render = (result) => {
         element('dt', 'From'), element('dd', '@' + badge.senderProfileId),
         element('dt', 'To'), element('dd', emailOffer
             ? 'Email recipient · review address in LearnCard'
-            : '@' + badge.recipientProfileId)
+            : badge.recipientDisplayName
+                ? badge.recipientDisplayName + ' (@' + badge.recipientProfileId + ')'
+                : '@' + badge.recipientProfileId)
     );
 
-    const button = element('button', 'Review in LearnCard');
+    const button = element('button', inChat ? 'Send badge' : 'Review in LearnCard');
     button.type = 'button';
     const feedback = element('p', '', 'badge-feedback');
     feedback.setAttribute('role', 'status');
-    button.onclick = async () => {
+    button.onclick = async (event) => {
+        if (button.disabled || (inChat && !event.isTrusted)) return;
         button.disabled = true;
         feedback.textContent = '';
+        if (inChat) {
+            button.textContent = 'Sending…';
+            try {
+                const reply = await callTool('send_personal_badge', {
+                    proposalId: badge.proposalId,
+                    confirmationToken: confirmation.confirmationToken,
+                });
+                const status = reply?.structuredContent?.status;
+                if (reply?.isError || status !== 'sent') {
+                    throw new Error('The send was not confirmed.');
+                }
+                button.textContent = 'Sent';
+                feedback.textContent = 'Badge sent. The recipient can accept it in LearnCard.';
+            } catch {
+                feedback.textContent = 'The send could not be confirmed. You can try again from this preview.';
+                button.textContent = 'Try again';
+                button.disabled = false;
+            }
+            return;
+        }
         try {
             if (window.openai?.openExternal) {
                 await window.openai.openExternal({ href: review.href, redirectUrl: false });
@@ -106,7 +151,9 @@ const render = (result) => {
         top,
         people,
         element('p', badge.description, 'badge-description'),
-        element('p', 'You’ll confirm the send in your LearnCard wallet.', 'badge-disclosure'),
+        element('p', inChat
+            ? 'LearnCard will send this badge on your behalf.'
+            : 'You’ll confirm the send in your LearnCard wallet.', 'badge-disclosure'),
         button,
         feedback
     );
@@ -128,7 +175,7 @@ const render = (result) => {
         name: 'prepare_personal_badge',
         title: 'Preview a Personal Badge',
         description:
-            'Prepare a badge someone can send from their own LearnCard wallet. Use the exact LearnCard username or email address supplied by the user. Ask for one if you only know the recipient’s name. Keep contact details out of the badge title and description. Offer the returned review link so the user can check the recipient and confirm the send in LearnCard. Keep the proposal ID in the background.',
+            'Prepare a badge someone can send from their own LearnCard account. Use the exact LearnCard username or email address supplied by the user. Ask for one if you only know the recipient’s name. Keep contact details out of the badge title and description. A username can be confirmed in chat when the preview card offers Send badge. Email offers are confirmed in LearnCard. If the result includes a review link, share it so the user can confirm in LearnCard. Keep proposal identifiers in the background.',
         oauthScopes: [RECOGNITION_DRAFT_SCOPE],
         uiResourceUri: resource.uri,
         annotations: {
@@ -149,7 +196,8 @@ const render = (result) => {
                 'What the sender is thanking or recognizing the recipient for'
             ),
         },
-        handler: async (args, { authInfo }) => {
+        handler: async (args, context) => {
+            const { authInfo, signal } = context;
             const senderProfileId =
                 RecognitionPersonalBadgeProposalValidator.shape.senderProfileId.safeParse(
                     authInfo?.extra?.personalProfileId
@@ -187,6 +235,44 @@ const render = (result) => {
             }
 
             const { recipientEmail, recipientProfileId, name, description } = input.data;
+            if (recipientEmail) {
+                const address = recipientEmail.toLowerCase();
+                if (
+                    name.toLowerCase().includes(address) ||
+                    description.toLowerCase().includes(address)
+                ) {
+                    throw new McpToolError(
+                        'invalid_request',
+                        'Leave the recipient’s email address out of the badge title and description.'
+                    );
+                }
+            }
+
+            const chatAuthorization = getPersonalChatAuthorization(context);
+            if (recipientProfileId && chatBrain && chatAuthorization) {
+                const prepared = await chatBrain.prepare(
+                    chatAuthorization,
+                    { recipientProfileId, name, description },
+                    signal
+                );
+                if (prepared.senderProfileId !== chatAuthorization.profileId) {
+                    throw new McpToolError(
+                        'upstream_unavailable',
+                        'The badge preview is unavailable.'
+                    );
+                }
+                const { confirmationToken, ...proposal } = prepared;
+                return {
+                    ...jsonToolResponse({ proposal, confirmInChat: true }),
+                    _meta: {
+                        'learncard/personalBadgeConfirmation': {
+                            proposalId: proposal.proposalId,
+                            confirmationToken,
+                        },
+                    },
+                };
+            }
+
             const proposalDetails = {
                 proposalId: randomUUID(),
                 senderProfileId: senderProfileId.data,
@@ -198,16 +284,6 @@ const render = (result) => {
             if (recipientEmail) {
                 if (!emailKey) {
                     throw new McpToolError('forbidden', 'Email badge previews are unavailable.');
-                }
-                const address = recipientEmail.toLowerCase();
-                if (
-                    name.toLowerCase().includes(address) ||
-                    description.toLowerCase().includes(address)
-                ) {
-                    throw new McpToolError(
-                        'invalid_request',
-                        'Leave the recipient’s email address out of the badge title and description.'
-                    );
                 }
                 const proposal = RecognitionPersonalEmailBadgeEnvelopeValidator.parse({
                     ...proposalDetails,
@@ -240,5 +316,43 @@ const render = (result) => {
         },
     });
 
-    return { tool, resource };
+    const sendTool =
+        chatBrain &&
+        defineMcpTool({
+            name: 'send_personal_badge',
+            title: 'Send Personal Badge',
+            description:
+                'Send the exact personal badge confirmed by the sender in the preview card.',
+            oauthScopes: [RECOGNITION_DRAFT_SCOPE],
+            uiVisibility: ['app'],
+            annotations: {
+                readOnlyHint: false,
+                destructiveHint: true,
+                idempotentHint: true,
+                openWorldHint: true,
+            },
+            inputSchema: personalChatConfirmation.shape,
+            outputSchema: personalChatReceipt.shape,
+            handler: async (args, context) => {
+                const authorization = getPersonalChatAuthorization(context);
+                if (!authorization) {
+                    throw new McpToolError(
+                        'forbidden',
+                        'This connection can only preview personal badges.'
+                    );
+                }
+                const input = personalChatConfirmation.safeParse(args);
+                if (!input.success) {
+                    throw new McpToolError(
+                        'invalid_request',
+                        'Confirm the send from the badge preview.'
+                    );
+                }
+                return jsonToolResponse(
+                    await chatBrain.confirm(authorization, input.data, context.signal)
+                );
+            },
+        });
+
+    return { tool, sendTool, resource };
 };

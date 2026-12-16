@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createRecognitionMcpApp } from './app';
 import { RECOGNITION_DRAFT_SCOPE, type RecognitionOAuthClaims } from './auth';
 import { createPersonalBadgePreview } from './personal-badge';
+import type { PersonalChatBrain } from './personal-chat-brain';
 
 const siteOrigin = 'https://wallet.example.test';
 const issuerUrl = 'https://issuer.example.test';
@@ -41,6 +42,24 @@ const emailInput = {
     description: input.description,
 };
 const brokerKey = Buffer.alloc(32, 3);
+const chatGrantId = '7483f279-dc18-4d17-8a12-c324fdcf1e26';
+const chatProposalId = 'fe842fcf-d362-4d99-a87e-5ad0b3d8c37c';
+const confirmationToken = Buffer.alloc(32, 4).toString('base64url');
+const chatBrain = {
+    prepare: vi.fn<PersonalChatBrain['prepare']>(async (_authorization, args) => ({
+        proposalId: chatProposalId,
+        confirmationToken,
+        senderProfileId,
+        name: args.name,
+        description: args.description,
+        recipientProfileId: args.recipientProfileId,
+        recipientDisplayName: 'Taylor',
+    })),
+    confirm: vi.fn<PersonalChatBrain['confirm']>(async () => ({
+        status: 'sent',
+        receiptId: 'receipt-1',
+    })),
+};
 
 describe('Personal Recognition MCP', () => {
     let server: Server;
@@ -65,6 +84,18 @@ describe('Personal Recognition MCP', () => {
                             personalProfileId: 'sample-alex',
                         };
                     }
+                    if (token === 'personal-in-chat') {
+                        return {
+                            ...claims,
+                            subject: personalSenderDid,
+                            personalProfileId,
+                            grantId: chatGrantId,
+                            personalSendInChat: true,
+                        };
+                    }
+                    if (token === 'chat-claim-without-personal-identity') {
+                        return { ...claims, grantId: chatGrantId, personalSendInChat: true };
+                    }
                     if (token === 'legacy-personal') {
                         return {
                             ...claims,
@@ -85,7 +116,7 @@ describe('Personal Recognition MCP', () => {
                 },
             },
             brain,
-            personalSend: { siteOrigin, brokerKey },
+            personalSend: { siteOrigin, brokerKey, chatBrain },
         });
         server = await new Promise<Server>(resolve => {
             const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -139,12 +170,72 @@ describe('Personal Recognition MCP', () => {
         expect(forbidden.result?.isError ?? Boolean(forbidden.error)).toBe(true);
     });
 
-    it.each(['legacy-personal', 'mixed-personal-session', 'sample-personal'])(
-        'does not authorize a personal connection from %s',
-        async token => {
-            expect((await fetchRpc(token, 'tools/list')).status).toBe(401);
+    it.each([
+        'legacy-personal',
+        'mixed-personal-session',
+        'sample-personal',
+        'chat-claim-without-personal-identity',
+    ])('does not authorize a personal connection from %s', async token => {
+        expect((await fetchRpc(token, 'tools/list')).status).toBe(401);
+    });
+
+    it('allows the separate chat grant to confirm the exact proposal through an app-only write tool', async () => {
+        const { result } = await rpc('personal-in-chat', 'tools/list');
+        expect(result.tools).toEqual([
+            expect.objectContaining({ name: 'prepare_personal_badge' }),
+            expect.objectContaining({
+                name: 'send_personal_badge',
+                annotations: expect.objectContaining({
+                    readOnlyHint: false,
+                    destructiveHint: true,
+                }),
+                _meta: expect.objectContaining({ ui: { visibility: ['app'] } }),
+            }),
+        ]);
+        const preview = await rpc('personal-in-chat', 'tools/call', {
+            name: 'prepare_personal_badge',
+            arguments: input,
+        });
+        expect(preview.result.structuredContent).toMatchObject({
+            confirmInChat: true,
+            proposal: { proposalId: chatProposalId, recipientProfileId: input.recipientProfileId },
+        });
+        expect(preview.result.structuredContent).not.toHaveProperty('reviewUrl');
+        for (const publicResult of [preview.result.structuredContent, preview.result.content]) {
+            expect(JSON.stringify(publicResult)).not.toContain(confirmationToken);
         }
-    );
+        expect(preview.result._meta).toEqual({
+            'learncard/personalBadgeConfirmation': {
+                proposalId: chatProposalId,
+                confirmationToken,
+            },
+        });
+        expect(chatBrain.prepare).toHaveBeenCalledWith(
+            {
+                grantId: chatGrantId,
+                clientId: claims.clientId,
+                subject: personalSenderDid,
+                profileId: senderProfileId,
+                expiresAt: claims.expiresAt,
+            },
+            input,
+            expect.any(AbortSignal)
+        );
+        const request = {
+            name: 'send_personal_badge',
+            arguments: { proposalId: chatProposalId, confirmationToken },
+        };
+        const previewOnly = await rpc('personal', 'tools/call', request);
+        expect(previewOnly.result?.isError ?? Boolean(previewOnly.error)).toBe(true);
+        expect(chatBrain.confirm).not.toHaveBeenCalled();
+        const sent = await rpc('personal-in-chat', 'tools/call', request);
+        expect(sent.result.structuredContent).toEqual({ status: 'sent', receiptId: 'receipt-1' });
+        expect(chatBrain.confirm).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ grantId: chatGrantId, subject: personalSenderDid }),
+            request.arguments,
+            expect.any(AbortSignal)
+        );
+    });
 
     it('opens the same preview in the LearnCard wallet and does not call Brain', async () => {
         const preview = await rpc('personal', 'tools/call', {
@@ -185,60 +276,67 @@ describe('Personal Recognition MCP', () => {
         expect(resource._meta['openai/widgetCSP'].redirect_domains).toEqual([siteOrigin]);
     });
 
-    it('puts the recipient email only in the encrypted wallet handoff', async () => {
-        const preview = await rpc('personal', 'tools/call', {
-            name: 'prepare_personal_badge',
-            arguments: emailInput,
-        });
-        const { proposal, reviewUrl } = preview.result.structuredContent;
-        expect(JSON.stringify(preview)).not.toContain(emailInput.recipientEmail);
-        expect(JSON.stringify(preview)).not.toContain(personalSenderDid);
-        expect(proposal).toEqual({
-            proposalId: expect.any(String),
-            senderProfileId,
-            name: emailInput.name,
-            description: emailInput.description,
-            expiresAt: claims.expiresAt,
-            recipientAddressedByEmail: true,
-        });
-        const url = new URL(reviewUrl);
-        expect(url.origin).toBe(siteOrigin);
-        expect(url.pathname).toBe('/recognition/send');
-        expect(url.search).toBe('');
-        const encrypted = new URLSearchParams(url.hash.slice(1)).get('emailProposal');
-        if (!encrypted) throw new Error('Expected an encrypted email proposal');
-        const key = createHmac('sha256', brokerKey)
-            .update('learncard:recognition-personal-email:v1', 'utf8')
-            .digest();
-        const { plaintext, protectedHeader } = await compactDecrypt(encrypted, key);
-        expect(protectedHeader).toEqual({
-            alg: 'dir',
-            enc: 'A256GCM',
-            typ: 'learncard-recognition-email+jwe',
-        });
-        expect(
-            RecognitionPersonalEmailBadgeEnvelopeValidator.parse(
-                JSON.parse(Buffer.from(plaintext).toString('utf8'))
-            )
-        ).toEqual({
-            proposalId: proposal.proposalId,
-            senderProfileId,
-            senderDid: personalSenderDid,
-            expiresAt: claims.expiresAt,
-            ...emailInput,
-        });
-        expect(brain.listRecognitionTemplates).not.toHaveBeenCalled();
-        expect(brain.draftRecognition).not.toHaveBeenCalled();
-    });
+    it.each(['personal', 'personal-in-chat'])(
+        'uses only the encrypted wallet handoff for email on %s',
+        async token => {
+            const prepareCalls = chatBrain.prepare.mock.calls.length;
+            const preview = await rpc(token, 'tools/call', {
+                name: 'prepare_personal_badge',
+                arguments: emailInput,
+            });
+            const { proposal, reviewUrl } = preview.result.structuredContent;
+            expect(preview.result.structuredContent).not.toHaveProperty('confirmInChat');
+            expect(preview.result._meta).toBeUndefined();
+            expect(chatBrain.prepare).toHaveBeenCalledTimes(prepareCalls);
+            expect(JSON.stringify(preview)).not.toContain(emailInput.recipientEmail);
+            expect(JSON.stringify(preview)).not.toContain(personalSenderDid);
+            expect(proposal).toEqual({
+                proposalId: expect.any(String),
+                senderProfileId,
+                name: emailInput.name,
+                description: emailInput.description,
+                expiresAt: claims.expiresAt,
+                recipientAddressedByEmail: true,
+            });
+            const url = new URL(reviewUrl);
+            expect(url.origin).toBe(siteOrigin);
+            expect(url.pathname).toBe('/recognition/send');
+            expect(url.search).toBe('');
+            const encrypted = new URLSearchParams(url.hash.slice(1)).get('emailProposal');
+            if (!encrypted) throw new Error('Expected an encrypted email proposal');
+            const key = createHmac('sha256', brokerKey)
+                .update('learncard:recognition-personal-email:v1', 'utf8')
+                .digest();
+            const { plaintext, protectedHeader } = await compactDecrypt(encrypted, key);
+            expect(protectedHeader).toEqual({
+                alg: 'dir',
+                enc: 'A256GCM',
+                typ: 'learncard-recognition-email+jwe',
+            });
+            expect(
+                RecognitionPersonalEmailBadgeEnvelopeValidator.parse(
+                    JSON.parse(Buffer.from(plaintext).toString('utf8'))
+                )
+            ).toEqual({
+                proposalId: proposal.proposalId,
+                senderProfileId,
+                senderDid: personalSenderDid,
+                expiresAt: claims.expiresAt,
+                ...emailInput,
+            });
+            expect(brain.listRecognitionTemplates).not.toHaveBeenCalled();
+            expect(brain.draftRecognition).not.toHaveBeenCalled();
+        }
+    );
 
-    it('renders the email card and opens only the LearnCard review link', async () => {
+    it('renders wallet review for email and in-chat confirmation for usernames', async () => {
         const { resource } = createPersonalBadgePreview(siteOrigin, brokerKey);
         const script = /<script type="module">([\s\S]*?)<\/script>/u.exec(resource.html)?.[1];
         if (!script) throw new Error('Expected the preview card script');
         class TestNode {
             textContent = '';
             disabled = false;
-            onclick?: () => Promise<void>;
+            onclick?: (event?: { isTrusted: boolean }) => Promise<void>;
             children: TestNode[] = [];
             setAttribute = vi.fn();
             append = (...children: TestNode[]) => this.children.push(...children);
@@ -261,8 +359,9 @@ describe('Personal Recognition MCP', () => {
             },
             URL,
             setTimeout: vi.fn(),
+            clearTimeout: vi.fn(),
         });
-        const preview = await rpc('personal', 'tools/call', {
+        const preview = await rpc('personal-in-chat', 'tools/call', {
             name: 'prepare_personal_badge',
             arguments: emailInput,
         });
@@ -292,6 +391,55 @@ describe('Personal Recognition MCP', () => {
             href: reviewUrl,
             redirectUrl: false,
         });
+
+        const chatPreview = await rpc('personal-in-chat', 'tools/call', {
+            name: 'prepare_personal_badge',
+            arguments: input,
+        });
+        const loadChat = (includePrivateMetadata = true) =>
+            onMessage({
+                source: parent,
+                data: {
+                    jsonrpc: '2.0',
+                    method: 'ui/notifications/tool-result',
+                    params: {
+                        structuredContent: chatPreview.result.structuredContent,
+                        ...(includePrivateMetadata ? { _meta: chatPreview.result._meta } : {}),
+                    },
+                },
+            });
+
+        loadChat(false);
+        expect(card.textContent).toContain('send control is unavailable');
+        loadChat();
+        const send = card.children.find(node => node.textContent === 'Send badge');
+        expect(send).toBeDefined();
+        const callsBeforeConfirmation = parent.postMessage.mock.calls.length;
+        await send?.onclick?.({ isTrusted: false });
+        expect(parent.postMessage).toHaveBeenCalledTimes(callsBeforeConfirmation);
+        const sending = send?.onclick?.({ isTrusted: true });
+        const [sendRequest] = parent.postMessage.mock.lastCall ?? [];
+        expect(sendRequest).toMatchObject({
+            method: 'tools/call',
+            params: {
+                name: 'send_personal_badge',
+                arguments: { proposalId: chatProposalId, confirmationToken },
+            },
+        });
+        expect(send?.disabled).toBe(true);
+        onMessage({
+            source: parent,
+            data: {
+                jsonrpc: '2.0',
+                id: sendRequest.id,
+                result: { structuredContent: { status: 'sent', receiptId: 'receipt-2' } },
+            },
+        });
+        await sending;
+        expect(send?.disabled).toBe(true);
+        expect(send?.textContent).toBe('Sent');
+        expect(card.children.at(-1)?.textContent).toContain('Badge sent.');
+        expect(openExternal).toHaveBeenCalledTimes(1);
     });
 
     it.each([
