@@ -18,7 +18,6 @@ const deps = vi.hoisted(() => ({
     saveOwnedPersonalRecognitionTemplate: vi.fn(),
     sendBoost: vi.fn(),
     issueKeyedInboxCredential: vi.fn(),
-    enforceRateLimits: vi.fn(),
     enforceRateLimitOnce: vi.fn(),
     issueCredentialWithSigningAuthority: vi.fn(),
     enforceRateLimits: vi.fn(),

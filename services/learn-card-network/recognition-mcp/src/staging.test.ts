@@ -52,6 +52,7 @@ describe('Recognition staging settings', () => {
     it('takes a separate canonical HTTPS artwork origin for personal previews', () => {
         const issuer = 'https://staging.network.learncard.com/recognition/oauth';
         const env = {
+            NODE_ENV: 'test' as const,
             RECOGNITION_RESOURCE_URL: pilot.RECOGNITION_RESOURCE_URL,
             RECOGNITION_OAUTH_ISSUER_URL: issuer,
             RECOGNITION_OAUTH_JWKS_URL: issuer + '/jwks.json',
