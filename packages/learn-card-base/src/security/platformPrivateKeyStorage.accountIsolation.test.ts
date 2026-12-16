@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
     user: null as { uid?: string; verifierId?: string; email?: string } | null,
     platform: 'android',
     webGet: vi.fn(),
+    log: { warn: vi.fn(), error: vi.fn() },
 }));
 
 vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform: () => mocks.platform } }));
@@ -19,7 +20,7 @@ vi.mock('learn-card-base/stores/sqliteStore', () => ({
     sqliteStore: { get: { db: () => mocks.db } },
 }));
 vi.mock('learn-card-base/SQL/sqliteReady', () => ({ waitForSQLiteReady: async () => undefined }));
-vi.mock('../logging/logger', () => ({ getLogger: () => ({ warn: vi.fn() }) }));
+vi.mock('../logging/logger', () => ({ getLogger: () => mocks.log }));
 
 import { getPlatformPrivateKey } from './platformPrivateKeyStorage';
 import { withSQLiteDatabase } from '../SQL/connection';
@@ -76,6 +77,35 @@ afterEach(() => {
     sqlite.close();
     vi.useRealTimers();
     expect(opened).toBe(false);
+});
+
+describe('native key read failures', () => {
+    it('keeps a transient SQLite failure out of error reporting when the retry finds the key', async () => {
+        insertUser({ uid: 'account-a' }, 'synthetic-key');
+        mocks.user = { uid: 'account-a' };
+        const failure = new Error('temporary SQLite failure');
+        query.mockRejectedValueOnce(failure);
+
+        expect(await readKey()).toBe('synthetic-key');
+        expect(mocks.log.warn).toHaveBeenCalledExactlyOnceWith(
+            'getPlatformPrivateKey: retrying sqlite read',
+            failure,
+            { attempt: 1 }
+        );
+        expect(mocks.log.error).not.toHaveBeenCalled();
+    });
+
+    it('reports a terminal SQLite error only once after the retries', async () => {
+        const failure = new Error('SQLite read failed');
+        query.mockRejectedValue(failure);
+
+        expect(await readKey()).toBeNull();
+        expect(mocks.log.warn).toHaveBeenCalledTimes(2);
+        expect(mocks.log.error).toHaveBeenCalledExactlyOnceWith(
+            'getPlatformPrivateKey: sqlite error after retries',
+            failure
+        );
+    });
 });
 
 describe.each(['android', 'ios'])('%s account key isolation', platform => {

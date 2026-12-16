@@ -123,7 +123,7 @@ describe('PII scrubbing', () => {
         const transport = makeMockTransport();
         configureSentryTransport(transport);
 
-        logger.warn('bearer test', { authHeader: 'Bearer eyJhbGci...' });
+        logger.warn('bearer test', { report: true, authHeader: 'Bearer eyJhbGci...' });
 
         const call = transport.calls.find(c => c.method === 'captureMessage');
         const extra = call!.args[3] as Record<string, unknown>;
@@ -134,7 +134,7 @@ describe('PII scrubbing', () => {
         const transport = makeMockTransport();
         configureSentryTransport(transport);
 
-        logger.warn('pii allowed', { email: 'user@example.com', allowPii: true });
+        logger.warn('pii allowed', { report: true, email: 'user@example.com', allowPii: true });
 
         const call = transport.calls.find(c => c.method === 'captureMessage');
         const extra = call!.args[3] as Record<string, unknown>;
@@ -147,6 +147,7 @@ describe('PII scrubbing', () => {
         configureSentryTransport(transport);
 
         logger.warn('pii allowed but secrets protected', {
+            report: true,
             email: 'user@example.com',
             seed: 'seed-value',
             password: 'password-value',
@@ -173,7 +174,7 @@ describe('PII scrubbing', () => {
         configureSentryTransport(transport);
         const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.signature_value';
 
-        logger.warn('request failed', jwt);
+        logger.warn('request failed', jwt, { report: true });
 
         const call = transport.calls.find(c => c.method === 'captureMessage');
         expect((call!.args[3] as Record<string, unknown>).value).toBe('[REDACTED]');
@@ -183,7 +184,7 @@ describe('PII scrubbing', () => {
         const transport = makeMockTransport();
         configureSentryTransport(transport);
 
-        logger.warn('request failed', 'Bearer secret-token-value');
+        logger.warn('request failed', 'Bearer secret-token-value', { report: true });
 
         const call = transport.calls.find(c => c.method === 'captureMessage');
         expect((call!.args[3] as Record<string, unknown>).value).toBe('[REDACTED]');
@@ -193,7 +194,7 @@ describe('PII scrubbing', () => {
         const transport = makeMockTransport();
         configureSentryTransport(transport);
 
-        logger.warn('request failed', 'ab'.repeat(32));
+        logger.warn('request failed', 'ab'.repeat(32), { report: true });
 
         const call = transport.calls.find(c => c.method === 'captureMessage');
         expect((call!.args[3] as Record<string, unknown>).value).toBe('[REDACTED]');
@@ -203,7 +204,9 @@ describe('PII scrubbing', () => {
         const transport = makeMockTransport();
         configureSentryTransport(transport);
 
-        logger.warn('request failed', 'GHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstu');
+        logger.warn('request failed', 'GHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstu', {
+            report: true,
+        });
 
         const call = transport.calls.find(c => c.method === 'captureMessage');
         expect((call!.args[3] as Record<string, unknown>).value).toBe('[REDACTED]');
@@ -213,8 +216,8 @@ describe('PII scrubbing', () => {
         const transport = makeMockTransport();
         configureSentryTransport(transport);
 
-        logger.warn('normal message');
-        logger.warn('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.signature_value');
+        logger.warn('normal message', { report: true });
+        logger.warn('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.signature_value', { report: true });
 
         const calls = transport.calls.filter(c => c.method === 'captureMessage');
         expect(calls[0]!.args[0]).toBe('normal message');
@@ -349,9 +352,13 @@ describe('privacy gate', () => {
         configureSentryTransport(transport);
         configureLoggerContext({ bugReportsEnabled: false });
 
+        const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         logger.error('should not reach sentry', new Error('boom'));
+        logger.warn('should not reach sentry as a breadcrumb');
+        logger.warn('should not reach sentry as an event', { report: true });
 
         expect(transport.calls).toHaveLength(0);
+        expect(consoleWarn).toHaveBeenCalledTimes(2);
     });
 
     it('still logs to console when bugReportsEnabled is false', () => {
@@ -410,7 +417,7 @@ describe('scope prefixing', () => {
         configureLoggerContext({ tenantId: 'acme' });
 
         vi.spyOn(console, 'warn').mockImplementation(() => {});
-        logger.warn('test');
+        logger.warn('test', { report: true });
 
         const call = transport.calls.find(c => c.method === 'captureMessage');
         expect(call!.args[2]).toMatchObject({ tenantId: 'acme' });
@@ -423,7 +430,7 @@ describe('scope prefixing', () => {
         configureLoggerContext({ tenantId: null });
 
         vi.spyOn(console, 'warn').mockImplementation(() => {});
-        logger.warn('test');
+        logger.warn('test', { report: true });
 
         const call = transport.calls.find(c => c.method === 'captureMessage');
         expect((call!.args[2] as Record<string, string>).tenantId).toBeUndefined();
@@ -483,7 +490,7 @@ describe('primitives and arrays', () => {
         configureSentryTransport(transport);
 
         vi.spyOn(console, 'warn').mockImplementation(() => {});
-        logger.warn('flag::', false);
+        logger.warn('flag::', false, { report: true });
 
         const call = transport.calls.find(c => c.method === 'captureMessage');
         expect((call!.args[3] as Record<string, unknown>).value).toBe(false);
@@ -542,17 +549,56 @@ describe('dev vs prod transport', () => {
         expect(spy).toHaveBeenCalledOnce();
     });
 
-    it('warn captures Sentry message and logs to console in prod', () => {
+    it('logs warnings as scrubbed breadcrumbs instead of standalone events by default', () => {
         const transport = makeMockTransport();
         configureSentryTransport(transport);
 
         const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        logger.warn('slow request', { ms: 500 });
+        const err = new Error('Request used Bearer sensitive-value');
+        getLogger('network').warn('slow request', err, {
+            report: false,
+            email: 'test@example.org',
+        });
 
-        expect(spy).toHaveBeenCalledOnce();
-        const sentryCall = transport.calls.find(c => c.method === 'captureMessage');
-        expect(sentryCall).toBeDefined();
-        expect(sentryCall!.args[1]).toBe('warning');
+        expect(spy).toHaveBeenCalledWith('[network]', 'slow request', expect.any(Error), {
+            email: '[scrubbed]',
+        });
+        expect(transport.calls).toEqual([
+            {
+                method: 'addBreadcrumb',
+                args: [
+                    {
+                        category: 'network',
+                        level: 'warning',
+                        message: 'slow request',
+                        data: { email: '[scrubbed]', error: 'Error: Request used [REDACTED]' },
+                    },
+                ],
+            },
+        ]);
+    });
+
+    it('captures only one standalone warning when opted in without leaking the option', () => {
+        const transport = makeMockTransport();
+        configureSentryTransport(transport);
+        configureLoggerContext({ tenantId: 'acme' });
+
+        const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        getLogger('network').warn({ report: true }, 'retrying', { attempt: 2 });
+
+        expect(spy).toHaveBeenCalledWith('[network]', 'retrying', { attempt: 2 });
+        expect(transport.calls).toEqual([
+            {
+                method: 'captureMessage',
+                args: [
+                    'retrying',
+                    'warning',
+                    { scope: 'network', tenantId: 'acme' },
+                    { attempt: 2 },
+                ],
+            },
+        ]);
+        expect(getDiagnosticLogs()[0]?.data).toEqual({ attempt: 2 });
     });
 
     it('error with Error calls captureException', () => {
@@ -695,7 +741,7 @@ describe('flexible arguments (like console.log)', () => {
 
         const err = new Error('deprecated API used');
         vi.spyOn(console, 'warn').mockImplementation(() => {});
-        logger.warn(err);
+        logger.warn(err, { report: true });
 
         const call = transport.calls.find(c => c.method === 'captureMessage');
         expect(call).toBeDefined();
@@ -793,7 +839,7 @@ describe('rest-args contract', () => {
 
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         const err = new Error('fetch failed');
-        logger.warn('failed to fetch boost', 'lc:boost:abc', err);
+        logger.warn('failed to fetch boost', 'lc:boost:abc', err, { report: true });
 
         const call = transport.calls.find(c => c.method === 'captureMessage');
         expect(call).toBeDefined();

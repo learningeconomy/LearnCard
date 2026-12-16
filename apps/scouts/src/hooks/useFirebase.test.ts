@@ -71,10 +71,11 @@ describe('Scouts sign-in adapter routing', () => {
     });
 
     it.each([
-        ['auth/network-request-failed', 'error', false],
+        ['auth/network-request-failed', 'warn', false],
         ['auth/popup-closed-by-user', 'warn', false],
         ['auth/popup-blocked', 'warn', false],
         ['auth/cancelled-popup-request', 'warn', false],
+        ['auth/too-many-requests', 'warn', false],
         ['unknown', 'error', true],
     ] as const)(
         'records Google failure %s before presenting help',
@@ -150,8 +151,8 @@ describe('Scouts sign-in adapter routing', () => {
         await useFirebase().googleLogin();
 
         expect(mocks.modal).toHaveBeenCalledOnce();
-        expect(mocks.log.error).toHaveBeenCalledWith(
-            'Google sign-in failed',
+        expect(mocks.log.warn).toHaveBeenCalledWith(
+            'Google sign-in did not complete',
             expect.objectContaining({
                 errorCode: 'auth/network-request-failed',
                 authUserPresent: undefined,
@@ -209,6 +210,34 @@ describe('Scouts sign-in adapter routing', () => {
         expect(mocks.analytics).toHaveBeenCalledWith('login', { method: 'sms' });
     });
 
+    it('uses a code-only breadcrumb for a throttled SMS request and still notifies the form', async () => {
+        mocks.adapter.sendPhoneOtp.mockRejectedValue(
+            new Error('Firebase: Error (auth/too-many-requests).')
+        );
+        const onError = vi.fn();
+        await useFirebase().sendSmsAuthCode('example', vi.fn(), onError);
+        expect(onError).toHaveBeenCalledWith(expect.stringContaining('auth/too-many-requests'));
+        expect(mocks.log.warn).toHaveBeenCalledExactlyOnceWith('SMS code request failed', {
+            code: 'auth/too-many-requests',
+        });
+        expect(mocks.log.error).not.toHaveBeenCalled();
+    });
+
+    it('keeps unexpected native SMS failures reportable even when the form can handle them', async () => {
+        const failure = Object.assign(new Error('auth/invalid-verification-code'), {
+            code: 'auth/internal-error',
+        });
+        mocks.adapter.confirmPhoneOtp.mockRejectedValue(failure);
+        const onError = vi.fn();
+        await useFirebase().verifySmsAuthCodeOnNative('123456', vi.fn(), onError);
+        expect(onError).toHaveBeenCalledWith(failure.message);
+        expect(mocks.log.warn).not.toHaveBeenCalled();
+        expect(mocks.log.error).toHaveBeenCalledExactlyOnceWith(
+            'SMS code confirmation failed',
+            failure
+        );
+    });
+
     it('retains phone errors and refresh toast', async () => {
         mocks.adapter.confirmPhoneOtp.mockRejectedValue({ code: 5111 });
         const success = vi.fn();
@@ -230,6 +259,18 @@ describe('Scouts sign-in adapter routing', () => {
         mocks.adapter.signInWithApple.mockRejectedValue(new Error('1001'));
         await hook.appleLogin();
         expect(mocks.alert).not.toHaveBeenCalled();
+    });
+
+    it('does not mistake an unrelated native Apple error mentioning 1001 for cancellation', async () => {
+        mocks.native.mockReturnValue(true);
+        const failure = new Error('Provider operation 1001 failed');
+        mocks.adapter.signInWithApple.mockRejectedValue(failure);
+
+        await useFirebase().appleLogin();
+
+        expect(mocks.log.warn).not.toHaveBeenCalled();
+        expect(mocks.log.error).toHaveBeenCalledExactlyOnceWith('Apple login failed', failure);
+        expect(mocks.alert).toHaveBeenCalledWith(failure.message);
     });
 
     it('routes both Scouts SSO exchanges and preserves their analytics', async () => {

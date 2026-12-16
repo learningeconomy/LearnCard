@@ -62,7 +62,9 @@ export async function setPlatformPrivateKey(pk: string): Promise<void> {
             }
         });
     } catch (error) {
-        log.warn('setPlatformPrivateKey: sqlite error', error);
+        log.warn('setPlatformPrivateKey: sqlite error; using in-memory fallback', error, {
+            report: true,
+        });
         currentUserStore.set.currentUserPK(pk);
     }
 }
@@ -77,7 +79,8 @@ export async function getPlatformPrivateKey(): Promise<string | null> {
     // A known account must never inherit another account's key after a miss.
     // Before identity hydration, restore only if exactly one distinct populated key exists.
     // Legacy rows may repeat the same key; LIMIT 2 detects conflicting key values.
-    for (let attempt = 0; attempt < 3; attempt++) {
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
             const result = await withSQLiteDatabase(db, async connection => {
                 // Re-read identity after the asynchronous open/lease, on every attempt.
@@ -103,9 +106,13 @@ export async function getPlatformPrivateKey(): Promise<string | null> {
             )
                 return result.key;
         } catch (error) {
-            log.warn(`getPlatformPrivateKey: sqlite error (attempt ${attempt + 1})`, error);
+            if (attempt === maxAttempts) {
+                log.error('getPlatformPrivateKey: sqlite error after retries', error);
+            } else {
+                log.warn('getPlatformPrivateKey: retrying sqlite read', error, { attempt });
+            }
         }
-        await new Promise(resolve => setTimeout(resolve, 150));
+        if (attempt < maxAttempts) await new Promise(resolve => setTimeout(resolve, 150));
     }
     return null;
 }
@@ -126,7 +133,6 @@ export async function clearPlatformPrivateKey(): Promise<void> {
             );
         });
     } catch (error) {
-        // Logout may already have cleared or deleted the database.
-        log.warn('clearPlatformPrivateKey: sqlite error (likely db already cleared)', error);
+        log.warn('clearPlatformPrivateKey: sqlite error', error, { report: true });
     }
 }

@@ -14,12 +14,13 @@ import {
 interface Parsed {
     message: string;
     err?: Error;
+    report: boolean;
     extra: Record<string, unknown>; // scrubbed, merged Meta bag
     values: unknown[]; // leftover args (primitives, arrays, extra strings, additional Errors)
 }
 
-// Structured metadata bag that may carry an opt-in PII bypass flag.
-type Meta = Record<string, unknown> & { allowPii?: boolean };
+// Structured metadata bag that may also carry logger options.
+type Meta = Record<string, unknown> & { allowPii?: boolean; report?: boolean };
 
 // Guards against accidental Error objects and arrays being treated as metadata bags.
 const isMeta = (x: unknown): x is Meta => {
@@ -95,12 +96,13 @@ const buildTags = (scope?: string): Record<string, string> => {
 //   log.info('flag::', false)             → { message: 'flag::', values: [false] }
 //   log.error(err)                        → { message: err.message, err }
 //
-// Strips allowPii before returning so it never reaches Sentry as an extra field.
+// Strips logger options so they never become metadata.
 const parseArgs = (args: unknown[]): Parsed => {
     let err: Error | undefined;
     let message = '';
     const metaRaw: Record<string, unknown> = {};
     let allowPii = false;
+    let report = false;
     const values: unknown[] = [];
 
     for (const arg of args) {
@@ -113,9 +115,9 @@ const parseArgs = (args: unknown[]): Parsed => {
             if (!message) message = arg;
             else values.push(arg);
         } else if (isMeta(arg)) {
-            const m = arg as Meta;
-            if (m.allowPii) allowPii = true;
-            const { allowPii: _drop, ...rest } = m;
+            const { allowPii: exposePii, report: reportWarning, ...rest } = arg;
+            if (exposePii) allowPii = true;
+            if (reportWarning === true) report = true;
             Object.assign(metaRaw, rest);
         } else {
             values.push(arg);
@@ -127,6 +129,7 @@ const parseArgs = (args: unknown[]): Parsed => {
     return {
         message: redactSecretShapes(message),
         err,
+        report,
         extra: scrub(metaRaw, allowPii),
         values: values.map(value => redactPositionalValue(value, 0, new Set())),
     };
@@ -407,11 +410,13 @@ const createLogger = (scope?: string): Logger => {
             // Always log to console so devs see warnings in both envs
             console.warn(...renderConsole(prefix, p));
             if (sentryActive()) {
-                // warn never promotes to captureException; surface any Error
-                // as a stringified extra so it is not silently dropped.
-                const extra = sentryExtra(p);
-                if (p.err) extra.error = String(p.err);
-                _transport!.captureMessage(p.message || 'warning', 'warning', tags(), extra);
+                const message = p.message || 'warning';
+                const data = breadcrumbData(p);
+                if (p.report) {
+                    _transport!.captureMessage(message, 'warning', tags(), data);
+                } else {
+                    _transport!.addBreadcrumb({ category: scope, message, data, level: 'warning' });
+                }
             }
         },
 
@@ -465,7 +470,8 @@ export const logger = createLogger();
  * log.info('profile loaded', { profileId: '123' });
  * log.warn('token expiring soon', { expiresIn: 60 });
  * log.error('sign-in failed', error);
- * log.warn('failed to fetch', uri, error);   // err + extra value both captured
+ * log.warn('failed to fetch', uri, error);   // breadcrumb with error and extra value
+ * log.warn('persistence degraded', { report: true }); // standalone Sentry warning
  * log.error(error);                          // uses error.message as the title
  * log.info('flag::', false);                 // primitives forwarded as-is
  *

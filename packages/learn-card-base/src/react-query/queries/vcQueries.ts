@@ -985,7 +985,7 @@ async function fetchCredentials(
                 const vc = credentialWithEditsHelper(_vc, boost);
                 return vc ? (returnUri ? { vc, uri: record.uri } : vc) : null;
             } catch (error) {
-                log.error(`Error resolving credential ${record.uri}:`, error);
+                log.warn('Unable to resolve a credential in the list', error);
                 return null;
             }
         })
@@ -1362,7 +1362,7 @@ export const useSyncRevokedCredentials = (enabled = true) => {
                             );
                         }
                     } catch (e) {
-                        log.error('[useSyncRevokedCredentials] Error removing credential:', uri, e);
+                        log.warn('[useSyncRevokedCredentials] Error removing credential', e);
                     }
                 }
 
