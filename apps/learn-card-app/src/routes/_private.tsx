@@ -10,6 +10,7 @@ const RESUMABLE_PATHS = new Set([
     '/account/secure',
     '/hcp',
     '/hcp/connect',
+    '/privacy-and-data/my-info',
     '/connect-app',
     '/recognition/connect',
 ]);

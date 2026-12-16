@@ -1,77 +1,59 @@
-# Friday nominations
+# Scheduled badge nominations
 
-The Friday job reads an exported merged-PR snapshot, drafts eligible nominations, and saves one batch. It uses the exact Recognition draft grant for the configured badge template. Human approval is the default. With Friday notifications enabled, LearnCard alerts the provider's owner and named delegate when nominations need review.
+In a connected chat, ask the agent to create badges from your rubric, show you the L4 design, and scan merged PRs every Friday for nominations to review. The agent uses its host's scheduler for the recurrence and its approved repository connection for the scan. For the scheduled task, agree on the time zone, repositories, review window, rubric, LearnCard profile mapping, and reviewer. Friday is the example cadence. A scheduled task can submit nominations whenever its host runs it.
+
+## Run from an agent
+
+1. Connect the approved PR source and the Recognition MCP. Authorize the agent for the badge templates it can use and load the [engineering recognition skill](./skills/draft-engineering-recognition/SKILL.md). If the host cannot use both connections in a scheduled task, the same instructions work interactively.
+2. Ask the agent to use the host's scheduler to review the agreed PRs. The agent applies the rubric, verifies the nominees' profile mappings, and uses shareable PR links as evidence. Tell the agent where to deliver each review.
+3. On each run, the agent saves nominations with `draft_recognition`, then groups them with `prepare_recognition_batch`. The agent keeps the draft and batch receipts in private task state and shares the returned review card or link for pending nominations. Human review is the default.
+4. Open the card, select the nominations, and connect the selection as a signed-in LearnCard reviewer. Return to the card to approve or complete the review from the link. Each approved recipient can choose to claim their badge in LearnCard. The organization's registered signing authority signs on claim.
+
+Use a stable idempotency key and the same nomination inputs for retries. A draft can be assembled for one hour. An assembled batch stays open for review for 24 hours. A recipient's claim link remains valid for 24 hours after approval.
 
 ## Run the local proof
 
-Run this command from the Recognition MCP package.
+Run this command from the Recognition MCP package:
 
 ```sh
 bun run test:integration test/brain-integration.spec.ts
 ```
 
-The test starts local Brain, Redis, and Neo4j and runs the runner at a simulated Friday slot with a synthetic PR. It retries after the original response was lost, checks the same draft ID and batch, and verifies that the intended recipient receives no badge before approval.
-
-To verify manual card approval, optional automatic approval, notifications, and signing on claim, run:
+The fixture starts local Brain, Redis, and Neo4j and submits a test nomination to the same Brain routes. It checks receipt recovery after a retry and verifies the recipient receives no badge before approval. To exercise approval, notifications, and signing on claim:
 
 ```sh
 LEARNCARD_RECOGNITION_CLAIM_DEMO=1 bun run test:integration test/brain-integration.spec.ts --testTimeout 150000
 ```
 
-The automatic approval test uses a locked badge, a signed-in owner, and a one-badge weekly limit. It checks that the previous batch and interactive nominations stay manual, a scheduler-authorized nomination can be approved automatically, and only the intended learner can claim it.
+## Configure approval in LearnCard
 
-## Run with a merged-PR export
-
-Set `RECOGNITION_FRIDAY_BRAIN_URL` to the Brain tRPC endpoint and provide the exact draft grant's token in `RECOGNITION_FRIDAY_DRAFT_TOKEN`. The schedule JSON identifies the repository, UTC hour, published badge template, rubric label, and approved mapping from GitHub logins to LearnCard profiles.
-
-Set Brain's `RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID` to that same dedicated draft grant ID. Use this grant for the schedule. The runner can retry batch submission if a notification fails to enqueue.
-
-For automatic approval, configure `RECOGNITION_FRIDAY_RUN_SECRET` in both Brain and the Friday runner. Use the same randomly generated 32-byte value encoded as 64 lowercase hexadecimal characters. Keep the key in the two service secret stores. The runner signs the grant, operation and validated request body. Brain checks each proof within a two-minute window before using the owner's automatic approval settings. Use HTTPS outside local development. Deploy the updated Brain and Friday runner together. Requests that omit the proof go to human review.
+For a provider that wants automatic approval, use its dedicated scheduler integration. The integration may use the command below to submit nominations already selected by the authorized agent or another approved workflow. The command signs and submits nominations for the provider’s configured grant. It runs on demand and takes one private JSON file with a `binding` and a `nominations` array of 1 to 20 entries. Use this shape:
 
 ```json
 {
-    "id": "engineering-recognition",
-    "hourUTC": 15,
-    "repository": "example/engineering",
-    "boostId": "abccba00-6dc8-429f-98ec-5735f85841ff",
-    "nominationLabel": "recognition:l4",
-    "contributorProfiles": { "contributor": "example-profile" },
-    "binding": { "clientId": "recognition-client", "grantId": "exact-draft-grant-id" }
+    "binding": {
+        "clientId": "organization-scheduler",
+        "grantId": "exact-draft-grant-id"
+    },
+    "nominations": [
+        {
+            "boostId": "abccba00-6dc8-429f-98ec-5735f85841ff",
+            "recipientProfileId": "example-profile",
+            "evidenceRefs": ["https://github.com/example/engineering/pull/42"],
+            "idempotencyKey": "6b95f27832a1c1a280c126c71f627533db95f26980f85dadb822aa16aaf3b030"
+        }
+    ]
 }
 ```
 
-The export is an array of trusted merge records. The configured label should reflect the organization's rubric. Each marked PR contributes one canonical evidence link. Multiple PRs for the same profile produce one nomination.
-
-```json
-[
-    {
-        "repository": "example/engineering",
-        "number": 42,
-        "mergedAt": "2026-12-03T15:00:00Z",
-        "authorLogin": "contributor",
-        "labels": ["recognition:l4"]
-    }
-]
-```
-
 ```sh
-bun --conditions=development scripts/run-friday.ts schedule.json merged-prs.json /path/to/private-state
+bun --conditions=development scripts/submit-nominations.ts nominations.json
 ```
 
-A job may invoke this command during the 30 minutes starting at the configured Friday hour. It considers merges from the previous Friday slot up to the current slot and caps the batch at 20 profiles. The private state directory preserves the selected evidence and the completed batch across retries. A loopback instance can simulate time by setting `RECOGNITION_FRIDAY_TEST_NOW` to an ISO timestamp.
+Include each recipient and badge pair at most once per submission. Combine the supporting evidence in that entry and use one idempotency key for it. The command rejects duplicate pairs before writing any drafts.
 
-The 30-minute scheduler window applies to preparing the batch. A standalone nomination is available for assembly for one hour after it is drafted. Once assembled, the batch remains open for review and approval for 24 hours. Each claim link remains valid for 24 hours after that nomination is approved.
+Set `RECOGNITION_NOMINATION_BRAIN_URL`, `RECOGNITION_NOMINATION_DRAFT_TOKEN`, and, for automatic approval, `RECOGNITION_NOMINATION_RUN_SECRET` on the integration. Existing integrations can still use the corresponding `RECOGNITION_FRIDAY_*` variables. Brain's `RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID` must match the dedicated draft grant ID to send the provider's review alerts. For automatic approval, store the same randomly generated 32-byte secret in the integration and in Brain's `RECOGNITION_FRIDAY_RUN_SECRET`, encoded as 64 lowercase hexadecimal characters. Brain verifies the signed operation and input, exact grant, and two-minute freshness. Ordinary agent requests and unsigned submissions still need human approval.
 
-An exact retry keeps the original nomination ID and expiration. Reusing the same idempotency key with different evidence, a different recipient, or a different template returns a conflict.
+The provider owner opens **Approval settings** from a verified batch, selects the badge revisions and eligible recipients, and sets a weekly limit. Settings apply to future nominations. The owner can change the settings or return to manual approval at `/recognition/approval-settings`. The quota starts Monday at 00:00 UTC and counts approvals from earlier versions of the policy during that week.
 
-## Configure approval in LearnCard
-
-To enable automatic approval, sign in as the organization owner and open **Approval settings** from a verified Friday batch. Choose the published badge designs and eligible recipients from the reviewed batch, then set a weekly limit. If a badge design changes, review the new version before the schedule can approve it again. The settings apply to new nominations made by the authorized Friday runner. The owner can return to **Approval settings** at `/recognition/approval-settings` at any time to change the limit or switch back to manual approval. The limit counts approvals from Monday at 00:00 UTC, including any approvals already made that week under a previous version of the settings.
-
-The runner reports `awaiting_approval` when some nominations still need review and `approved` when all are approved. If any nominations are already approved, `batch.approvedCount` gives their count. Out-of-policy and over-limit nominations still appear in the review queue.
-
-For nominations that need review, open the LearnCard notification or ask a connected chat app, such as ChatGPT or Claude, to open the returned batch ID. In the card, select the nominees, connect the exact selection as a signed-in LearnCard reviewer, and return to the card to approve. The connection lasts up to five minutes.
-
-Each approved recipient receives a LearnCard claim notification. Brain uses the organization's registered signing authority when the intended recipient accepts the badge.
-
-When a batch has automatic approvals, the owner receives one LearnCard alert that opens the signed-in batch review, where automatic approvals are marked. Brain records the draft ID, policy ID and version, owner DID and approval time in Neo4j before exposing the approval or claim. That record survives claim expiry and policy edits. If the audit write fails, retrying saves the same approval and keeps the original claim and weekly quota.
+Nominations outside the policy or over the limit remain available for review. The owner receives an alert for automatic approvals and can inspect them in the signed-in batch. Brain records the approving grant policy and owner before exposing the approval. The audit record survives claim expiry and policy edits.

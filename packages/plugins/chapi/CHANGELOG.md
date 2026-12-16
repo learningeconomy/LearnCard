@@ -1,5 +1,13 @@
 # learn-card-core
 
+## 2.0.6
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.6
+    - @learncard/didkit-plugin@2.0.6
+
 ## 2.0.5
 
 ### Patch Changes

@@ -4,7 +4,7 @@ import * as m from '../../../paraglide/messages.js';
 import { TransP } from '../../../i18n/TransP';
 import { useLocale } from '../../../i18n';
 import Countdown from 'react-countdown';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { useFlags } from 'launchdarkly-react-client-sdk';
 import { z } from 'zod';
 import { getLogger } from 'learn-card-base';
@@ -21,7 +21,6 @@ import {
     currentUserStore,
     getRandomBaseColor,
     redirectStore,
-    usePathQuery,
     useSQLiteStorage,
     setPlatformPrivateKey,
     useSignInAdapter,
@@ -46,6 +45,7 @@ import AccessibleCodeInput from './AccessibleCodeInput';
 import { exchangeEmailCode } from '../../../auth/exchangeEmailCode';
 import { Capacitor } from '@capacitor/core';
 import { KeycloakSignInOverlay } from '../../../components/auth/KeycloakSignInOverlay';
+import { resolveRecognitionConsentAfterOnboarding } from '../../../components/onboarding/v2/postOnboardingRedirect';
 
 const StateValidator = z.object({
     email: z.string().regex(EMAIL_REGEX, `Missing or Invalid Email`),
@@ -95,7 +95,8 @@ const EmailForm: React.FC<EmailFormProps> = ({
     const loginButtonTextColor = theme.colors.defaults.loginButtonTextColor;
 
     const flags = useFlags();
-    const query = usePathQuery();
+    const { pathname, search } = useLocation();
+    const query = new URLSearchParams(search);
     const navigate = useNavigate();
     const { initWallet } = useWallet();
     const { setCurrentUser } = useSQLiteStorage();
@@ -417,7 +418,16 @@ const EmailForm: React.FC<EmailFormProps> = ({
     const resetForm = () => {
         setCurrentStep(EmailFormStepsEnum.email);
         if (resetRedirectPath !== null) {
-            navigate(resetRedirectPath, { replace: true });
+            const recognitionConsent =
+                resetRedirectPath === '/login'
+                    ? resolveRecognitionConsentAfterOnboarding(pathname, search)
+                    : null;
+            navigate(
+                recognitionConsent
+                    ? `/login?redirectTo=${encodeURIComponent(recognitionConsent)}`
+                    : resetRedirectPath,
+                { replace: true }
+            );
         }
         redirectStore.set.email(null);
         capturedEmailRef.current = null;

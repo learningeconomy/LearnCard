@@ -4,11 +4,19 @@ import type { AddressInfo } from 'node:net';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createRecognitionBrain, type RecognitionBrainClient } from './brain';
+import {
+    createRecognitionBrain,
+    createRecognitionSessionDesignBrain,
+    type RecognitionBrainClient,
+    type RecognitionSessionDesignBrain,
+} from './brain';
 import { createRecognitionSelfServeApp, readRecognitionSelfServeConfig } from './self-serve';
 import { createRecognitionStagingApp, readRecognitionStagingConfig } from './staging';
 
-vi.mock('./brain', () => ({ createRecognitionBrain: vi.fn() }));
+vi.mock('./brain', () => ({
+    createRecognitionBrain: vi.fn(),
+    createRecognitionSessionDesignBrain: vi.fn(),
+}));
 
 const pilot = {
     NODE_ENV: 'test' as const,
@@ -32,6 +40,13 @@ const selfServePilot = {
     boostId: pilot.RECOGNITION_PILOT_BOOST_ID,
     recipientProfileId: sessionRecipientProfileId,
 };
+const sessionDesignPilot = {
+    subject: 'did:key:autonomous-learner',
+    clientId: selfServePilot.clientId,
+    recipientProfileId: selfServePilot.recipientProfileId,
+    grantId: 'a7e1beb7-d25c-4dc5-ad88-80ea6f7a6113',
+    brainToken: 'session-design-test-token',
+};
 
 describe('Recognition staging settings', () => {
     it('enables the self-serve pilot only with a complete learner enrollment', () => {
@@ -53,6 +68,53 @@ describe('Recognition staging settings', () => {
             readRecognitionSelfServeConfig({ ...env, RECOGNITION_PILOT_BRAIN_TOKEN: undefined })
                 .sessionPilot
         ).toBeUndefined();
+    });
+
+    it('requires explicit open enrollment and an exact grant and client', () => {
+        const issuer = 'https://staging.network.learncard.com/recognition/oauth';
+        const env = {
+            NODE_ENV: 'test' as const,
+            RECOGNITION_RESOURCE_URL: pilot.RECOGNITION_RESOURCE_URL,
+            RECOGNITION_OAUTH_ISSUER_URL: issuer,
+            RECOGNITION_OAUTH_JWKS_URL: issuer + '/jwks.json',
+            RECOGNITION_OAUTH_BROKER_KEY: Buffer.alloc(32).toString('base64url'),
+            RECOGNITION_PILOT_CLIENT_ID: sessionDesignPilot.clientId,
+            RECOGNITION_SESSION_DESIGN_GRANT_ID: sessionDesignPilot.grantId,
+        };
+        expect(readRecognitionSelfServeConfig(env).sessionDesignPilot).toBeUndefined();
+        const openEnv = { ...env, RECOGNITION_SESSION_DESIGN_SELF_SERVE: 'true' };
+        expect(readRecognitionSelfServeConfig(openEnv).sessionDesignPilot).toEqual({
+            grantId: sessionDesignPilot.grantId,
+            clientId: sessionDesignPilot.clientId,
+            selfServe: true,
+        });
+        for (const clientId of [
+            undefined,
+            'pilot-client',
+            'https://chatgpt.com/',
+            'http://localhost/client',
+        ]) {
+            expect(() =>
+                readRecognitionSelfServeConfig({
+                    ...openEnv,
+                    RECOGNITION_PILOT_CLIENT_ID: clientId,
+                })
+            ).toThrow('RECOGNITION_PILOT_CLIENT_ID');
+        }
+        for (const grantId of [undefined, 'not-a-uuid']) {
+            expect(() =>
+                readRecognitionSelfServeConfig({
+                    ...openEnv,
+                    RECOGNITION_SESSION_DESIGN_GRANT_ID: grantId,
+                })
+            ).toThrow('RECOGNITION_SESSION_DESIGN_GRANT_ID');
+        }
+        expect(() =>
+            readRecognitionSelfServeConfig({
+                ...openEnv,
+                RECOGNITION_PILOT_GRANT_ID: sessionDesignPilot.grantId,
+            })
+        ).toThrow('distinct RECOGNITION_SESSION_DESIGN_GRANT_ID');
     });
 
     it('pins Brain and review links to staging and preserves the exact issuer', () => {
@@ -118,6 +180,11 @@ describe('Recognition staging enrollment over HTTP', () => {
         getBatchStatus: vi.fn<RecognitionBrainClient['getBatchStatus']>(),
         approveCardBatch: vi.fn<RecognitionBrainClient['approveCardBatch']>(),
     };
+    const designBrain = {
+        resolveGrant: vi.fn<RecognitionSessionDesignBrain['resolveGrant']>(),
+        createAndOfferSessionBadge:
+            vi.fn<RecognitionSessionDesignBrain['createAndOfferSessionBadge']>(),
+    };
 
     let app: Server;
     let sessionApp: Server;
@@ -142,6 +209,7 @@ describe('Recognition staging enrollment over HTTP', () => {
         });
         const jwksOrigin = await listen(jwks);
         vi.mocked(createRecognitionBrain).mockReturnValue(brain);
+        vi.mocked(createRecognitionSessionDesignBrain).mockReturnValue(designBrain);
         app = createServer(
             createRecognitionStagingApp({ ...config, jwksUrl: jwksOrigin + '/jwks' })
         );
@@ -158,6 +226,7 @@ describe('Recognition staging enrollment over HTTP', () => {
                 jwksUrl: jwksOrigin + '/jwks',
                 brokerKey: Buffer.alloc(32),
                 sessionPilot: selfServePilot,
+                sessionDesignPilot,
             })
         );
         [loopback, sessionLoopback, selfServeLoopback] = await Promise.all([
@@ -182,6 +251,9 @@ describe('Recognition staging enrollment over HTTP', () => {
         vi.clearAllMocks();
         brain.resolveGrant.mockResolvedValue(config.grantId);
         brain.listRecognitionTemplates.mockResolvedValue({ records: [enrolled] });
+        designBrain.resolveGrant.mockImplementation(async (_binding, subject) =>
+            subject === sessionDesignPilot.subject ? sessionDesignPilot.grantId : null
+        );
     });
 
     const issueToken = (
@@ -268,9 +340,74 @@ describe('Recognition staging enrollment over HTTP', () => {
         );
         expect(tools).toContain('draft_recognition');
         expect(tools).not.toContain('award_session_badge');
+        expect(tools).not.toContain('create_and_offer_session_badge');
         expect(brain.resolveGrant).toHaveBeenCalledWith(
             { grantId: config.grantId, clientId: config.clientId },
             config.subject
+        );
+    });
+
+    it('limits a session design connection to one tool and returns a recipient claim URL', async () => {
+        const token = await issueToken(
+            sessionDesignPilot.subject,
+            sessionDesignPilot.clientId,
+            sessionDesignPilot.grantId
+        );
+        const listed = await request(selfServeLoopback, 'tools/list', {}, token);
+        expect(
+            (await listed.json()).result.tools.map(({ name }: { name: string }) => name)
+        ).toEqual(['create_and_offer_session_badge']);
+
+        const draftId = '9bd6aba3-4d22-4cac-a642-3b990cd2a9d1';
+        const expiresAt = '2030-01-01T00:00:00.000Z';
+        designBrain.createAndOfferSessionBadge.mockResolvedValue({
+            draftId,
+            badgeName: 'Sky Sleuth',
+            expiresAt,
+        });
+        const input = {
+            assessmentId: 'f04346f6-c71e-4543-814a-082ba9b88818',
+            assessmentEvidence: 'Compared a reflection with a distant light.',
+            template: {
+                name: 'Sky Sleuth',
+                description: 'Compare explanations for an observation.',
+                criteria: { narrative: 'Compare two plausible explanations.' },
+            },
+        };
+        const call = (arguments_: object) =>
+            request(
+                selfServeLoopback,
+                'tools/call',
+                {
+                    name: 'create_and_offer_session_badge',
+                    arguments: arguments_,
+                },
+                token
+            );
+        const offered = await call({ ...input, recipientProfileId: 'different-learner' });
+        expect((await offered.json()).result.structuredContent).toEqual({
+            badgeName: 'Sky Sleuth',
+            expiresAt,
+            claimUrl: new URL('/recognition/claim/' + draftId, config.siteOrigin).href,
+        });
+        expect(designBrain.createAndOfferSessionBadge).toHaveBeenCalledExactlyOnceWith(
+            { grantId: sessionDesignPilot.grantId, clientId: sessionDesignPilot.clientId },
+            input,
+            expect.any(AbortSignal)
+        );
+    });
+
+    it('denies the design grant when the authenticated learner differs', async () => {
+        const token = await issueToken(
+            'did:key:other',
+            sessionDesignPilot.clientId,
+            sessionDesignPilot.grantId
+        );
+        const response = await request(selfServeLoopback, 'tools/list', {}, token);
+        expect(response.status).toBe(401);
+        expect(designBrain.resolveGrant).toHaveBeenCalledWith(
+            { grantId: sessionDesignPilot.grantId, clientId: sessionDesignPilot.clientId },
+            'did:key:other'
         );
     });
 

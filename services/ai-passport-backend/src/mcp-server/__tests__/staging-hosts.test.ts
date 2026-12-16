@@ -556,6 +556,16 @@ test.each([
         },
         recognitionHost,
     ],
+    [
+        'open enrollment without self-serve OAuth',
+        { RECOGNITION_SESSION_DESIGN_SELF_SERVE: 'true' },
+        recognitionHost,
+    ],
+    [
+        'open enrollment without a design grant',
+        { ...selfServeEnvironment, RECOGNITION_SESSION_DESIGN_SELF_SERVE: 'true' },
+        recognitionHost,
+    ],
 ] as const)(
     'keeps Passport available when Recognition has %s',
     async (_, override, disabledHost) => {

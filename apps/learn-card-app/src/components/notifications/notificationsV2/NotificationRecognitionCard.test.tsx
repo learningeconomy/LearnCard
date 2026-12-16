@@ -93,6 +93,13 @@ describe('Recognition notifications', () => {
         ],
     ] as const)('opens the configured entry for %s', (type, metadata, label, path) => {
         show(type, metadata);
+        if (type === 'RECOGNITION_AUTOMATIC_APPROVALS') {
+            expect(
+                screen.getByRole('article', {
+                    name: 'Scheduled badge nominations approved automatically',
+                })
+            ).toBeInTheDocument();
+        }
         const button = screen.getByRole('button', { name: label });
         if (type === 'RECOGNITION_CLAIM_READY') {
             expect(button).toHaveClass('notification-claim-btn');

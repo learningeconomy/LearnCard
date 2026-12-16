@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import { useHcpEnabled } from '../hcp/useHcpEnabled';
+import YourInfoCard from '../hcp/your-info/YourInfoCard';
 import React from 'react';
 import { PendingContractRequests } from '../../components/contract-requests/ContractRequest';
 import * as m from '../../paraglide/messages.js';
@@ -70,6 +71,11 @@ const DataSharingCenterView: React.FC<DataSharingCenterViewProps> = ({
                     )}
 
                     <div className="flex flex-col gap-6">
+                        <PendingContractRequests />
+                        <TrustSummaryCard contracts={contracts} />
+                        {/* LC-2462: Your info replaces the /hcp card. The /hcp card stays
+                            as the way to HCP apps and activity until those pages land. */}
+                        {hcpEnabled && <YourInfoCard />}
                         {hcpEnabled && (
                             <Link
                                 to="/hcp"
@@ -83,8 +89,6 @@ const DataSharingCenterView: React.FC<DataSharingCenterViewProps> = ({
                                 </p>
                             </Link>
                         )}
-                        <PendingContractRequests />
-                        <TrustSummaryCard contracts={contracts} />
 
                         {shared && (
                             <SharedLinksSection

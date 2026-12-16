@@ -281,10 +281,10 @@ it('keeps direct approval available for review notices opened in LearnCard', asy
         })
     );
     expect(review.authorizeCardApproval.mutate).not.toHaveBeenCalled();
-    expect(screen.queryByRole('heading', { name: 'Friday approval settings' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Scheduled approval settings' })).toBeNull();
 });
 
-it('defaults to human approval and lets the owner save a bounded policy for future Friday runs', async () => {
+it('defaults to human approval and lets the owner save a bounded policy for future scheduled runs', async () => {
     const templateCursor = '8bb56370-1798-40d5-ac77-554fc9423b4c';
     review.getScheduleApprovalPolicy
         .mockResolvedValueOnce(ownerSettings({ nextTemplateCursor: templateCursor }))
@@ -309,7 +309,7 @@ it('defaults to human approval and lets the owner save a bounded policy for futu
         });
     openReview(draftId);
 
-    const settings = await screen.findByRole('region', { name: 'Friday approval settings' });
+    const settings = await screen.findByRole('region', { name: 'Scheduled approval settings' });
     const toggle = within(settings).getByRole('checkbox', { name: 'Require human approval' });
     const save = within(settings).getByRole('button', { name: 'Save settings' });
     expect(toggle).toBeChecked();
@@ -523,7 +523,7 @@ it('preserves the previously confirmed badge when only the cap changes', async (
     });
     openReview(draftId);
 
-    const settings = await screen.findByRole('region', { name: 'Friday approval settings' });
+    const settings = await screen.findByRole('region', { name: 'Scheduled approval settings' });
     const confirm = within(settings).getByRole('button', {
         name: 'Confirm badge details for L4 Reliability',
     });
@@ -552,11 +552,11 @@ it('preserves the previously confirmed badge when only the cap changes', async (
 });
 
 it.each([
-    { source: undefined, title: 'Friday approval settings', other: 'Session award settings' },
+    { source: undefined, title: 'Scheduled approval settings', other: 'Session award settings' },
     {
         source: 'session' as const,
         title: 'Session award settings',
-        other: 'Friday approval settings',
+        other: 'Scheduled approval settings',
     },
 ])(
     'opens $title after an expired review only for an authorized owner',
@@ -633,7 +633,7 @@ it('reloads a newer manual policy after a conflict without resubmitting the stal
     review.setScheduleApprovalPolicy.mockRejectedValueOnce({ data: { code: 'CONFLICT' } });
     openReview(draftId);
 
-    const settings = await screen.findByRole('region', { name: 'Friday approval settings' });
+    const settings = await screen.findByRole('region', { name: 'Scheduled approval settings' });
     expect(
         within(settings).getByRole('checkbox', { name: 'Require human approval' })
     ).not.toBeChecked();
@@ -680,7 +680,7 @@ it('recovers a failed inline settings load while keeping the nominations review 
         'href',
         `${recognitionApprovalSettingsPath}?source=session`
     );
-    expect(screen.queryByRole('link', { name: 'Friday approval settings' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Scheduled approval settings' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry settings' }));
 
     expect(await screen.findByRole('checkbox', { name: 'Require human approval' })).toBeChecked();

@@ -110,6 +110,7 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     priv('/privacy-and-data', 'privacySettings'),
     priv('/hcp', 'hcp'),
     priv('/hcp/connect', 'hcpConnect'),
+    priv('/privacy-and-data/my-info', 'yourInfo'),
     // LC-2464: production MCP sign-in consent; not behind enableHcp.
     priv('/connect-app', 'connectApp'),
     priv('/resume-builder', 'resumeBuilder'),

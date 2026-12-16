@@ -36,9 +36,10 @@ import { makeBadgeTemplate } from './recognition-authoring';
 const requireSessionGrant = async (
     id: string,
     providerProfileId: string,
+    learnerDid: string | undefined,
     missingGrantCode: 'FORBIDDEN' | 'UNAUTHORIZED' = 'FORBIDDEN'
 ) => {
-    const grant = await readSessionDesignGrant(id);
+    const grant = await readSessionDesignGrant(id, learnerDid);
     if (grant?.provider.profileId !== providerProfileId) {
         throw new TRPCError({
             code: missingGrantCode,
@@ -79,8 +80,8 @@ export const recognitionSessionDesignProcedures = {
     getSessionDesignGrantBinding: recognitionSessionDesignRoute
         .output(z.strictObject({ grantId: z.uuid(), subject: z.string().min(1) }))
         .query(async ({ ctx }) => {
-            const { id, profileId } = ctx.recognitionSessionDesignGrant;
-            const grant = await requireSessionGrant(id, profileId, 'UNAUTHORIZED');
+            const { id, profileId, learnerDid } = ctx.recognitionSessionDesignGrant;
+            const grant = await requireSessionGrant(id, profileId, learnerDid, 'UNAUTHORIZED');
             return { grantId: id, subject: grant.recipient.did };
         }),
 
@@ -88,8 +89,8 @@ export const recognitionSessionDesignProcedures = {
         .input(RecognitionAutonomousBadgeInputValidator)
         .output(RecognitionAutonomousBadgeReceiptValidator)
         .mutation(async ({ ctx, input }) => {
-            const { id, profileId } = ctx.recognitionSessionDesignGrant;
-            const grant = await requireSessionGrant(id, profileId);
+            const { id, profileId, learnerDid } = ctx.recognitionSessionDesignGrant;
+            const grant = await requireSessionGrant(id, profileId, learnerDid);
             const result = previewRecognitionTemplate(input.template);
             if (!result.valid) {
                 throw new TRPCError({ code: 'BAD_REQUEST', message: 'Check the badge design.' });
@@ -162,12 +163,13 @@ export const recognitionSessionDesignProcedures = {
             const { endpoint } = providerSigner.signingAuthority;
             const { name: authorityName, did } = providerSigner.relationship;
             const [currentGrant, currentSigner] = await Promise.all([
-                requireSessionGrant(id, profileId),
+                requireSessionGrant(id, profileId, learnerDid),
                 getSigningAuthorityForUserByName(grant.provider, endpoint, authorityName),
             ]);
             if (
                 currentGrant.provider.did !== grant.provider.did ||
                 currentGrant.recipient.did !== grant.recipient.did ||
+                currentGrant.recipient.profileId !== grant.recipient.profileId ||
                 currentGrant.scope !== grant.scope ||
                 currentSigner?.relationship.did !== did
             ) {

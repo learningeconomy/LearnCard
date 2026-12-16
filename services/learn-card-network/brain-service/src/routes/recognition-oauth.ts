@@ -27,6 +27,10 @@ import {
 import { getRecognitionOAuthServer } from '../recognition/oauth/runtime';
 import { RecognitionConsentRestartError } from '../recognition/oauth/server';
 import { getConfiguredSessionRecognitionGrantId } from '../recognition/scheduleApprovalPolicy';
+import {
+    getConfiguredSessionDesignGrantId,
+    readSessionDesignGrant,
+} from '../recognition/sessionDesignPolicy';
 import type { ProfileType } from 'types/profile';
 
 const request = z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
@@ -39,6 +43,11 @@ const sessionAwardOutput = z.object({
     enrollmentId: sessionAwardEnrollmentId,
     organizationName: z.string(),
     badgeName: z.string(),
+});
+const sessionDesignOutput = z.object({
+    enrollmentId: sessionAwardEnrollmentId,
+    organizationName: z.string(),
+    weeklyLimit: z.number().int().min(1).max(5),
 });
 const nextCursor = z.string().optional();
 const PAGE_SIZE = 30;
@@ -80,6 +89,50 @@ const requireOrganization = async (actor: ProfileType, id: string): Promise<Prof
 };
 
 type SessionAwardConsent = z.infer<typeof sessionAwardOutput> & { grantId: string };
+
+const readSessionDesignConsent = async (actor: ProfileType, clientId: string) => {
+    const {
+        RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID: organizationId,
+        RECOGNITION_PILOT_CLIENT_ID: enrolledClientId,
+    } = getRecognitionOAuthRuntimeEnvironment();
+    const grantId = getConfiguredSessionDesignGrantId();
+    if (!grantId || !organizationId || clientId !== enrolledClientId) return;
+    const grant =
+        (await readSessionDesignGrant(grantId, actor.did)) ??
+        (await readSessionDesignGrant(grantId));
+    if (
+        !grant ||
+        grant.provider.profileId !== organizationId ||
+        grant.recipient.profileId !== actor.profileId ||
+        grant.recipient.did !== actor.did ||
+        !isRecognitionConsentOrganization(grant.provider)
+    )
+        return;
+
+    const enrollmentId = createHash('sha256')
+        .update(
+            JSON.stringify([
+                'session-design',
+                clientId,
+                grant.id,
+                grant.provider.profileId,
+                grant.provider.did,
+                grant.provider.displayName,
+                grant.recipient.profileId,
+                grant.recipient.did,
+                grant.weeklyLimit,
+                ...(grant.mode === 'staging-opt-in' ? [grant.mode, grant.providerWeeklyLimit] : []),
+            ])
+        )
+        .digest('hex');
+    return {
+        grantId: grant.id,
+        enrollmentId,
+        organizationName: grant.provider.displayName?.trim() || `@${grant.provider.profileId}`,
+        weeklyLimit: grant.weeklyLimit,
+        ...(grant.mode === 'staging-opt-in' && { sessionDesignOptIn: true as const }),
+    };
+};
 
 const readSessionAwardConsent = async (
     actor: ProfileType,
@@ -198,14 +251,16 @@ export const recognitionOAuthRouter = t.router({
                 organizations: z.array(organizationOutput),
                 nextCursor,
                 sessionAward: sessionAwardOutput.optional(),
+                sessionDesign: sessionDesignOutput.optional(),
             })
         )
         .query(async ({ input, ctx }) => {
             const pending = await ctx.oauth.getPendingRequest(input.request);
             if (!pending) throw unavailableRequest();
             const actor = ctx.user.profile;
-            const [sessionAward, page] = await Promise.all([
+            const [sessionAward, sessionDesign, page] = await Promise.all([
                 readSessionAwardConsent(actor, pending.clientId),
+                readSessionDesignConsent(actor, pending.clientId),
                 readEligibleConsentPage(
                     input.cursor,
                     async cursor => {
@@ -239,6 +294,7 @@ export const recognitionOAuthRouter = t.router({
                         badgeName: sessionAward.badgeName,
                     },
                 }),
+                ...(sessionDesign && { sessionDesign: sessionDesignOutput.parse(sessionDesign) }),
             };
         }),
 
@@ -278,10 +334,16 @@ export const recognitionOAuthRouter = t.router({
                     request,
                     selection: selection.optional(),
                     sessionAward: sessionAwardEnrollmentId.optional(),
+                    sessionDesign: sessionAwardEnrollmentId.optional(),
                 })
-                .refine(input => !input.selection || !input.sessionAward, {
-                    message: 'Choose one Recognition authorization',
-                })
+                .refine(
+                    input =>
+                        [input.selection, input.sessionAward, input.sessionDesign].filter(Boolean)
+                            .length <= 1,
+                    {
+                        message: 'Choose one Recognition authorization',
+                    }
+                )
         )
         .output(z.object({ redirectUrl: z.string().url() }))
         .mutation(async ({ input, ctx }) => {
@@ -297,9 +359,12 @@ export const recognitionOAuthRouter = t.router({
             const selected = input.selection;
             const result = await ctx.oauth
                 .completeConsent(input.request, async pending => {
-                    if (input.sessionAward) {
-                        const enrollment = await readSessionAwardConsent(actor, pending.clientId);
-                        if (!enrollment || enrollment.enrollmentId !== input.sessionAward) {
+                    const enrollmentId = input.sessionDesign ?? input.sessionAward;
+                    if (enrollmentId) {
+                        const enrollment = input.sessionDesign
+                            ? await readSessionDesignConsent(actor, pending.clientId)
+                            : await readSessionAwardConsent(actor, pending.clientId);
+                        if (!enrollment || enrollment.enrollmentId !== enrollmentId) {
                             throw new TRPCError({
                                 code: 'FORBIDDEN',
                                 message: 'This session badge is unavailable',
@@ -307,8 +372,14 @@ export const recognitionOAuthRouter = t.router({
                         }
                         return {
                             approve: async () => ({
-                                subject: getDidWeb(ctx.domain, actor.profileId),
+                                subject: input.sessionDesign
+                                    ? actor.did
+                                    : getDidWeb(ctx.domain, actor.profileId),
                                 grantId: enrollment.grantId,
+                                ...(input.sessionDesign &&
+                                    'sessionDesignOptIn' in enrollment && {
+                                        sessionDesignOptIn: enrollment.sessionDesignOptIn,
+                                    }),
                             }),
                         };
                     }

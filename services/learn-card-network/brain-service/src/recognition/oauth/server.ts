@@ -49,6 +49,7 @@ const pendingSchema = z.object({
 const approvalSchema = z.object({
     subject: z.string().min(1),
     grantId: z.string().min(1),
+    sessionDesignOptIn: z.literal(true).optional(),
 });
 
 const codeSchema = z.object({ request: pendingSchema, approval: approvalSchema });
@@ -364,6 +365,7 @@ export const createRecognitionOAuthServer = (
                 sub: approval.subject,
                 client_id: request.clientId,
                 grant_id: approval.grantId,
+                ...(approval.sessionDesignOptIn && { session_design_opt_in: true }),
                 scope: request.scope,
                 iat: issuedAt,
                 exp: issuedAt + ACCESS_TTL_SECONDS,

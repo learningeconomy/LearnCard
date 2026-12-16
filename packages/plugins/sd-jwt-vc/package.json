@@ -1,6 +1,6 @@
 {
     "name": "@learncard/sd-jwt-vc-plugin",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "engines": {
         "node": ">=24"
     },

@@ -18,6 +18,7 @@ export const PAGES = {
     myAssistant: lazyNamedPage(() => import('./elements/MyAssistantRoute'), 'MyAssistantRoute'),
     hcp: lazyNamedPage(() => import('./elements/HcpRoute'), 'HcpRoute'),
     hcpConnect: lazyNamedPage(() => import('./elements/HcpRoute'), 'HcpConnectRoute'),
+    yourInfo: lazyNamedPage(() => import('./elements/HcpRoute'), 'YourInfoRoute'),
     connectApp: lazyPage(() => import('../pages/hcp/ConnectAppPage')),
     pathways: lazyNamedPage(() => import('./elements/PathwaysRoute'), 'PathwaysRoute'),
 
