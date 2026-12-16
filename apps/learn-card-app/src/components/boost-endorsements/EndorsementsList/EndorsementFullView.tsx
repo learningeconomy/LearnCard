@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 
 // import Pencil from '../../svgs/Pencil';
-import { IonToggle, IonRow } from '@ionic/react';
+import { AppRow } from 'learn-card-base/ui/layout';
+import { AppToggle } from 'learn-card-base/ui/controls/AppToggle';
 import TrashBin from 'learn-card-base/svgs/TrashBin';
 import EndorsementDeletedCard from './EndorsementDeletedCard';
 import DeleteEndorsementOverlay from './DeleteEndorsementOverlay';
@@ -41,8 +42,9 @@ export const EndorsementFullView: React.FC<{
     mode?: EndorsementModeEnum;
 
     // visibility of endorsement
-    visibility?: 'public' | 'private';
-    setVisibility?: (visibility: 'public' | 'private') => void;
+    visibility?: 'public' | 'private' | boolean;
+    setVisibility?: (visible: boolean) => void;
+    readOnly?: boolean;
 
     // claim status of endorsement
     isClaimed?: boolean;
@@ -57,6 +59,7 @@ export const EndorsementFullView: React.FC<{
     mode = EndorsementModeEnum.View,
     visibility,
     setVisibility,
+    readOnly = false,
     isClaimed,
     showDeleteButton,
     handleDeleteEndorsement,
@@ -88,7 +91,10 @@ export const EndorsementFullView: React.FC<{
     const status = endorsement?.status || true;
     const endorsementStatus = status;
 
-    const [showEndorsement, setShowEndorsement] = useState(visibility || false);
+    const [localVisibility, setShowEndorsement] = useState(
+        visibility === 'public' || visibility === true
+    );
+    const showEndorsement = readOnly ? metadata?.visibility !== 'private' : localVisibility;
     const [showDeleteOverlay, setShowDeleteOverlay] = useState(false);
 
     useEffect(() => {
@@ -98,7 +104,7 @@ export const EndorsementFullView: React.FC<{
 
     useEffect(() => {
         if (visibility) {
-            setShowEndorsement(visibility);
+            setShowEndorsement(visibility === 'public' || visibility === true);
         }
     }, []);
 
@@ -183,7 +189,7 @@ export const EndorsementFullView: React.FC<{
     }
 
     return (
-        <div className="py-4 gap-4 bg-white flex flex-col items-start rounded-[20px] w-full shadow-bottom-2-4 relative">
+        <div className="relative flex w-full flex-col items-start gap-4 rounded-[20px] bg-white py-4 shadow-bottom-2-4">
             {/* delete overlay */}
             {showDeleteOverlay && (
                 <DeleteEndorsementOverlay
@@ -193,9 +199,9 @@ export const EndorsementFullView: React.FC<{
                 />
             )}
             {/* endorsement toggle */}
-            {isCurrentUserSubject && !isClaimed && (
+            {isCurrentUserSubject && !isClaimed && !readOnly && (
                 <div className="w-full border-b border-grayscale-200 pb-2">
-                    <div className="flex items-center justify-between w-full px-4">
+                    <div className="flex w-full items-center justify-between px-4">
                         <div>
                             <p
                                 className={`text-xs font-semibold ${
@@ -211,14 +217,15 @@ export const EndorsementFullView: React.FC<{
                             </h1>
                         </div>
 
-                        <IonToggle
+                        <AppToggle
                             mode="ios"
                             color="emerald-700"
-                            onIonChange={() => {
-                                const showEndorsementValue = showEndorsement;
-                                setShowEndorsement(!showEndorsementValue);
-                                setVisibility?.(!showEndorsementValue);
-                                updateIndexRecordVisibility(!showEndorsementValue);
+                            aria-label={m['endorsement.fullview.showEndorsement']()}
+                            onCheckedChange={visible => {
+                                if (visible === showEndorsement) return;
+                                setShowEndorsement(visible);
+                                setVisibility?.(visible);
+                                void updateIndexRecordVisibility(visible);
                             }}
                             checked={showEndorsement}
                         />
@@ -227,7 +234,7 @@ export const EndorsementFullView: React.FC<{
             )}
             {/* endorsement status */}
             {isEndorser && endorsementStatus === BoostEndorsementStatusEnum.Pending && (
-                <div className="w-full flex items-center justify-center px-4">
+                <div className="flex w-full items-center justify-center px-4">
                     <div
                         className={`flex items-center justify-between px-2 py-1 rounded-[5px] bg-grayscale-100`}
                     >
@@ -238,7 +245,7 @@ export const EndorsementFullView: React.FC<{
                 </div>
             )}
             {/* endorsement date */}
-            <div className="w-full flex items-center justify-between px-4">
+            <div className="flex w-full items-center justify-between px-4">
                 <div
                     className={`flex items-center justify-between px-2 py-1 rounded-[5px] ${endorserStyles}`}
                 >
@@ -251,7 +258,7 @@ export const EndorsementFullView: React.FC<{
                     </p>
                 </div>
 
-                {!isClaimed && showDeleteButton && (
+                {!isClaimed && showDeleteButton && !readOnly && (
                     <div className="flex items-center justify-end gap-2">
                         {/*
                     
@@ -267,6 +274,7 @@ export const EndorsementFullView: React.FC<{
                         {(isCurrentUserSubject || isEndorser) && (
                             <button
                                 onClick={() => setShowDeleteOverlay(true)}
+                                aria-label={m['endorsement.delete.title']()}
                                 className="text-xs font-semibold"
                             >
                                 <TrashBin className="w-6 h-6 text-grayscale-700" />
@@ -276,7 +284,7 @@ export const EndorsementFullView: React.FC<{
                 )}
             </div>
             {/* endorser info */}
-            <div className={`flex items-start justify-start w-full gap-4 px-4 ${hiddenStyles}`}>
+            <div className={`flex w-full items-start justify-start gap-4 px-4 ${hiddenStyles}`}>
                 <div className="w-[40px] h-[40px] min-w-[40px] min-h-[40px] overflow-hidden rounded-full">
                     {endorsement?.user && (
                         <ProfilePicture
@@ -305,7 +313,9 @@ export const EndorsementFullView: React.FC<{
                 <p className="text-xs font-medium text-grayscale-600">
                     {m['endorsement.fullview.endorsement']()}
                 </p>
-                <p className="text-sm text-grayscale-900 line-clamp-3 text-left italic">
+                <p
+                    className={`text-sm text-grayscale-900 text-left italic ${readOnly ? 'whitespace-pre-wrap wrap-anywhere' : 'line-clamp-3'}`}
+                >
                     "{endorsement?.description}"
                 </p>
             </div>
@@ -316,7 +326,9 @@ export const EndorsementFullView: React.FC<{
                 <p className="text-xs font-medium text-grayscale-600">
                     {m['endorsement.fullview.qualifications']()}
                 </p>
-                <p className="text-sm text-grayscale-900 line-clamp-3 text-left italic">
+                <p
+                    className={`text-sm text-grayscale-900 text-left italic ${readOnly ? 'whitespace-pre-wrap wrap-anywhere' : 'line-clamp-3'}`}
+                >
                     "{endorsement?.qualification || endorsementComment}"
                 </p>
             </div>
@@ -328,7 +340,7 @@ export const EndorsementFullView: React.FC<{
                     <p className="text-xs font-medium text-grayscale-600 mb-1">
                         {m['endorsement.fullview.supportingMedia']()}
                     </p>
-                    <IonRow className="w-full flex flex-col items-center justify-center gap-2">
+                    <AppRow className="w-full flex flex-col items-center justify-center gap-2">
                         {attachments?.map((attachment, index) => {
                             return (
                                 <EndorsementAttachmentListItem
@@ -342,7 +354,7 @@ export const EndorsementFullView: React.FC<{
                                 />
                             );
                         })}
-                    </IonRow>
+                    </AppRow>
                 </div>
             )}
         </div>

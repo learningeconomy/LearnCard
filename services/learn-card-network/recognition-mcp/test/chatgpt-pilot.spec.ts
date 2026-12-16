@@ -1,13 +1,13 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile, writeFile } from 'node:fs/promises';
+import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as wait } from 'node:timers/promises';
 
 import { unwrapBoostCredential } from '@learncard/helpers';
 import { initLearnCard } from '@learncard/init';
 import { getClient } from '@learncard/network-brain-client';
-import { JWEValidator, VCValidator } from '@learncard/types';
+import { JWEValidator, LCNNotificationValidator, VCValidator } from '@learncard/types';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
 import express from 'express';
 import Redis from 'ioredis';
@@ -24,9 +24,8 @@ import {
     createRecognitionAuthorBrain,
     createRecognitionBrain,
     createRecognitionMcpApp,
-    createFridayFileStore,
-    runFridayRecognition,
 } from '../src';
+import { submitRecognitionNominations } from '../src/submit-nominations';
 import { createChatGptPilotBrowser } from './chatgpt-pilot-browser';
 import { createChatGptPilotOAuth } from './chatgpt-pilot-oauth';
 import { startRecognitionClaimSigner } from './claim-signing-fixture';
@@ -34,17 +33,17 @@ import { startRecognitionClaimSigner } from './claim-signing-fixture';
 const publicUrl = process.env.LEARNCARD_RECOGNITION_PILOT_URL;
 const pilotDirectory = process.env.LEARNCARD_RECOGNITION_PILOT_DIR;
 const pilotPort = Number(process.env.LEARNCARD_RECOGNITION_PILOT_PORT);
-const waitLimit = 30 * 60 * 1000;
+// Matches the pilot's access-token lifetime, leaving room to set up a recording.
+const waitLimit = 60 * 60 * 1000;
 const getFile = async (path: string) =>
     readFile(path, 'utf8').catch(error => {
         if (error.code !== 'ENOENT') throw error;
         return undefined;
     });
 
-const friday = new Date('2026-12-04T15:10:00Z');
-const repository = 'demo/engineering-ladder';
 const recipientName = 'Pilot learner';
-const label = 'recognition:l4';
+const scheduleAgentClientId = 'pilot-schedule-agent';
+const fixtureEvidence = 'https://github.com/demo/engineering-ladder/pull/42';
 
 it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
     'runs the interactive ChatGPT pilot against the disposable LearnCard network',
@@ -62,12 +61,22 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
         const draftConfigPath = `${pilotDirectory}/published-l4.json`;
         const batchPath = `${pilotDirectory}/friday-batch.json`;
         const finishedPath = `${pilotDirectory}/finished.json`;
+        const requestsPath = `${pilotDirectory}/requests.log`;
         const redisContainer = await new GenericContainer('redis:7-alpine')
             .withExposedPorts(6379)
             .start();
         const redis = new Redis(redisContainer.getHost(), redisContainer.getMappedPort(6379));
         let signer: Awaited<ReturnType<typeof startRecognitionClaimSigner>> | undefined;
         let appServer: ReturnType<ReturnType<typeof express>['listen']> | undefined;
+        const initialFridayGrant = environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID;
+        let scheduledDraftId: string | undefined;
+        const readNotices = async () => {
+            const keys = await redis.keys('e2e:notification-queue:*');
+            if (!keys.length) return [];
+            return (await redis.mget(...keys)).map(value =>
+                LCNNotificationValidator.parse(JSON.parse(value ?? 'null'))
+            );
+        };
         try {
             await redis.ping();
             cache.redis = redis;
@@ -81,6 +90,9 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
             environment.DOMAIN_NAME = `localhost%3A${port}`;
             // Status list storage reads the runtime environment as well as Brain's request domain.
             vi.stubEnv('DOMAIN_NAME', environment.DOMAIN_NAME);
+            // The fixture exercises the real Brain queue on isolated test data.
+            // Keep the notifications in the test queue, away from live push delivery.
+            vi.stubEnv('NODE_ENV', 'test');
             const brainUrl = `http://localhost:${port}/trpc`;
             const didkit = await readFile(
                 new URL(
@@ -106,7 +118,7 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
             await owner.invoke.setPrimaryRegisteredSigningAuthority(signer.endpoint, signer.name);
             const signerDid = signer.did;
             const authorGrantId = await owner.invoke.addAuthGrant({
-                name: 'Pilot ChatGPT authoring',
+                name: 'Pilot chat authoring',
                 scope: 'recognition:author',
             });
             const authorToken = await owner.invoke.getAPITokenForAuthGrant(authorGrantId);
@@ -128,7 +140,7 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
                 brainUrl,
                 getBrainCredential: async ({ grantId, clientId }) =>
                     grantId === draftGrant?.id &&
-                    (clientId === 'pilot-friday-runner' || (await oauth.getClient(clientId)))
+                    (clientId === scheduleAgentClientId || (await oauth.getClient(clientId)))
                         ? draftGrant.token
                         : null,
             });
@@ -163,6 +175,12 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
                 reviewer,
                 recipient: recipientClient,
                 recipientName,
+                readNotifications: async actor => {
+                    const profileId = actor === 'reviewer' ? ownerId : recipientId;
+                    return (await readNotices()).filter(
+                        notice => notice.to.profileId === profileId
+                    );
+                },
                 displayCredential: async uri => {
                     const raw = await recipient.invoke.resolveFromLCN(uri);
                     const encrypted = JWEValidator.safeParse(raw);
@@ -192,6 +210,36 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
             });
             const app = express();
             app.set('trust proxy', 'loopback');
+            // Outcomes only: query strings, field values, codes, and tokens stay out of the log.
+            app.use((req, res, next) => {
+                let error: unknown;
+                const json = res.json.bind(res);
+                res.json = body => {
+                    if (res.statusCode >= 400) error = body?.error_description ?? body?.error;
+                    return json(body);
+                };
+                res.on('close', () => {
+                    const body = req.body && typeof req.body === 'object' ? req.body : {};
+                    const entry = {
+                        at: new Date().toISOString(),
+                        method: req.method,
+                        path: req.originalUrl.split('?')[0],
+                        status: res.writableFinished ? res.statusCode : 'aborted',
+                        client: req.get('user-agent')?.slice(0, 80),
+                        scope: req.query.scope,
+                        resource: req.query.resource ?? body.resource,
+                        fields: Object.keys(body),
+                        rpc: body.method,
+                        tool: body.params?.name,
+                        error,
+                    };
+                    // A failed log write must not fail the pilot.
+                    appendFile(requestsPath, JSON.stringify(entry) + '\n', {
+                        mode: 0o600,
+                    }).catch(() => undefined);
+                });
+                next();
+            });
             app.use(oauth.router);
             app.use(browser.router);
             app.use(recognition);
@@ -208,7 +256,9 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
                 }),
                 { flag: 'wx', mode: 0o600 }
             );
-            console.log('ChatGPT pilot is ready. Private login codes are in the pilot directory.');
+            console.log(
+                'Recognition pilot is ready. Private login codes are in the pilot directory.'
+            );
 
             const stopAt = Date.now() + waitLimit - 30_000;
             while (!receipt && Date.now() < stopAt) {
@@ -223,42 +273,56 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
                             (found.status !== 'PROVISIONAL' && found.status !== 'LIVE') ||
                             !found.name?.startsWith('L4')
                         )
-                            throw new Error('Select the published L4 badge from ChatGPT.');
+                            throw new Error('Select the published L4 badge from the chat.');
                         const id = await owner.invoke.addAuthGrant({
-                            name: 'Friday L4 nominations',
+                            name: 'Scheduled L4 nominations',
                             scope: `recognition:draft:${boostId}`,
                         });
                         draftGrant = { id, token: await owner.invoke.getAPITokenForAuthGrant(id) };
-                        const result = await runFridayRecognition(
+                        environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = id;
+                        const binding = { grantId: id, clientId: scheduleAgentClientId };
+                        const batch = await submitRecognitionNominations(nominationBrain, binding, [
                             {
-                                schedule: {
-                                    id: 'engineering-ladder',
-                                    hourUTC: 15,
-                                    repository,
-                                    boostId,
-                                    nominationLabel: label,
-                                    contributorProfiles: { 'pilot-engineer': recipientId },
-                                    binding: { grantId: id, clientId: 'pilot-friday-runner' },
-                                },
-                                source: async () => [
-                                    {
-                                        repository,
-                                        number: 42,
-                                        mergedAt: '2026-12-03T15:00:00Z',
-                                        authorLogin: 'pilot-engineer',
-                                        labels: [label],
-                                    },
-                                ],
-                                store: createFridayFileStore(`${pilotDirectory}/friday-state`),
-                                brain: nominationBrain,
+                                boostId,
+                                recipientProfileId: recipientId,
+                                evidenceRefs: [fixtureEvidence],
+                                idempotencyKey: createHash('sha256')
+                                    .update(`${id}:${boostId}:${recipientId}:${fixtureEvidence}`)
+                                    .digest('hex'),
                             },
-                            friday
-                        );
-                        if (result.status !== 'awaiting_approval')
-                            throw new Error('Friday nominations were empty.');
+                        ]);
+                        expect(batch.nominations).toMatchObject([
+                            { recipientProfileId: recipientId, status: 'pending' },
+                        ]);
                         expect(await recipient.invoke.getReceivedCredentials()).toEqual([]);
-                        await writeFile(batchPath, JSON.stringify(result.batch), { mode: 0o600 });
-                        console.log('Friday nomination batch is ready for human review.');
+                        expect(await readNotices()).toContainEqual(
+                            expect.objectContaining({
+                                type: 'RECOGNITION_REVIEW_PENDING',
+                                to: expect.objectContaining({ profileId: ownerId }),
+                                data: { metadata: { recognitionBatchId: batch.batchId } },
+                            })
+                        );
+                        await expect(
+                            nominationBrain.getBatchStatus(binding, { batchId: batch.batchId })
+                        ).resolves.toEqual(batch);
+                        scheduledDraftId = batch.nominations.find(
+                            item => item.recipientProfileId === recipientId
+                        )?.draftId;
+                        if (!scheduledDraftId)
+                            throw new Error('The intended learner has no nomination.');
+                        const claimEntry = new URL(`/recognition/claim/${scheduledDraftId}`, origin)
+                            .href;
+                        await writeFile(
+                            batchPath,
+                            JSON.stringify({
+                                batchId: batch.batchId,
+                                draftCount: batch.draftCount,
+                                expiresAt: batch.expiresAt,
+                                claimEntry,
+                            }),
+                            { mode: 0o600 }
+                        );
+                        console.log('The scheduled nomination batch is ready for human review.');
                     }
                 }
                 await wait(500);
@@ -266,6 +330,13 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
             expect(receipt).toBeDefined();
             expect(signer.successfulIssues).toBe(1);
             expect(await recipient.invoke.getReceivedCredentials()).toHaveLength(1);
+            expect(await readNotices()).toContainEqual(
+                expect.objectContaining({
+                    type: 'RECOGNITION_CLAIM_READY',
+                    to: expect.objectContaining({ profileId: recipientId }),
+                    data: { metadata: { recognitionDraftId: scheduledDraftId } },
+                })
+            );
         } finally {
             if (appServer) {
                 appServer.closeAllConnections();
@@ -276,6 +347,7 @@ it.skipIf(!publicUrl || !pilotDirectory || !pilotPort)(
             delete cache.redis;
             await redis.quit();
             await redisContainer.stop();
+            environment.RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID = initialFridayGrant;
             vi.unstubAllEnvs();
         }
     },

@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { MemoryRouter, Route } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeveloperRoleConfirmation from './DeveloperRoleConfirmation';
 import ProfileDeveloperProgram from './ProfileDeveloperProgram';
@@ -125,11 +125,13 @@ describe('Developer role confirmation', () => {
             render(
                 <QueryClientProvider client={queryClient}>
                     <MemoryRouter initialEntries={['/profile']}>
-                        <Route exact path="/profile" component={ProfileModal} />
-                        <Route
-                            path="/app-store/developer"
-                            render={() => <h1>Developer portal</h1>}
-                        />
+                        <Routes>
+                            <Route path="/profile" element={<ProfileModal />} />
+                            <Route
+                                path="/app-store/developer"
+                                element={<h1>Developer portal</h1>}
+                            />
+                        </Routes>
                     </MemoryRouter>
                 </QueryClientProvider>
             );

@@ -32,6 +32,12 @@ import type {
     ShareContentPutRequest,
 } from '../src/helpers/share-content-client';
 import { ensureShareLinkConstraints } from '../src/models/share-link-constraints';
+import { ensureClrChildEndorsementConstraints } from '../src/models/clr-child-endorsement-constraints';
+import {
+    registerClrEndorsementShare,
+    setClrEndorsementVisibility,
+} from '../src/accesslayer/clr-child-endorsements';
+import { createPublicShareLinksRouter } from '../src/routes/public-share-links';
 
 /**
  * LC-2187 coordinator orchestration against a REAL Neo4j C3 repository with a
@@ -263,6 +269,146 @@ describe('share-link coordinator (real Neo4j, fake LearnCloud)', () => {
                 ownerEncryptedRecovery: request.ownerEncryptedRecovery,
             })
         );
+    });
+
+    it('serves only the winning grant when two previews compete for the same content version', async () => {
+        await ensureClrChildEndorsementConstraints();
+        const coordinator = makeCoordinator(createFakeLearnCloud().client);
+        const owner = `clr-owner-${uuid()}`;
+        const ownerContext = { ...context, ownerProfileId: owner };
+        await neogma.queryRunner.run('CREATE (:Profile {profileId:$owner})', { owner });
+        try {
+            const created = makeCreateRequest();
+            const first = await coordinator.createShareLink(created, ownerContext);
+            if (first.status !== 'committed') throw new Error('expected committed create');
+
+            const update = (name: string) => ({
+                id: created.id,
+                expectedVersion: first.share.version,
+                clientRequestId: uuid(),
+                contentVersion: 2,
+                selectedCount: 1,
+                envelope: envelopeFor(name),
+                ownerEncryptedRecovery: recoveryFor(name),
+            });
+            const winner = update('winning preview');
+            const loser = update('losing preview');
+            const grant = (revision: typeof winner, char: string) => ({
+                share: {
+                    kind: 'managed' as const,
+                    id: revision.id,
+                    contentVersion: revision.contentVersion,
+                    envelopeIv: revision.envelope.iv,
+                },
+                capability: char.repeat(64),
+                targetId: `urn:learncard:clr-child:sha256:${char.repeat(64)}`,
+            });
+            const winning = grant(winner, 'a');
+            const losing = grant(loser, 'b');
+            const prepare = ({ targetId, ...grantInput }: typeof winning) =>
+                registerClrEndorsementShare(owner, { ...grantInput, targetIds: [targetId] });
+            await setClrEndorsementVisibility(owner, {
+                targetId: winning.targetId,
+                endorsementId: 'winning',
+                ciphertext: 'published-winner',
+            });
+            await setClrEndorsementVisibility(owner, {
+                targetId: losing.targetId,
+                endorsementId: 'losing',
+                ciphertext: 'published-loser',
+            });
+
+            const caller = createPublicShareLinksRouter(async () => ({
+                namespace: NAMESPACE,
+                repository: {
+                    getShareLink,
+                    fetchContent: input => coordinator.fetchShareContent(input.shareId, input),
+                },
+                receipts: {
+                    persist: async () => false,
+                    lookupOwner: async () => null,
+                    consume: async () => 'not_found',
+                },
+                policyResolver: {
+                    resolve: async () => ({
+                        isMinor: null,
+                        policyResolved: false,
+                        defaultExpiryDays: 30,
+                        viewCountingEnabled: false,
+                    }),
+                },
+                getSharer: async () => null,
+                enforceRateLimit: async () => undefined,
+                contentUrlFor: id => `/share-links/${id}/content`,
+                newReceipt: () => randomBytes(16).toString('base64url'),
+                now: () => new Date(),
+                reportFailure: () => undefined,
+            })).createCaller({
+                domain: 'network.example.com',
+                sourceIp: '203.0.113.7',
+            } as never);
+
+            // Model a snapshot and grant written before envelope binding existed.
+            const legacy = {
+                ...winning,
+                share: { kind: 'managed' as const, id: created.id, contentVersion: 1 },
+            };
+            const capabilityHash = createHash('sha256').update(legacy.capability).digest('hex');
+            const legacyKey = createHash('sha256')
+                .update(JSON.stringify(['managed', created.id, 1, capabilityHash]))
+                .digest('hex');
+            await neogma.queryRunner.run(
+                `MATCH (s:ShareLink {id:$id})
+                 REMOVE s.activeEnvelopeIv
+                 CREATE (:ClrEndorsementGrant {key:$legacyKey, owner:$owner, kind:'managed',
+                     shareId:$id, contentVersion:1, createdAt:timestamp(), targetIds:[$targetId]})`,
+                { id: created.id, legacyKey, owner, targetId: winning.targetId }
+            );
+            await expect(
+                registerClrEndorsementShare(owner, {
+                    share: legacy.share,
+                    capability: legacy.capability,
+                    targetIds: [losing.targetId],
+                })
+            ).resolves.toBe(false);
+            await expect(caller.clrEndorsements(legacy)).resolves.toEqual(['published-winner']);
+
+            await expect(prepare(winning)).resolves.toBe(true);
+            await expect(prepare(losing)).resolves.toBe(true);
+            await expect(caller.clrEndorsements(winning)).rejects.toMatchObject({
+                code: 'NOT_FOUND',
+            });
+            await expect(coordinator.updateShareLink(winner, ownerContext)).resolves.toMatchObject({
+                status: 'committed',
+            });
+
+            await expect(prepare(losing)).resolves.toBe(false);
+            await expect(coordinator.updateShareLink(loser, ownerContext)).rejects.toMatchObject({
+                code: 'CONFLICT',
+            });
+            await expect(prepare(winning)).resolves.toBe(true);
+            await expect(prepare({ ...winning, targetId: losing.targetId })).resolves.toBe(false);
+
+            await expect(caller.clrEndorsements(winning)).resolves.toEqual(['published-winner']);
+            await expect(caller.clrEndorsements(losing)).rejects.toMatchObject({
+                code: 'NOT_FOUND',
+            });
+            await expect(
+                caller.clrEndorsements({ ...losing, share: winning.share })
+            ).resolves.toEqual([]);
+            const { targetId, ...winningBatch } = winning;
+            await expect(
+                caller.clrEndorsementCounts({
+                    ...winningBatch,
+                    targetIds: [targetId, losing.targetId],
+                })
+            ).resolves.toEqual([{ targetId, count: 1 }]);
+        } finally {
+            await neogma.queryRunner.run(
+                'MATCH (n) WHERE n.profileId = $owner OR n.owner = $owner DETACH DELETE n',
+                { owner }
+            );
+        }
     });
 
     it('replays a committed create without a second upload', async () => {

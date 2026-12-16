@@ -6,9 +6,6 @@ import { ClassLinkProgress } from './ClassLinkProgress';
 import { ClassLinkHandoff } from './ClassLinkHandoff';
 import * as m from '../../paraglide/messages.js';
 
-vi.mock('@ionic/react', () => ({
-    IonPage: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-}));
 vi.mock('learn-card-base', () => ({ lazyWithRetry: React.lazy }));
 vi.mock('../../config/brandingAssets', () => ({
     useTenantBrandingAssets: () => ({ brandMark: '/brand-mark.png' }),

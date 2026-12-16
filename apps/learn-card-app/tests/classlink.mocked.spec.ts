@@ -19,7 +19,9 @@ test.describe('ClassLink full-screen progress @mocked', () => {
             if (scenario.previousSession) {
                 await waitForAuthenticatedState(page, { profileId: TEST_USER_PROFILE_ID });
                 await expect(
-                    page.locator(scenario.width === 390 ? 'ion-tab-bar' : 'ion-menu').first()
+                    page
+                        .locator(scenario.width === 390 ? '[data-app-tab-bar]' : '[data-app-menu]')
+                        .first()
                 ).toBeVisible();
             }
 
@@ -44,7 +46,7 @@ test.describe('ClassLink full-screen progress @mocked', () => {
                             /Signing you in with ClassLink…|Hang tight, we're still signing you in…|This is taking a little longer than usual/,
                     })
                 ).toBeVisible();
-                await expect(page.locator('ion-menu, ion-tab-bar')).toHaveCount(0);
+                await expect(page.locator('[data-app-menu], [data-app-tab-bar]')).toHaveCount(0);
                 // Keep the signed-in desktop case on the real handoff route while
                 // the wait copy advances; the ordinary application shell stays out.
                 if (scenario.name === 'desktop account switch') {
@@ -52,7 +54,9 @@ test.describe('ClassLink full-screen progress @mocked', () => {
                         'This is taking a little longer than usual. Thanks for your patience!',
                         { timeout: 10_000 }
                     );
-                    await expect(page.locator('ion-menu, ion-tab-bar')).toHaveCount(0);
+                    await expect(page.locator('[data-app-menu], [data-app-tab-bar]')).toHaveCount(
+                        0
+                    );
                 }
                 await testInfo.attach('ClassLink sign-in progress', {
                     body: await page.screenshot(),

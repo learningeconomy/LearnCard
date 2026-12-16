@@ -44,9 +44,9 @@
 import React, { useState } from 'react';
 import * as m from '../../../paraglide/messages.js';
 
-import { IonIcon } from '@ionic/react';
-import { cloudDownloadOutline, sparklesOutline } from 'ionicons/icons';
-import { useHistory } from 'react-router-dom';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { cloudDownloadOutline, sparklesOutline } from 'learn-card-base/icons/ionicons';
+import { useNavigate } from 'react-router';
 
 import { AnalyticsEvents, useAnalytics } from '../../../analytics';
 import { pathwayStore } from '../../../stores/pathways';
@@ -82,7 +82,7 @@ const DiscoverStart: React.FC<DiscoverStartProps> = ({
     onSkip,
     onQuickBuild,
 }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const analytics = useAnalytics();
     const learnerDid = useLearnerDid();
 
@@ -132,7 +132,7 @@ const DiscoverStart: React.FC<DiscoverStartProps> = ({
             importSource: 'onboard',
         });
 
-        history.replace('/pathways/map');
+        navigate('/pathways/map', { replace: true });
     };
 
     return (
@@ -189,7 +189,7 @@ const DiscoverStart: React.FC<DiscoverStartProps> = ({
                         className="shrink-0 w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600
                                    flex items-center justify-center group-hover:bg-emerald-100 transition-colors"
                     >
-                        <IonIcon icon={sparklesOutline} className="text-2xl" />
+                        <AppIcon icon={sparklesOutline} className="text-2xl" />
                     </div>
 
                     <div className="flex-1 min-w-0 space-y-v3-0.5">
@@ -275,13 +275,13 @@ const DiscoverStart: React.FC<DiscoverStartProps> = ({
             <div className="text-center pt-1">
                 <button
                     type="button"
-                    onClick={() => history.push('/pathways/build')}
+                    onClick={() => navigate('/pathways/build')}
                     disabled={isPicking}
                     className="inline-flex items-center gap-1.5 text-xs font-medium
                                text-grayscale-500 hover:text-grayscale-900 transition-colors
                                disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                    <IonIcon icon={cloudDownloadOutline} aria-hidden className="text-base" />
+                    <AppIcon icon={cloudDownloadOutline} aria-hidden className="text-base" />
                     Or browse the Credential Engine Registry
                 </button>
             </div>

@@ -79,22 +79,21 @@ vi.mock('learn-card-base/helpers/walletHelpers', () => ({
 vi.mock('../../config/bootstrapTenantConfig', () => ({
     getAppBaseUrl: () => mocks.appBaseUrl,
 }));
-vi.mock('react-router-dom', () => ({
-    useHistory: () => mocks.history,
-    useParams: () => ({ id: mocks.route.id }),
-    useLocation: () => ({
-        pathname: window.location.pathname,
-        search: window.location.search,
-        hash: window.location.hash,
-    }),
-}));
-vi.mock('@ionic/react', () => ({
-    IonIcon: () => null,
-    IonHeader: ({ children }: { children: React.ReactNode }) => <header>{children}</header>,
-    IonToolbar: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    IonContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    IonPage: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
+vi.mock('react-router', async () => {
+    const { navigateFromHistory } = await import('learn-card-base/test-utils/navigateFromHistory');
+    // React Router's data-router navigate is stable across renders; ShareLinkViewer's load effect
+    // depends on it, so a new function per render would restart the load forever.
+    const navigate = navigateFromHistory(mocks.history);
+    return {
+        useNavigate: () => navigate,
+        useParams: () => ({ id: mocks.route.id }),
+        useLocation: () => ({
+            pathname: window.location.pathname,
+            search: window.location.search,
+            hash: window.location.hash,
+        }),
+    };
+});
 vi.mock('../../theme/hooks/useTheme', () => ({
     default: () => ({ getThemedCategory: () => ({ icons: {}, colors: {} }) }),
     useTheme: () => ({ getThemedCategory: () => ({ icons: {}, colors: {} }) }),
@@ -309,6 +308,32 @@ const chooseAndCreate = async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create private link' }));
 };
 describe('create screen', () => {
+    it('warns before publication and retries endorsements without rebuilding the link', async () => {
+        const retry = vi
+            .fn()
+            .mockRejectedValueOnce(new Error('unavailable'))
+            .mockResolvedValue(undefined);
+        const prepare = mocks.prepare.getMockImplementation()!;
+        mocks.prepare.mockImplementationOnce(async (...args) => ({
+            ...(await prepare(...args)),
+            retryEndorsements: retry,
+        }));
+        await chooseAndPreview();
+        const warning = /Some item endorsements/;
+        expect(screen.getByRole('alert')).toHaveTextContent(warning);
+        const retryButton = () => screen.getByRole('button', { name: 'Try again' });
+        fireEvent.click(retryButton());
+        await screen.findByRole('button', { name: 'Try again' });
+        expect(screen.getByRole('alert')).toHaveTextContent(warning);
+        fireEvent.click(retryButton());
+        await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
+        expect(retry).toHaveBeenCalledTimes(2);
+        expect(mocks.prepare).toHaveBeenCalledOnce();
+        expect(mocks.wallet.invoke.createShareLink).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: 'Create private link' }));
+        await screen.findByLabelText('Private link');
+        expect(mocks.wallet.invoke.createShareLink).toHaveBeenCalledOnce();
+    });
     it('preselects the credential from the detail share action', async () => {
         render(<ShareLinkCreate initialSelectedUri="private:one" onDismiss={() => {}} />);
         expect(await screen.findByRole('checkbox')).toBeChecked();
@@ -601,6 +626,11 @@ describe('create screen', () => {
         expect(mocks.wallet.invoke.createShareLink).not.toHaveBeenCalled();
     });
     it('replaces an existing link at the same URL instead of creating another one', async () => {
+        const prepare = mocks.prepareUpdate.getMockImplementation()!;
+        mocks.prepareUpdate.mockImplementationOnce(async (...args) => ({
+            ...(await prepare(...args)),
+            retryEndorsements: vi.fn(),
+        }));
         render(
             <ShareLinkCreate
                 onDismiss={() => {}}
@@ -657,6 +687,7 @@ describe('create screen', () => {
         fireEvent.click(notificationSwitch);
         fireEvent.click(screen.getByRole('button', { name: /Preview/ }));
         await screen.findByTestId('share-link-preview');
+        expect(screen.getByRole('alert')).toHaveTextContent(/Some item endorsements/);
         fireEvent.click(screen.getByRole('button', { name: 'Update private link' }));
         await screen.findByText('Your link is updated');
         expect(mocks.wallet.invoke.updateShareLink).toHaveBeenCalledWith(
@@ -775,7 +806,16 @@ describe('recipient screen', () => {
     beforeEach(() => {
         mocks.wallet.read.get.mockResolvedValue({ verifiableCredential: [credential] });
     });
-    it('renders a wrapped CLR selection with its endorsement verdict and original wrapper', async () => {
+    it.each([false, true])('scopes a signed CLR grant to its envelope (bound: %s)', async bound => {
+        const iv = 'BBBBBBBBBBBBBBBB';
+        const linkKey = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+        mocks.wallet.invoke.getShareLinkContent.mockResolvedValue({
+            id: mocks.route.id,
+            contentVersion: 1,
+            receipt: 'same-receipt',
+            envelope: { iv },
+            clrEndorsementsBound: bound || undefined,
+        });
         const inner = clrMilitaryComprehensiveRecord.credential;
         const wrapped = {
             type: ['VerifiableCredential', 'CertifiedBoostCredential'],
@@ -791,6 +831,7 @@ describe('recipient screen', () => {
         mocks.validate.mockReturnValueOnce({
             ok: true,
             manifest: {
+                contentVersion: 1,
                 presentation: { verifiableCredential: [endorsement, wrapped] },
                 selection: [{ credentialIndex: 1 }],
                 endorsements: [{ credentialIndex: 0, targetCredentialIndex: 1 }],
@@ -800,7 +841,22 @@ describe('recipient screen', () => {
 
         expect(await screen.findByText('CLR transcript surface')).toBeInTheDocument();
         expect(mocks.clrRenderer).toHaveBeenCalledWith(
-            expect.objectContaining({ boost: inner, model: expect.any(Object) })
+            expect.objectContaining({
+                boost: inner,
+                model: expect.any(Object),
+                endorsementView: {
+                    kind: 'shared',
+                    access: expect.objectContaining({
+                        share: {
+                            kind: 'managed',
+                            id: mocks.route.id,
+                            contentVersion: 1,
+                            ...(bound && { envelopeIv: iv }),
+                        },
+                        linkSecret: bound ? `${linkKey}:${iv}` : linkKey,
+                    }),
+                },
+            })
         );
         await waitFor(() =>
             expect(mocks.verifyTree).toHaveBeenCalledWith(

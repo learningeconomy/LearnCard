@@ -25,7 +25,7 @@ import {
     type HeldNetworkCredential,
 } from './credentials/service';
 import type { HcpContracts } from './service/deps';
-import type { OAuthConsentConfig } from './service/oauth-consent';
+import { hcpMaxTokenLifetimeSeconds, type OAuthConsentConfig } from './service/oauth-consent';
 import {
     isProductionTenant,
     parseHcpOAuthTenants,
@@ -114,6 +114,9 @@ export const oauthSigner = (): HcpTokenSigner | null => {
               keyId: kmsKeyId,
               client: new KMSClient({}),
               commands: { GetPublicKeyCommand, SignCommand },
+              // Production uses the default access-token lifetime; an AS built with a
+              // longer one refuses this signer at startup (createHcpOAuthApp).
+              maxTokenLifetimeSeconds: hcpMaxTokenLifetimeSeconds(),
           })
         : localSignerFromSecret(secret!);
     assertSignerAllowed(signer, {

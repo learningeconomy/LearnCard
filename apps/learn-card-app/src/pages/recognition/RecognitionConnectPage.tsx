@@ -1,7 +1,9 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { IonContent, IonIcon, IonPage, IonSpinner } from '@ionic/react';
-import { alertCircleOutline } from 'ionicons/icons';
-import { useLocation } from 'react-router-dom';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { alertCircleOutline, ribbonOutline } from 'learn-card-base/icons/ionicons';
+import { useLocation } from 'react-router';
 import {
     currentUserStore,
     shouldPromptProfileOnboarding,
@@ -16,11 +18,16 @@ import type { LCNClient } from '@learncard/network-brain-client';
 
 import * as m from '../../paraglide/messages.js';
 import useJoinLCNetworkModal from '../../components/network-prompts/hooks/useJoinLCNetworkModal';
+import { formatLocaleNumber } from '../../i18n/formatters';
 
 type RecognitionOAuth = LCNClient['recognitionOAuth'];
 type Consent = Awaited<ReturnType<RecognitionOAuth['getConsent']['query']>>;
 type BadgeList = Awaited<ReturnType<RecognitionOAuth['listBadges']['query']>>;
-type Selection = { organizationId: string; boostId: string };
+type ConsentDecision =
+    | { action: 'allow'; selection: { organizationId: string; boostId: string } }
+    | { action: 'session'; sessionAward: string }
+    | { action: 'sessionDesign'; sessionDesign: string }
+    | { action: 'deny' };
 type ConsentIdentity = {
     accountId: string | undefined;
     networkUrl: string;
@@ -33,21 +40,21 @@ const selectClass =
 const LOOPBACK_CALLBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
 const buttonClass =
-    'inline-flex min-h-11 items-center justify-center gap-2 rounded-[20px] px-4 py-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:cursor-not-allowed disabled:opacity-40';
+    'inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-[20px] px-4 py-3 text-center text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40';
 
 const ErrorNotice = ({ message }: { message: string }) => (
     <div
         role="alert"
         className="flex items-start gap-2 rounded-2xl border border-red-100 bg-red-50 p-3 text-sm text-red-700"
     >
-        <IonIcon icon={alertCircleOutline} aria-hidden="true" className="mt-0.5 shrink-0" />
+        <AppIcon icon={alertCircleOutline} aria-hidden="true" className="mt-0.5 shrink-0" />
         <span>{message}</span>
     </div>
 );
 
 const Loading = ({ message }: { message: string }) => (
     <p role="status" className="flex items-center gap-2 text-sm text-grayscale-600">
-        <IonSpinner name="crescent" aria-hidden="true" className="h-4 w-4" />
+        <AppSpinner name="crescent" aria-hidden="true" className="h-4 w-4" />
         {message}
     </p>
 );
@@ -218,6 +225,83 @@ const RecognitionBadgePicker = ({
     );
 };
 
+const SessionConsentOption = ({
+    title,
+    description,
+    allowLabel,
+    design,
+    declineAction,
+    pending,
+    disabled,
+    onAllow,
+}: {
+    title: string;
+    description: string;
+    allowLabel: string;
+    design?: { chatApp: string; issuer: string; weeklyLimit: number };
+    declineAction?: ReactNode;
+    pending: boolean;
+    disabled: boolean;
+    onAllow: () => void;
+}) => (
+    <section
+        className={
+            design
+                ? 'flex min-w-0 flex-col gap-5 sm:gap-6'
+                : 'flex min-w-0 flex-col gap-4 rounded-2xl border border-grayscale-200 p-4 sm:p-5'
+        }
+    >
+        <h2 className="text-lg font-semibold leading-snug text-grayscale-900 sm:text-xl">
+            {title}
+        </h2>
+        {design && (
+            <dl className="grid gap-3 sm:grid-cols-2">
+                <div className="min-w-0 space-y-1 rounded-2xl bg-grayscale-100 px-4 py-3">
+                    <dt className="text-xs font-medium text-grayscale-700">
+                        {m['recognitionConnect.sessionDesignChatApp']()}
+                    </dt>
+                    <dd className="text-sm font-semibold text-grayscale-900 [overflow-wrap:anywhere]">
+                        <bdi>{design.chatApp}</bdi>
+                    </dd>
+                </div>
+                <div className="min-w-0 space-y-1 rounded-2xl bg-grayscale-100 px-4 py-3">
+                    <dt className="text-xs font-medium text-grayscale-700">
+                        {m['recognitionConnect.sessionDesignIssuer']()}
+                    </dt>
+                    <dd className="text-sm font-semibold text-grayscale-900 [overflow-wrap:anywhere]">
+                        <bdi>{design.issuer}</bdi>
+                    </dd>
+                </div>
+            </dl>
+        )}
+        <p className="text-sm leading-relaxed text-grayscale-700">{description}</p>
+        {design && (
+            <dl className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-100 bg-emerald-50 px-4 py-3.5 text-sm text-grayscale-900">
+                <dt className="min-w-0 font-medium">
+                    {m['recognitionConnect.sessionDesignWeeklyLimit']()}
+                </dt>
+                <dd className="shrink-0 rounded-full bg-white px-3 py-1 font-semibold text-emerald-900 tabular-nums">
+                    {formatLocaleNumber(design.weeklyLimit)}
+                </dd>
+            </dl>
+        )}
+        <div className="flex flex-col gap-3 sm:flex-row">
+            <button
+                type="button"
+                className={`${buttonClass} bg-grayscale-900 text-white hover:opacity-90`}
+                disabled={disabled}
+                onClick={onAllow}
+            >
+                {pending && (
+                    <AppSpinner name="crescent" aria-hidden="true" className="h-4 w-4 shrink-0" />
+                )}
+                {pending ? m['recognitionConnect.connecting']() : allowLabel}
+            </button>
+            {declineAction}
+        </div>
+    </section>
+);
+
 const RecognitionConsent = ({
     request,
     identity,
@@ -227,7 +311,7 @@ const RecognitionConsent = ({
 }) => {
     const [organizationId, setOrganizationId] = useState('');
     const [boostId, setBoostId] = useState('');
-    const [decision, setDecision] = useState<'allow' | 'deny'>();
+    const [decision, setDecision] = useState<ConsentDecision['action']>();
     const [decisionFailed, setDecisionFailed] = useState(false);
     const [unavailable, setUnavailable] = useState(false);
     const deciding = useRef<AbortController>(null);
@@ -267,16 +351,16 @@ const RecognitionConsent = ({
 
     useEffect(() => () => deciding.current?.abort(), []);
 
-    const decide = async (selection?: Selection) => {
+    const decide = async ({ action, ...approval }: ConsentDecision) => {
         if (deciding.current) return;
         const controller = new AbortController();
         deciding.current = controller;
-        setDecision(selection ? 'allow' : 'deny');
+        setDecision(action);
         setDecisionFailed(false);
 
         try {
             const { redirectUrl } = await getOAuthClient().decide.mutate(
-                { request, ...(selection ? { selection } : {}) },
+                { request, ...approval },
                 { signal: controller.signal }
             );
             if (!controller.signal.aborted) {
@@ -300,9 +384,73 @@ const RecognitionConsent = ({
 
     if (unavailable) return <ErrorNotice message={m['recognitionConnect.invalidRequest']()} />;
 
+    const sessionAward = consent?.sessionAward;
+    const sessionDesign = consent?.sessionDesign;
+    const hasSessionConsent = Boolean(sessionAward || sessionDesign);
+    const showDraftConsent =
+        consent &&
+        (!hasSessionConsent || consent.organizations.length > 0 || Boolean(consent.nextCursor));
+    const designOnly = sessionDesign && !sessionAward && !showDraftConsent;
+    const declineAction = (
+        <button
+            type="button"
+            className={`${buttonClass} border border-grayscale-300 bg-white text-grayscale-700 hover:bg-grayscale-10`}
+            disabled={Boolean(decision)}
+            onClick={() => void decide({ action: 'deny' })}
+        >
+            {decision === 'deny' && (
+                <AppSpinner name="crescent" aria-hidden="true" className="h-4 w-4 shrink-0" />
+            )}
+            {decision === 'deny'
+                ? m['recognitionConnect.returning']()
+                : m['recognitionConnect.deny']()}
+        </button>
+    );
+
     return (
         <>
-            {consent && (
+            {decisionFailed && <ErrorNotice message={m['recognitionConnect.decisionError']()} />}
+            {consent && sessionDesign && (
+                <SessionConsentOption
+                    title={m['recognitionConnect.sessionDesignHeading']()}
+                    description={m['recognitionConnect.sessionDesignDescription']()}
+                    allowLabel={m['recognitionConnect.allowSessionDesign']()}
+                    design={{
+                        chatApp: consent.clientName,
+                        issuer: sessionDesign.organizationName,
+                        weeklyLimit: sessionDesign.weeklyLimit,
+                    }}
+                    declineAction={designOnly ? declineAction : undefined}
+                    pending={decision === 'sessionDesign'}
+                    disabled={Boolean(decision)}
+                    onAllow={() =>
+                        void decide({
+                            action: 'sessionDesign',
+                            sessionDesign: sessionDesign.enrollmentId,
+                        })
+                    }
+                />
+            )}
+            {consent && sessionAward && (
+                <SessionConsentOption
+                    title={m['recognitionConnect.sessionAwardHeading']()}
+                    description={m['recognitionConnect.sessionAwardDescription']({
+                        app: consent.clientName,
+                        badge: sessionAward.badgeName,
+                        organization: sessionAward.organizationName,
+                    })}
+                    allowLabel={m['recognitionConnect.allowSessionAward']()}
+                    pending={decision === 'session'}
+                    disabled={Boolean(decision)}
+                    onAllow={() =>
+                        void decide({
+                            action: 'session',
+                            sessionAward: sessionAward.enrollmentId,
+                        })
+                    }
+                />
+            )}
+            {showDraftConsent && (
                 <>
                     <p className="text-sm leading-relaxed text-grayscale-600">
                         {m['recognitionConnect.description']({ app: consent.clientName })}
@@ -361,37 +509,22 @@ const RecognitionConsent = ({
                     onUnavailable={() => setUnavailable(true)}
                 />
             )}
-            {consent && (
-                <>
-                    {decisionFailed && (
-                        <ErrorNotice message={m['recognitionConnect.decisionError']()} />
-                    )}
-                    <div className="flex flex-wrap gap-2">
+            {consent && !designOnly && (
+                <div className="flex flex-col gap-3 sm:flex-row">
+                    {showDraftConsent && (
                         <button
                             type="button"
-                            className={`${buttonClass} flex-1 border border-grayscale-300 text-grayscale-700 hover:bg-grayscale-10`}
-                            disabled={Boolean(decision)}
-                            onClick={() => void decide()}
-                        >
-                            {decision === 'deny' && (
-                                <IonSpinner
-                                    name="crescent"
-                                    aria-hidden="true"
-                                    className="h-4 w-4"
-                                />
-                            )}
-                            {decision === 'deny'
-                                ? m['recognitionConnect.returning']()
-                                : m['recognitionConnect.deny']()}
-                        </button>
-                        <button
-                            type="button"
-                            className={`${buttonClass} flex-1 bg-grayscale-900 text-white hover:opacity-90`}
+                            className={`${buttonClass} bg-grayscale-900 text-white hover:opacity-90`}
                             disabled={Boolean(decision) || !organizationId || !boostId}
-                            onClick={() => void decide({ organizationId, boostId })}
+                            onClick={() =>
+                                void decide({
+                                    action: 'allow',
+                                    selection: { organizationId, boostId },
+                                })
+                            }
                         >
                             {decision === 'allow' && (
-                                <IonSpinner
+                                <AppSpinner
                                     name="crescent"
                                     aria-hidden="true"
                                     className="h-4 w-4"
@@ -399,10 +532,13 @@ const RecognitionConsent = ({
                             )}
                             {decision === 'allow'
                                 ? m['recognitionConnect.connecting']()
-                                : m['recognitionConnect.allow']()}
+                                : hasSessionConsent
+                                  ? m['recognitionConnect.allowNominations']()
+                                  : m['recognitionConnect.allow']()}
                         </button>
-                    </div>
-                </>
+                    )}
+                    {declineAction}
+                </div>
             )}
         </>
     );
@@ -434,7 +570,7 @@ const SwitchToPrimaryProfile = () => {
                 onClick={() => void switchProfile()}
             >
                 {isSwitching && (
-                    <IonSpinner name="crescent" aria-hidden="true" className="h-4 w-4" />
+                    <AppSpinner name="crescent" aria-hidden="true" className="h-4 w-4" />
                 )}
                 {isSwitching
                     ? m['recognitionConnect.switchingProfile']()
@@ -511,24 +647,34 @@ const RecognitionConnectPage = () => {
     const switchedDid = switchedProfileStore.use.switchedDid();
 
     return (
-        <IonPage>
-            <IonContent className="[--background:#fbfbfc]">
-                <main className="mx-auto w-full max-w-[480px] px-4 py-8 font-poppins">
-                    <section className="flex flex-col gap-4 rounded-[20px] border border-grayscale-200 bg-white p-6">
-                        <h1 className="text-xl font-semibold text-grayscale-900">
-                            {m['recognitionConnect.heading']()}
-                        </h1>
-                        {!request ? (
-                            <ErrorNotice message={m['recognitionConnect.invalidRequest']()} />
-                        ) : switchedDid ? (
-                            <SwitchToPrimaryProfile />
-                        ) : (
-                            <ActiveProfileConsent request={request} />
-                        )}
+        <AppPage>
+            <AppContent>
+                <div className="min-h-full bg-grayscale-10 px-4 py-6 font-poppins sm:px-8 sm:py-12">
+                    <section className="mx-auto w-full max-w-3xl rounded-[28px] border border-grayscale-200 bg-white shadow-sm">
+                        <header className="flex items-center gap-4 border-b border-grayscale-200 px-5 py-5 sm:gap-5 sm:px-8 sm:py-7">
+                            <span
+                                aria-hidden="true"
+                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-900 sm:h-14 sm:w-14"
+                            >
+                                <AppIcon icon={ribbonOutline} className="h-6 w-6 sm:h-7 sm:w-7" />
+                            </span>
+                            <h1 className="min-w-0 text-2xl font-semibold leading-tight tracking-tight text-grayscale-900 sm:text-3xl">
+                                {m['recognitionConnect.heading']()}
+                            </h1>
+                        </header>
+                        <div className="flex flex-col gap-5 px-5 py-6 sm:gap-6 sm:p-8">
+                            {!request ? (
+                                <ErrorNotice message={m['recognitionConnect.invalidRequest']()} />
+                            ) : switchedDid ? (
+                                <SwitchToPrimaryProfile />
+                            ) : (
+                                <ActiveProfileConsent request={request} />
+                            )}
+                        </div>
                     </section>
-                </main>
-            </IonContent>
-        </IonPage>
+                </div>
+            </AppContent>
+        </AppPage>
     );
 };
 

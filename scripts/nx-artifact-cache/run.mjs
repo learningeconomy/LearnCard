@@ -5,10 +5,16 @@ import { cpus, release } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { builds, cacheServer, digest, json, verifyCache } from './transport.mjs';
-import { consumerRange } from './select-producer.cjs';
+import { consumerRange, trustedProducerEvent } from './select-producer.cjs';
 
 const hook = 'nx-cache-pilot-observer.cjs';
 const allowed = builds.map(project => `${project}:build`);
+
+export function validateProducerContext(sourceSha, githubSha, ref, event) {
+    assert.equal(sourceSha, githubSha);
+    assert.equal(ref, 'refs/heads/main');
+    assert.ok(trustedProducerEvent(event), 'Expected a trusted producer event');
+}
 
 export function validatePolicy(graph) {
     for (const task of Object.values(graph.tasks.tasks)) {
@@ -112,9 +118,7 @@ export async function runPilot(mode) {
         process.env.NX_BASE || (event === 'merge_group' ? process.env.LC_NX_PILOT_BASE : undefined);
     let pullRequest;
     if (mode === 'produce') {
-        assert.equal(sourceSha, process.env.GITHUB_SHA);
-        assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
-        assert.equal(event, 'workflow_dispatch');
+        validateProducerContext(sourceSha, process.env.GITHUB_SHA, process.env.GITHUB_REF, event);
     } else {
         assert.match(baseSha, /^[a-f0-9]{40}$/);
         if (event === 'pull_request') {

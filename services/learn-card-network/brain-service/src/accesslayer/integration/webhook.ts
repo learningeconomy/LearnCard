@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import type { IntegrationWebhookStatus } from '@learncard/types';
+import type { IntegrationWebhookExpectedConfig, IntegrationWebhookStatus } from '@learncard/types';
+import { TRPCError } from '@trpc/server';
 
 import { neogma } from '@instance';
 import { deriveIntegrationWebhookState } from '@helpers/integrations.helpers';
@@ -16,6 +17,7 @@ export type IntegrationWebhookConfigInput = {
     webhookUrl?: string | null;
     /** true enables contract events (if not already enabled), false disables them. */
     contractEventsEnabled?: boolean;
+    expected?: IntegrationWebhookExpectedConfig;
 };
 
 export type IntegrationWebhookSecretRotationResult = {
@@ -32,6 +34,36 @@ export type IntegrationWebhookConfigResult = {
     contractEventsEnabledAt?: string;
 };
 
+// The dummy property takes a write lock until the statement finishes, without
+// changing the persisted configuration or updatedAt if the guard rejects the write.
+// Keep webhookConfigWriteLock private to this statement. It is never read or indexed.
+const LOCK_WEBHOOK_CONFIG = `
+    SET integration.webhookConfigWriteLock = true
+    REMOVE integration.webhookConfigWriteLock`;
+
+const CURRENT_SECRET_VERSION = `
+    CASE
+        WHEN integration.webhookSecretEnc IS NULL THEN 0
+        WHEN coalesce(integration.webhookSecretVersion, 0) < 1 THEN 1
+        ELSE integration.webhookSecretVersion
+    END`;
+
+const EXPECTED_CONFIG_MATCHES = `
+    ($expected IS NULL OR (
+        coalesce(integration.webhookUrl, '') = coalesce($expected.webhookUrl, '')
+        AND ${CURRENT_SECRET_VERSION} = $expected.secretVersion
+        AND (NOT $checkExpectedEventsEnabledAt
+             OR coalesce(integration.contractEventsEnabledAt, '') = coalesce($expected.contractEventsEnabledAt, ''))
+    ))`;
+
+const assertExpectedConfigMatches = (matchesExpected: unknown): void => {
+    if (matchesExpected !== true)
+        throw new TRPCError({
+            code: 'CONFLICT',
+            message: 'Webhook configuration changed. Review it again before retrying.',
+        });
+};
+
 /**
  * Writes the webhook URL and the contract-events switch of an Integration and returns the
  * resulting configuration. The first time a URL is set a signing secret is created (secret
@@ -44,6 +76,7 @@ export const setIntegrationWebhookConfig = async ({
     integrationId,
     webhookUrl,
     contractEventsEnabled,
+    expected,
 }: IntegrationWebhookConfigInput): Promise<IntegrationWebhookConfigResult | null> => {
     const settingUrl = typeof webhookUrl === 'string';
 
@@ -51,15 +84,17 @@ export const setIntegrationWebhookConfig = async ({
     const newSecret = settingUrl ? generateWebhookSecret() : null;
     const newSecretEnc = newSecret ? await encryptWebhookSecret(newSecret) : null;
 
-    // The first SET takes the node's write lock before "has no secret yet" is evaluated, so of
-    // two concurrent calls exactly one creates the secret and is told so.
+    // Only one unguarded concurrent call can create and receive the first secret.
     const result = await neogma.queryRunner.run(
         `MATCH (integration:Integration {id: $id})
-         SET integration.updatedAt = $now
+         ${LOCK_WEBHOOK_CONFIG}
          WITH integration,
+             ${EXPECTED_CONFIG_MATCHES} AS matchesExpected,
              ($webhookUrl IS NOT NULL AND integration.webhookSecretEnc IS NULL) AS createsSecret,
              ($setUrl AND coalesce(integration.webhookUrl, '') <> coalesce($webhookUrl, '')) AS urlChanges
-         SET integration.webhookUrl = CASE WHEN $setUrl THEN $webhookUrl ELSE integration.webhookUrl END,
+         FOREACH (_ IN CASE WHEN matchesExpected THEN [1] ELSE [] END |
+         SET integration.updatedAt = $now,
+             integration.webhookUrl = CASE WHEN $setUrl THEN $webhookUrl ELSE integration.webhookUrl END,
              integration.webhookSecretVersion = CASE
                  WHEN createsSecret THEN 1 ELSE integration.webhookSecretVersion END,
              integration.webhookLastSuccessAt = CASE
@@ -77,8 +112,8 @@ export const setIntegrationWebhookConfig = async ({
                  WHEN $contractEventsEnabled = false THEN null
                  WHEN ($contractEventsEnabled = true OR $webhookUrl IS NOT NULL)
                      AND integration.contractEventsEnabledAt IS NULL THEN $now
-                 ELSE integration.contractEventsEnabledAt END
-         RETURN integration.webhookUrl AS webhookUrl,
+                 ELSE integration.contractEventsEnabledAt END)
+         RETURN matchesExpected, integration.webhookUrl AS webhookUrl,
              integration.contractEventsEnabledAt AS contractEventsEnabledAt,
              createsSecret`,
         {
@@ -87,12 +122,15 @@ export const setIntegrationWebhookConfig = async ({
             webhookUrl: webhookUrl ?? null,
             newSecretEnc,
             contractEventsEnabled: contractEventsEnabled ?? null,
+            expected: expected ?? null,
+            checkExpectedEventsEnabledAt: expected?.contractEventsEnabledAt !== undefined,
             now: new Date().toISOString(),
         }
     );
     const record = result.records[0];
 
     if (!record) return null;
+    assertExpectedConfigMatches(record.get('matchesExpected'));
 
     const storedUrl: unknown = record.get('webhookUrl');
     const enabledAt: unknown = record.get('contractEventsEnabledAt');
@@ -114,7 +152,8 @@ export const setIntegrationWebhookConfig = async ({
  * the other and each one's previous secret is the one the rotation before it stored.
  */
 export const rotateWebhookSecretForIntegration = async (
-    integrationId: string
+    integrationId: string,
+    expected?: IntegrationWebhookExpectedConfig
 ): Promise<IntegrationWebhookSecretRotationResult | null> => {
     const secret = generateWebhookSecret();
     const secretEnc = await encryptWebhookSecret(secret);
@@ -125,24 +164,32 @@ export const rotateWebhookSecretForIntegration = async (
 
     const result = await neogma.queryRunner.run(
         `MATCH (integration:Integration {id: $id})
-         SET integration.updatedAt = $now
-         WITH integration, integration.webhookSecretEnc AS previous
+         ${LOCK_WEBHOOK_CONFIG}
+         WITH integration, integration.webhookSecretEnc AS previous,
+             ${CURRENT_SECRET_VERSION} AS currentVersion,
+             ${EXPECTED_CONFIG_MATCHES} AS matchesExpected
+         FOREACH (_ IN CASE WHEN matchesExpected THEN [1] ELSE [] END |
          SET integration.webhookSecretPrevEnc = previous,
              integration.webhookSecretPrevExpiresAt = CASE
                  WHEN previous IS NULL THEN null ELSE $previousExpiresAt END,
              integration.webhookSecretEnc = $secretEnc,
-             integration.webhookSecretVersion = coalesce(
-                 integration.webhookSecretVersion,
-                 CASE WHEN previous IS NULL THEN 0 ELSE 1 END
-             ) + 1,
-             integration.updatedAt = $now
-         RETURN previous IS NOT NULL AS hadPrevious`,
-        { id: integrationId, secretEnc, previousExpiresAt, now: now.toISOString() }
+             integration.webhookSecretVersion = currentVersion + 1,
+             integration.updatedAt = $now)
+         RETURN matchesExpected, previous IS NOT NULL AS hadPrevious`,
+        {
+            id: integrationId,
+            secretEnc,
+            previousExpiresAt,
+            expected: expected ?? null,
+            checkExpectedEventsEnabledAt: expected?.contractEventsEnabledAt !== undefined,
+            now: now.toISOString(),
+        }
     );
 
     const record = result.records[0];
 
     if (!record) return null;
+    assertExpectedConfigMatches(record.get('matchesExpected'));
 
     return record.get('hadPrevious') === true
         ? { secret, previousSecretExpiresAt: previousExpiresAt }

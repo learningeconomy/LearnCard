@@ -1,16 +1,12 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Switch, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RecognitionClaimPage from './RecognitionClaimPage';
 
 const { query } = vi.hoisted(() => ({ query: vi.fn() }));
 
-vi.mock('@ionic/react', () => ({
-    IonContent: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    IonPage: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-}));
 vi.mock('learn-card-base', () => ({
     currentUserStore: { useTracked: { currentUser: () => ({ uid: 'synthetic-profile' }) } },
     switchedProfileStore: { use: { switchedDid: () => undefined } },
@@ -34,10 +30,10 @@ const NormalClaimDestination = () => {
 const openClaim = (id = draftId) =>
     render(
         <MemoryRouter initialEntries={[`/recognition/claim/${id}`]}>
-            <Switch>
-                <Route path="/recognition/claim/:draftId" component={RecognitionClaimPage} />
-                <Route path="/claim/boost" component={NormalClaimDestination} />
-            </Switch>
+            <Routes>
+                <Route path="/recognition/claim/:draftId" element={<RecognitionClaimPage />} />
+                <Route path="/claim/boost" element={<NormalClaimDestination />} />
+            </Routes>
         </MemoryRouter>
     );
 

@@ -215,6 +215,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'getIncomingPresentations',
     'getInstalledApps',
     'getIntegration',
+    'getIntegrationEventDelivery',
     'getIntegrationEvents',
     'getIntegrationForListing',
     'getIntegrationWebhook',
@@ -237,11 +238,13 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'getMyGuardians',
     'getMyManagedChildren',
     'getMySentInboxCredentials',
+    'getOwnedClrEndorsementVisibility',
     'getPaginatedBoostRecipients',
     'getPaginatedBoostRecipientsWithChildren',
     'getPaginatedBoosts',
     'getPaginatedConnectionRequests',
     'getPaginatedConnections',
+    'getPaginatedContractSentRequests',
     'getPaginatedPendingConnections',
     'getPendingConnectionPrompts',
     'getPendingConnections',
@@ -253,6 +256,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'getReadableDeliveryData',
     'getReceivedCredentials',
     'getReceivedPresentations',
+    'getRecognitionScheduleApprovalSettings',
     'getRegisteredSigningAuthorities',
     'getRegisteredSigningAuthority',
     'getRequestStatusForProfile',
@@ -277,6 +281,8 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'getTestVc',
     'getTestVp',
     'getTrustedServices',
+    'getVisibleClrEndorsementCounts',
+    'getVisibleClrEndorsements',
     'installApp',
     'installChapiHandler',
     'invalidateInvite',
@@ -285,6 +291,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'isServiceTrusted',
     'issueCredential',
     'issuePresentation',
+    'issueReferralPromotionReceipt',
     'keyToDid',
     'keyToVerificationMethod',
     'learnCloudBatchResolve',
@@ -321,6 +328,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'recordCampaignEvent',
     'recoverInboxCredentials',
     'refreshCredential',
+    'registerClrEndorsementShare',
     'registerSigningAuthority',
     'rejectGuardianCredential',
     'rejectGuardianCredentialInApp',
@@ -366,9 +374,11 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'sendIntegrationTestEvent',
     'sendPresentation',
     'sendRefreshableCredential',
+    'setClrEndorsementVisibility',
     'setIntegrationWebhook',
     'setPrimaryContactMethod',
     'setPrimaryRegisteredSigningAuthority',
+    'setRecognitionScheduleApprovalPolicy',
     'signIdToken',
     'signPresentation',
     'skipConnectionPrompt',
@@ -406,6 +416,7 @@ export const STATIC_INVOKE_METHODS: readonly string[] = [
     'verifyContactMethodWithCredential',
     'verifyCredential',
     'verifyPresentation',
+    'verifyReferralPromotionReceipt',
     'verifySdJwtVc',
     'vpFromQrCode',
     'vpToQrCode',
@@ -457,7 +468,8 @@ export const READ_ALLOWLIST: ReadonlySet<string> = new Set([
 
 /**
  * Read-looking names that change state on the network: they are tRPC mutations
- * (claim reconciliation, public share-link views/chunks, and audited delivery reads)
+ * (claim reconciliation, public share-link views/reads that can spend a passcode attempt,
+ * and audited delivery reads)
  * or they consume a one-time code.
  */
 export const WRITE_OVERRIDES: ReadonlySet<string> = new Set([
@@ -465,6 +477,8 @@ export const WRITE_OVERRIDES: ReadonlySet<string> = new Set([
     'getReadableDeliveryData',
     'getShareLinkAttachmentChunk',
     'getShareLinkContent',
+    'getVisibleClrEndorsementCounts',
+    'getVisibleClrEndorsements',
     'resolveShareLink',
     'verifyContactMethod',
     'verifyContactMethodWithCredential',

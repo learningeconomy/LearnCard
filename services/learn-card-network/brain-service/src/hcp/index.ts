@@ -15,11 +15,15 @@ import { oauthSigner, oauthTenants } from './v1/ports';
 import { hcpV1Router } from './v1/router';
 import { createNeo4jHcpV1Store } from './v1/store/neo4j';
 
+export { ensureHcpV1Schema } from './v1/store/neo4j';
+
 export const hcpRouter = t.router({
     v1: hcpV1Router,
 });
 
 export type HcpRouter = typeof hcpRouter;
+
+export { fillRawHeaders as hcpLambdaRequest } from './lambda';
 
 /**
  * Deletes everything HCP holds for a Context Subject (their profile DID): entries,

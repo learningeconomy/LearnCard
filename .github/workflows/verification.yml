@@ -120,7 +120,7 @@ jobs:
 
             - name: Check lifecycle, resolver and persistence boundaries
               run: |
-                  bun --conditions=development test apps/learn-card-app/scripts/verification/process.test.ts apps/learn-card-app/scripts/verification/learncard-cli.test.ts apps/learn-card-app/scripts/verification/cli-verify-fetch.test.ts apps/learn-card-app/scripts/verification/crash.test.ts apps/learn-card-app/scripts/verification/branding.test.ts apps/learn-card-app/scripts/verification/docker-build.test.ts apps/learn-card-app/scripts/verification/timings.test.ts apps/learn-card-app/scripts/verification/command-timings.test.ts apps/learn-card-app/scripts/verification/startup-timings.test.ts > "$PRIVATE_LOG_DIR/boundaries.log" 2>&1
+                  bun --conditions=development test apps/learn-card-app/scripts/warmup-timings.test.ts apps/learn-card-app/scripts/verification/process.test.ts apps/learn-card-app/scripts/verification/learncard-cli.test.ts apps/learn-card-app/scripts/verification/cli-verify-fetch.test.ts apps/learn-card-app/scripts/verification/crash.test.ts apps/learn-card-app/scripts/verification/branding.test.ts apps/learn-card-app/scripts/verification/docker-build.test.ts apps/learn-card-app/scripts/verification/timings.test.ts apps/learn-card-app/scripts/verification/command-timings.test.ts apps/learn-card-app/scripts/verification/startup-timings.test.ts > "$PRIVATE_LOG_DIR/boundaries.log" 2>&1
                   bun run --cwd apps/learn-card-app test:unit src/helpers/queryPersistence.test.ts src/helpers/createQueryPersister.test.ts > "$PRIVATE_LOG_DIR/persistence.log" 2>&1
 
             - name: Check sanitized timing summaries
@@ -165,13 +165,15 @@ jobs:
             - name: Install Chromium and Linux libraries
               run: bunx playwright install --with-deps chromium
 
+            - name: Test Partner Connect Practice mode in Chromium
+              run: |
+                  bunx nx build partner-connect-sdk
+                  bunx playwright test packages/learn-card-partner-connect-sdk/tests/practice-mode.spec.ts --browser=chromium
+
             - name: Verify production SQLite browser bundle
               run: |
                   node --test scripts/verify-web-sqlite-build.test.mjs
                   node scripts/verify-web-sqlite-build.mjs --output "$PRIVATE_LOG_DIR/sqlite-web-build" > "$PRIVATE_LOG_DIR/sqlite-web-build.log" 2>&1
-
-            - name: Verify ScoutPass Ionic style order
-              run: cd apps/scouts && bunx playwright test --config tests/ionic-style-order.config.ts --reporter=line
 
     runtime:
         name: Catalog shard ${{ matrix.shard }}

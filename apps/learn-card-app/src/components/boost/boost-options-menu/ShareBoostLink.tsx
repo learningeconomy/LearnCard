@@ -4,8 +4,9 @@ import { QRCodeSVG } from 'qrcode.react';
 import moment from 'moment';
 
 import X from 'learn-card-base/svgs/X';
-import { IonGrid, IonIcon, IonSpinner } from '@ionic/react';
-import { alertCircleOutline } from 'ionicons/icons';
+import { AppGrid } from 'learn-card-base/ui/layout';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { alertCircleOutline } from 'learn-card-base/icons/ionicons';
 import LeftArrow from 'learn-card-base/svgs/LeftArrow';
 import IDSleeve from '../../../assets/images/id-sleeve.png';
 import FamilyCrest from '../../familyCMS/FamilyCrest/FamilyCrest';
@@ -23,6 +24,7 @@ import {
     ToastTypeEnum,
     useToast,
     useTenantBaseUrl,
+    useWallet,
 } from 'learn-card-base';
 import { useAnalytics, AnalyticsEvents } from '@analytics';
 
@@ -33,6 +35,7 @@ import {
     getIssuerNameNonBoost,
     getUrlFromImage,
     isBoostCredential,
+    resolveSharedCredential,
     unwrapBoostCredential,
 } from 'learn-card-base/helpers/credentialHelpers';
 
@@ -44,6 +47,8 @@ import {
     getEndorsementRequestBaseUrl,
 } from '../../boost-endorsements/EndorsementRequestForm/endorsement-request.helpers';
 import { buildLinkedInCertificationUrl, buildLinkedInPostUrl } from './linkedInSharing';
+import { registerClrEndorsementShare } from '../../clr-renderer/clrChildEndorsementSharing';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 type ShareBoostLinkProps = {
     handleClose?: () => void;
@@ -76,9 +81,11 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
 }) => {
     const sharedCredentialId = credentialId ?? boost.id;
     const { presentToast } = useToast();
+    const { initWallet } = useWallet();
     const endorsementRequestBaseUrl = getEndorsementRequestBaseUrl(useTenantBaseUrl());
     const [shareLink, setShareLink] = useState<string | undefined>('');
     const [hasLinkGenerationError, setHasLinkGenerationError] = useState(false);
+    const [publishingClrAccess, setPublishingClrAccess] = useState(false);
     const [includePublicPreview, setIncludePublicPreview] = useState(false);
     const [publicPreviewReady, setPublicPreviewReady] = useState(false);
     const previewDisclosureId = React.useId();
@@ -88,9 +95,10 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
 
     const {
         mutate: shareEarnedBoost,
-        isPending: isLinkLoading,
+        isPending: isShareMutationPending,
         isError: mutationHasShareError,
     } = useShareBoostMutation();
+    const isLinkLoading = isShareMutationPending || publishingClrAccess;
     const isShareError = mutationHasShareError || hasLinkGenerationError;
 
     const boostMetadata = getBoostMetadata(categoryType);
@@ -218,8 +226,9 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                     : {}),
             },
             {
-                onSuccess(data) {
+                async onSuccess(data) {
                     let generatedLink: string;
+                    let endorsementsUnavailable = false;
 
                     try {
                         if (isEndorsementRequest) {
@@ -246,6 +255,47 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                             generatedLink = endorsementUrl.toString();
                         } else {
                             generatedLink = data.link;
+                            if (cred?.type?.includes('ClrCredential')) {
+                                setPublishingClrAccess(true);
+                                try {
+                                    const address = new URL(generatedLink).searchParams;
+                                    const uri = address.get('uri');
+                                    const seed = address.get('seed');
+                                    const pin = address.get('pin');
+                                    if (!uri || !seed || !pin) {
+                                        throw new Error('Generated CLR share is incomplete');
+                                    }
+                                    const wallet = await initWallet();
+                                    const profile = await wallet.invoke.getProfile();
+                                    if (
+                                        !profile ||
+                                        !('did' in profile) ||
+                                        typeof profile.did !== 'string'
+                                    ) {
+                                        throw new Error('Unable to identify the CLR learner');
+                                    }
+                                    // Bind to the signed snapshot the recipient actually opens.
+                                    const shared = await resolveSharedCredential(
+                                        address.toString()
+                                    );
+                                    if (!shared) {
+                                        throw new Error('Unable to open the generated CLR share');
+                                    }
+                                    await registerClrEndorsementShare(
+                                        wallet,
+                                        {
+                                            share: { kind: 'legacy', id: uri },
+                                            linkSecret: `${seed}${pin}`,
+                                        },
+                                        [shared],
+                                        profile.did
+                                    );
+                                } catch {
+                                    endorsementsUnavailable = true;
+                                } finally {
+                                    setPublishingClrAccess(false);
+                                }
+                            }
                         }
                         const previewReady =
                             publishPreview &&
@@ -261,6 +311,12 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                     }
 
                     setShareLink(generatedLink);
+                    if (endorsementsUnavailable) {
+                        presentToast(m['toasts.boost.clrEndorsementsUnavailable'](), {
+                            type: ToastTypeEnum.Error,
+                            hasDismissButton: true,
+                        });
+                    }
                     track(AnalyticsEvents.GENERATE_SHARE_LINK, {
                         category: categoryType,
                         boostType: achievementType,
@@ -345,14 +401,14 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                                 title={m['toasts.boost.shareLinkGenerationFailed']()}
                                 className="flex h-[50px] w-[50px] flex-col items-center justify-center rounded-[20px] text-red-700 hover:bg-red-50 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
                             >
-                                <IonIcon icon={alertCircleOutline} aria-hidden="true" />
+                                <AppIcon icon={alertCircleOutline} aria-hidden="true" />
                                 <span className="text-[10px] font-medium leading-tight text-center">
                                     {m['common.tryAgain']()}
                                 </span>
                             </button>
                         </div>
                     ) : isLinkLoading || !shareLink ? (
-                        <IonSpinner
+                        <AppSpinner
                             role="status"
                             aria-label={m['passport.resumeBuilder.shareLink.generatingLink']()}
                             name="crescent"
@@ -376,7 +432,7 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
 
     return (
         <>
-            <IonGrid
+            <AppGrid
                 className={`w-full max-w-[480px] px-[20px] ${customClassName} overflow-y-scroll pb-[50px] disable-scrollbars`}
             >
                 <div
@@ -428,7 +484,7 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                                         role="alert"
                                         className="mb-5 p-3 bg-red-50 border border-red-100 rounded-2xl flex items-start gap-2.5"
                                     >
-                                        <IonIcon
+                                        <AppIcon
                                             icon={alertCircleOutline}
                                             aria-hidden="true"
                                             className="text-red-400 text-lg mt-0.5 shrink-0"
@@ -470,7 +526,7 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
 
                             {!isShareError && (isLinkLoading || !shareLink) && (
                                 <div className="min-h-[300px] h-full w-full relative flex flex-col gap-3 items-center justify-center">
-                                    <IonSpinner
+                                    <AppSpinner
                                         role="status"
                                         aria-label={m[
                                             'passport.resumeBuilder.shareLink.generatingLink'
@@ -538,7 +594,7 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                                         role="status"
                                         className="flex items-center justify-center gap-2 text-sm text-grayscale-600"
                                     >
-                                        <IonSpinner name="crescent" className="w-4 h-4" />
+                                        <AppSpinner name="crescent" className="w-4 h-4" />
                                         {m['credentialShare.publishingPreview']()}
                                     </span>
                                 )}
@@ -694,7 +750,7 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                         <CredentialVerificationDisplay credential={cred} showText />
                     </div>
                 </div>
-            </IonGrid>
+            </AppGrid>
         </>
     );
 };

@@ -3,6 +3,7 @@ import cloneDeep from 'lodash/cloneDeep';
 import type { Transaction } from 'neo4j-driver';
 import { neogma } from '@instance';
 import { lockClaimLinkRequestForStorage } from '@accesslayer/claim-link-request-fence';
+import type { ReferralSelfTestIssuanceClaim } from '@accesslayer/consentflowcontract/referral-self-test-issuance';
 import {
     CredentialFieldError,
     isDisplayOnlyAnchorTemplate,
@@ -166,6 +167,7 @@ export const sendBoost = async ({
     claimLinkOwnerToken,
     onStorageStart,
     forceSuggest = false,
+    referralSelfTestClaim,
 }: {
     from: CredentialIssuer;
     to: ProfileType;
@@ -188,6 +190,7 @@ export const sendBoost = async ({
     onStorageStart?: () => void;
     /** Contract writes: land as a suggestion even where the app could write (LC-2423). */
     forceSuggest?: boolean;
+    referralSelfTestClaim?: ReferralSelfTestIssuanceClaim;
 }): Promise<string> => {
     return trace(
         'boost',
@@ -309,6 +312,7 @@ export const sendBoost = async ({
                             listingId,
                             allowConsumedOneTime,
                             forceSuggest,
+                            ...(referralSelfTestClaim && { referralSelfTestClaim }),
                         })
                     );
                 }
@@ -415,7 +419,7 @@ export const issueClaimLinkBoost = async (
     credentialId?: string,
     onStorageStart?: () => void,
     claimLinkOwnerToken?: string,
-    recognition = false
+    recognition?: 'human' | 'automatic'
 ): Promise<string> => {
     const boostCredential = JSON.parse(boost.dataValues?.boost) as UnsignedVC | VC;
     const boostId = boost?.dataValues?.id;
@@ -438,8 +442,11 @@ export const issueClaimLinkBoost = async (
         appendTemplateEvidenceToCredential(boostCredential, {
             evidence: {
                 type: ['Evidence'],
-                name: 'AI assessment',
-                narrative: 'An AI assessed this recognition. An authorized human approved it.',
+                name: 'Recognition approval',
+                narrative:
+                    recognition === 'automatic'
+                        ? 'The organization’s scheduled approval policy authorized this nomination.'
+                        : 'An authorized human approved this nomination.',
             },
         });
     }

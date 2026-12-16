@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Clipboard } from '@capacitor/clipboard';
 
-import { IonPage, IonContent, IonHeader, IonToolbar } from '@ionic/react';
 import { useIsLoggedIn, useToast, ToastTypeEnum, useModal, ModalTypes } from 'learn-card-base';
 
 import X from '../svgs/X';
@@ -18,6 +17,7 @@ import {
 import { VC, VerificationItem, VerificationStatusEnum } from '@learncard/types';
 import LeftArrow from 'learn-card-base/svgs/LeftArrow';
 import * as m from '../../paraglide/messages.js';
+import { AppContent, AppHeader, AppPage, AppToolbar } from 'learn-card-base/ui/chrome';
 
 export const getColorForVerificationStatus = (
     status: (typeof VerificationStatusEnum)[keyof typeof VerificationStatusEnum]
@@ -127,9 +127,9 @@ const SharedBoostVerificationBlock: React.FC<{
 
     if (mode === SharedBoostVerificationBlockViewMode.modal) {
         return (
-            <IonPage color="grayscale-100">
-                <IonHeader className="w-full">
-                    <IonToolbar className="w-full">
+            <AppPage color="grayscale-100">
+                <AppHeader className="w-full">
+                    <AppToolbar className="w-full">
                         <div className="w-full flex items-center justify-center pt-4 px-4">
                             <div className="w-full max-w-[600px] flex items-center justify-start mb-2">
                                 <button onClick={handleCloseModal} className="mr-2">
@@ -144,9 +144,9 @@ const SharedBoostVerificationBlock: React.FC<{
                                 </h1>
                             </div>
                         </div>
-                    </IonToolbar>
-                </IonHeader>
-                <IonContent color="grayscale-100">
+                    </AppToolbar>
+                </AppHeader>
+                <AppContent color="grayscale-100">
                     <div className={containerStyles}>
                         <div className={innerContainerStyles}>
                             <div className="w-full ion-padding bg-white rounded-[12px] pt-6 pb-8 shadow-bottom">
@@ -189,8 +189,8 @@ const SharedBoostVerificationBlock: React.FC<{
                             </div>
                         </div>
                     </div>
-                </IonContent>
-            </IonPage>
+                </AppContent>
+            </AppPage>
         );
     }
 

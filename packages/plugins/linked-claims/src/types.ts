@@ -19,7 +19,7 @@ export type EndorsementDetails = {
     endorsementComment?: string;
     name?: string;
     description?: string;
-    evidence?: EndorsementEvidence;
+    evidence?: EndorsementEvidence | EndorsementEvidence[];
 };
 
 export type EndorsementRelationship = {

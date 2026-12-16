@@ -131,7 +131,7 @@ test.describe('School Connect @mocked', () => {
         await page.screenshot({ path: `${SHOTS}/keep-account-done.png`, fullPage: true });
 
         await section.getByRole('button', { name: 'Remove' }).click();
-        await expect(page.locator('ion-alert')).toContainText(
+        await expect(page.locator('[data-app-overlay="alert"]')).toContainText(
             /Stop signing in with \u2068?s\*\*\*@example\.org/
         );
         await expect(page.getByTestId('keep-account-remove-confirm')).toBeVisible();

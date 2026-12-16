@@ -178,10 +178,9 @@ export const useShareBoostMutation = () => {
 
             const myWalletDid = myWallet.id.did();
 
-            // ! boostID causes an issue with the vp schema
-            // ! which is attached thru the useGetCredentialWithEdits(cred) hook
-            // ! removing the boostID generates the share link as expected
-            delete credential.boostID;
+            // boostID is view metadata, not part of the signed snapshot.
+            const snapshot = Object.hasOwn(credential, 'boostID') ? { ...credential } : credential;
+            if (snapshot !== credential) delete snapshot.boostID;
 
             const isVC2 = isVC2Format(credential);
 
@@ -196,7 +195,7 @@ export const useShareBoostMutation = () => {
                 type: ['VerifiablePresentation'],
                 holder: myWalletDid,
                 verifiableCredential:
-                    endorsementVCs?.length > 0 ? [credential, ...endorsementVCs] : [credential],
+                    endorsementVCs?.length > 0 ? [snapshot, ...endorsementVCs] : [snapshot],
             };
 
             // issue presentation

@@ -87,7 +87,9 @@ type AlertOptions = {
     buttons: { text: string; role?: string; handler?: () => void }[];
 };
 
-vi.mock('@ionic/react', () => ({ useIonAlert: () => [mocks.presentAlert] }));
+vi.mock('learn-card-base/ui/overlays/useAppAlert', () => ({
+    useAppAlert: () => [mocks.presentAlert],
+}));
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false } }));
 vi.mock('@learncard/sss-key-manager', () => ({ isWebAuthnSupported: () => mocks.webAuthn }));
 vi.mock('@tanstack/react-query', () => ({

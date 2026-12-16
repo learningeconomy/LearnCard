@@ -11,6 +11,7 @@ import { presentationsRouter, PresentationsRouter } from '@routes/presentations'
 import { storageRouter, StorageRouter } from '@routes/storage';
 import { utilitiesRouter, UtilitiesRouter } from '@routes/utilities';
 import { contractsRouter, ContractsRouter } from '@routes/contracts';
+import { referralPromotionRouter, type ReferralPromotionRouter } from '@routes/referral-promotion';
 import { didMetadataRouter, DidMetadataRouter } from '@routes/did-metadata';
 import { authGrantsRouter, AuthGrantsRouter } from '@routes/auth-grants';
 import { delegateGrantsRouter, DelegateGrantsRouter } from '@routes/delegate-grants';
@@ -28,6 +29,10 @@ import { activityRouter, ActivityRouter } from '@routes/activity';
 import { federationRouter, FederationRouter } from '@routes/federation';
 import { shareLinksRouter, ShareLinksRouter } from '@routes/share-links';
 import { publicShareLinksRouter, PublicShareLinksRouter } from '@routes/public-share-links';
+import {
+    clrChildEndorsementsRouter,
+    type ClrChildEndorsementsRouter,
+} from '@routes/clr-child-endorsements';
 import {
     credentialSharePreviewsRouter,
     CredentialSharePreviewsRouter,
@@ -54,6 +59,7 @@ export const appRouter = t.router<{
     storage: StorageRouter;
     utilities: UtilitiesRouter;
     contracts: ContractsRouter;
+    referralPromotion: ReferralPromotionRouter;
     didMetadata: DidMetadataRouter;
     authGrants: AuthGrantsRouter;
     delegateGrants: DelegateGrantsRouter;
@@ -71,6 +77,7 @@ export const appRouter = t.router<{
     federation: FederationRouter;
     shareLinks: ShareLinksRouter;
     publicShareLinks: PublicShareLinksRouter;
+    clrChildEndorsements: ClrChildEndorsementsRouter;
     credentialSharePreviews: CredentialSharePreviewsRouter;
     hcp: HcpRouter;
     test?: TestRouter;
@@ -87,6 +94,7 @@ export const appRouter = t.router<{
     storage: storageRouter,
     utilities: utilitiesRouter,
     contracts: contractsRouter,
+    referralPromotion: referralPromotionRouter,
     didMetadata: didMetadataRouter,
     authGrants: authGrantsRouter,
     delegateGrants: delegateGrantsRouter,
@@ -104,6 +112,7 @@ export const appRouter = t.router<{
     federation: federationRouter,
     shareLinks: shareLinksRouter,
     publicShareLinks: publicShareLinksRouter,
+    clrChildEndorsements: clrChildEndorsementsRouter,
     credentialSharePreviews: credentialSharePreviewsRouter,
     hcp: hcpRouter,
     test: environment.IS_E2E_TEST ? testRouter : undefined,

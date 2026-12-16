@@ -3,10 +3,10 @@ import React, { useEffect, useRef } from 'react';
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
-import { useLocation, useHistory } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import queryString from 'query-string';
 
-import { IonSplitPane } from '@ionic/react';
+import { AppSplitPane } from 'learn-card-base/ui/app-shell/AppSplitPane';
 import SideMenu from './components/sidemenu/SideMenu';
 import NewMyData from './components/new-my-data/NewMyData';
 import ViewSharedBoost from './components/creds-bundle/ViewSharedBoost';
@@ -50,12 +50,17 @@ import {
     redirectStore,
 } from 'learn-card-base';
 import { useAppAuth } from './providers/AuthCoordinatorProvider';
+import { useRecoverySetupAutoOpen } from './components/recovery/useRecoverySetupAutoOpen';
 import { useAuthStatus } from 'learn-card-base';
 import { OfflineBootGate } from './components/network-listener/OfflineBootGate';
 import { connectivityStore } from 'learn-card-base';
 import { useQueryClient } from '@tanstack/react-query';
 
 import endorsementsRequestStore from './stores/endorsementsRequestStore';
+import {
+    createEndorsementShareLinkInfo,
+    getEndorsementRequestId,
+} from './components/boost-endorsements/EndorsementRequestForm/endorsement-request.helpers';
 import { useFirebase } from './hooks/useFirebase';
 import { useKeycloakRedirect } from './auth/useKeycloakRedirect';
 import { assertCurrentKeycloakReauth } from './auth/keycloakReauth';
@@ -78,7 +83,6 @@ import { useFinalizeInboxCredentials } from './hooks/useFinalizeInboxCredentials
 import { useTranscriptPrompt } from './hooks/useTranscriptPrompt';
 import useConsentFlow from './pages/consentFlow/useConsentFlow';
 import { runCredentialIndexBackfills } from 'learn-card-base/helpers/credentialVisibilityBackfill';
-import ReducedMotionManager from './components/accessibility/ReducedMotionManager';
 import { observeDashboardLongTasks, useDashboardPathMark } from './helpers/dashboardPathMarks';
 
 const log = getLogger('app-router');
@@ -93,8 +97,24 @@ const AppRouter: React.FC = () => {
         classLinkSignInHandoff: signInHandoff,
         classLinkDestinationProgress,
         onClassLinkSignInComplete,
+        capabilities,
+        recoveryMethodCount,
+        openRecoverySetup: openRecoverySetupFromApp,
     } = useAppAuth();
     const showDestinationProgress = classLinkDestinationProgress && !isShareViewer;
+    // App-wide, not only on the dashboard: onboarding can end on a pending claim or a
+    // consent flow, and those accounts still need the one-time recovery setup.
+    const readyForRecoveryPrompt =
+        walletReady && !isShareViewer && coordinatorState.status === 'ready';
+    useRecoverySetupAutoOpen({
+        did: readyForRecoveryPrompt ? coordinatorState.did : undefined,
+        recoverySupported: capabilities.recovery,
+        recoveryMethodCount,
+        escrowEnrollment: readyForRecoveryPrompt ? coordinatorState.escrowEnrollment : undefined,
+        contactShared:
+            readyForRecoveryPrompt && coordinatorState.authUser?.recoveryContactShared === true,
+        openRecoverySetup: openRecoverySetupFromApp,
+    });
 
     // Initial-load gate: when true, render the loader instead of <Routes>.
     //
@@ -168,7 +188,7 @@ const AppRouter: React.FC = () => {
         return () => clearTimeout(t);
     }, []);
     const { verifySignInLinkAndLogin, verifyAppleLogin } = useFirebase();
-    const history = useHistory();
+    const navigate = useNavigate();
 
     const isLoggedIn = useIsLoggedIn();
     const isOnboardingOpen = redirectStore.use.isOnboardingOpen();
@@ -230,7 +250,7 @@ const AppRouter: React.FC = () => {
     const pin = params.pin;
     const endorsementRequest = params.endorsementRequest;
     const endorsementCredentialId = params.credentialId;
-    const draftEndorsementRequest = endorsementsRequestStore.useTracked.endorsementRequest();
+    const openedEndorsementLink = useRef<string>(undefined);
 
     // Insights Consent
     const insightsConsent = params.insightsConsent;
@@ -273,7 +293,7 @@ const AppRouter: React.FC = () => {
         assertCurrentKeycloakReauth(intent, (await authProvider?.getCurrentUser())?.id);
         if (!(await refreshAuthSession())) throw new Error('Session could not be restored');
         assertCurrentKeycloakReauth(intent, (await authProvider?.getCurrentUser())?.id);
-        history.replace(intent.returnTo);
+        navigate(intent.returnTo, { replace: true });
         if (intent.action === 'account-recovery') {
             newModal(<MyLearnCardModal branding={BrandingEnum.learncard} resumeRecovery />);
         } else if (intent.action === 'secure-account') {
@@ -313,7 +333,7 @@ const AppRouter: React.FC = () => {
     useEffect(() => {
         if (params.myNewDataOpen) {
             const { myNewDataOpen: _unused, ...allOtherSearchParams } = params;
-            history.replace({ search: queryString.stringify(allOtherSearchParams) });
+            navigate({ search: queryString.stringify(allOtherSearchParams) }, { replace: true });
             newModal(
                 <NewMyData />,
                 { sectionClassName: 'max-w-[350px]!' },
@@ -325,7 +345,7 @@ const AppRouter: React.FC = () => {
     useEffect(() => {
         if (params.summaryUri && isMobile) {
             const { summaryUri, ...allOtherSearchParams } = params;
-            history.replace({ search: queryString.stringify(allOtherSearchParams) });
+            navigate({ search: queryString.stringify(allOtherSearchParams) }, { replace: true });
             newModal(
                 <AiSessionAssessmentPreviewContainer summaryUri={summaryUri as string} />,
                 {},
@@ -339,42 +359,77 @@ const AppRouter: React.FC = () => {
             const email = params.email as string;
             redirectStore.set.email(email);
 
-            history.replace(`/login?verifyCode=true`);
+            navigate(`/login?verifyCode=true`, { replace: true });
         }
     }, []);
 
     useEffect(() => {
-        if (boostUri && endorsementRequest) {
-            // Clear any stale draft data from previous sessions to prevent auto-submit
-            endorsementsRequestStore.set.endorsementRequest({
-                description: '',
-                qualification: '',
-                mediaAttachments: [],
-                relationship: null,
-            });
-            endorsementsRequestStore.set.credentialInfo(undefined);
-
-            // Set credentialInfo so ViewSharedBoost can access the params
-            // (needed for both logged-in and logged-out users, especially on native deep links)
-            endorsementsRequestStore.set.credentialInfo({
-                uri: boostUri as string,
-                seed: seed as string,
-                pin: pin as string,
-                credentialId:
-                    typeof endorsementCredentialId === 'string'
-                        ? endorsementCredentialId
-                        : undefined,
-            });
-            newModal(
-                <ViewSharedBoost
-                    key={`${String(boostUri)}:${String(seed)}:${String(pin)}`}
-                    showEndorsementRequest
-                />,
-                {},
-                { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
-            );
+        if (!boostUri || !endorsementRequest) {
+            openedEndorsementLink.current = undefined;
+            return;
         }
-    }, [boostUri, seed, pin, endorsementRequest, endorsementCredentialId, newModal]);
+        const linkKey = JSON.stringify([boostUri, seed, pin, endorsementCredentialId]);
+        // A matching draft may still need to resume after sign-in during this visit.
+        const existingInfo = endorsementsRequestStore.get.credentialInfo();
+        const draftId = endorsementsRequestStore.get.draftChildRequestId();
+        const currentId =
+            typeof boostUri === 'string' &&
+            typeof seed === 'string' &&
+            typeof pin === 'string' &&
+            typeof endorsementCredentialId === 'string'
+                ? getEndorsementRequestId(
+                      createEndorsementShareLinkInfo({
+                          uri: boostUri,
+                          seed,
+                          pin,
+                          credentialId: endorsementCredentialId,
+                      })
+                  )
+                : undefined;
+        if (draftId && draftId === currentId && existingInfo) {
+            if (isLoggedIn && openedEndorsementLink.current !== `draft:${linkKey}`) {
+                openedEndorsementLink.current = `draft:${linkKey}`;
+                newModal(
+                    <ViewSharedBoost showDraftSuccess showEndorsementRequest={false} />,
+                    {},
+                    { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
+                );
+            }
+            return;
+        }
+        if (
+            openedEndorsementLink.current === linkKey ||
+            openedEndorsementLink.current === `draft:${linkKey}`
+        )
+            return;
+        openedEndorsementLink.current = linkKey;
+        endorsementsRequestStore.set.endorsementRequest({
+            description: '',
+            qualification: '',
+            mediaAttachments: [],
+            relationship: null,
+        });
+        endorsementsRequestStore.set.credentialInfo(undefined);
+        endorsementsRequestStore.set.draftChildRequestId(undefined);
+
+        // Set credentialInfo so ViewSharedBoost can access the params
+        // (needed for both logged-in and logged-out users, especially on native deep links)
+        endorsementsRequestStore.set.credentialInfo({
+            uri: boostUri as string,
+            seed: seed as string,
+            pin: pin as string,
+            credentialId:
+                typeof endorsementCredentialId === 'string' ? endorsementCredentialId : undefined,
+        });
+        newModal(
+            <ViewSharedBoost
+                key={`${String(boostUri)}:${String(seed)}:${String(pin)}`}
+                showEndorsementRequest
+            />,
+            {},
+            { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
+        );
+    }, [boostUri, seed, pin, endorsementRequest, endorsementCredentialId, newModal, isLoggedIn]);
 
     useEffect(() => {
         // Skip entirely if this is a fresh endorsement link click - the first useEffect handles it
@@ -430,7 +485,9 @@ const AppRouter: React.FC = () => {
             .then(() => {
                 if (cancelled) return;
                 // Lazy-import to avoid a circular import on the Routes module graph.
-                return import('./Routes').then(m => m.prefetchRoutes({ aiEnabled: isAiEnabled }));
+                return import('./AppRoutes').then(m =>
+                    m.prefetchRoutes({ aiEnabled: isAiEnabled })
+                );
             })
             .catch(() => undefined);
         return () => {
@@ -458,7 +515,7 @@ const AppRouter: React.FC = () => {
         observeDashboardLongTasks();
         // Lets the shell mount Routes without suspending once the wallet is ready.
         preloadRoutes().catch(() => undefined);
-        import('./Routes')
+        import('./AppRoutes')
             .then(m => {
                 void m.ROUTE_PRELOAD['/dashboard']?.();
                 void m.ROUTE_PRELOAD['/wallet']?.();
@@ -505,7 +562,7 @@ const AppRouter: React.FC = () => {
 
             if (params.get('verifyCode') === 'true' && isNative) {
                 redirectStore.set.email(params.get('email') as string);
-                history.replace('/login?verifyCode=true');
+                navigate('/login?verifyCode=true', { replace: true });
             } else if (!isEndorsementLink) {
                 // Only run auth verification for non-endorsement links
                 if (authLink) {
@@ -606,7 +663,7 @@ const AppRouter: React.FC = () => {
                                     >
                                         Skip to main content
                                     </a>
-                                    <IonSplitPane
+                                    <AppSplitPane
                                         contentId="main"
                                         className={
                                             collapsed
@@ -622,7 +679,7 @@ const AppRouter: React.FC = () => {
                                                 <MobileNavBar />
                                             </div>
                                         </GenericErrorBoundary>
-                                    </IonSplitPane>
+                                    </AppSplitPane>
                                 </>
                             )}
                         </ClassLinkRouteGate>
@@ -630,7 +687,6 @@ const AppRouter: React.FC = () => {
                 </div>
             </GenericErrorBoundary>
             <ClassLinkAwareModals suspended={signInHandoff} />
-            <ReducedMotionManager />
         </SharedI18nProvider>
     );
 };

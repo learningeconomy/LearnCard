@@ -59,6 +59,14 @@ describe('resolveNotificationRoute — Recognition', () => {
             resolveNotificationRoute(
                 refreshedNotification(metadata, {
                     ...other,
+                    type: 'RECOGNITION_AUTOMATIC_APPROVALS',
+                })
+            )
+        ).toBe(`/recognition/review/${batchId}`);
+        expect(
+            resolveNotificationRoute(
+                refreshedNotification(metadata, {
+                    ...other,
                     type: 'RECOGNITION_CLAIM_READY',
                 })
             )
@@ -67,6 +75,7 @@ describe('resolveNotificationRoute — Recognition', () => {
 
     it.each([
         ['RECOGNITION_REVIEW_PENDING', { recognitionBatchId: `${batchId}/claim?secret=invalid` }],
+        ['RECOGNITION_AUTOMATIC_APPROVALS', { recognitionDraftId: draftId }],
         ['RECOGNITION_CLAIM_READY', { recognitionDraftId: `${draftId}?redirect=invalid` }],
         ['RECOGNITION_CLAIM_READY', { recognitionBatchId: batchId }],
     ])('falls back safely when %s has invalid or mismatched metadata', (type, metadata) => {
@@ -203,7 +212,7 @@ describe('getNotificationToastCopy — CREDENTIAL_REFRESHED', () => {
 
 describe('handlePushNotificationActionPerformed — CREDENTIAL_REFRESHED', () => {
     it('pushes the encoded refresh route for a well-formed payload', () => {
-        const history = { push: vi.fn() };
+        const navigate = vi.fn();
 
         handlePushNotificationActionPerformed(
             {
@@ -214,23 +223,23 @@ describe('handlePushNotificationActionPerformed — CREDENTIAL_REFRESHED', () =>
                     },
                 },
             } as never,
-            history as never
+            navigate
         );
 
-        expect(history.push).toHaveBeenCalledWith(
+        expect(navigate).toHaveBeenCalledWith(
             `/notifications?refreshId=${encodeURIComponent('refresh-9?&')}&refresh=true`
         );
     });
 
     it('does nothing for a malformed push payload', () => {
-        const history = { push: vi.fn() };
+        const navigate = vi.fn();
 
         handlePushNotificationActionPerformed(
             { actionId: 'tap', notification: { data: { raw: '{not-json' } } } as never,
-            history as never
+            navigate
         );
 
-        expect(history.push).not.toHaveBeenCalled();
+        expect(navigate).not.toHaveBeenCalled();
     });
 });
 

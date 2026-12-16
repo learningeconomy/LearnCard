@@ -4,8 +4,8 @@ import {
     createClrCanonicalRecordMap,
     createClrRecordMap,
 } from 'learn-card-base/helpers/credentials/clr/renderer';
-import { IonIcon } from '@ionic/react';
-import { closeOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { closeOutline } from 'learn-card-base/icons/ionicons';
 import { useModal } from 'learn-card-base';
 import type {
     ClrNavigableRecord,
@@ -19,6 +19,7 @@ import ClrRelationshipChips from './ClrRelationshipChips';
 import ClrTranscriptEvidenceList from './ClrTranscriptEvidenceList';
 import { ClrCreditValues } from './ClrCreditValues';
 import { ClrRecordVerification, ClrRecordVerificationDetails } from './ClrVerificationSummary';
+import { ClrRecordDrawerSection } from './ClrRecordDrawerSection';
 
 /** Source-backed details for qualifications and mixed records reached through CLR associations. */
 const ClrGenericRecordDetailPanel = ({
@@ -27,12 +28,14 @@ const ClrGenericRecordDetailPanel = ({
     onSelectRecord,
     adminMode = false,
     prominentFields = false,
+    endorsementSection,
 }: {
     record: ClrNavigableRecord['record'];
     model: ClrTranscriptDisplayModel;
     onSelectRecord?: (id: string) => void;
     adminMode?: boolean;
     prominentFields?: boolean;
+    endorsementSection?: React.ReactNode;
 }) => {
     const { closeModal } = useModal();
     const recordsById = useMemo(
@@ -43,6 +46,7 @@ const ClrGenericRecordDetailPanel = ({
     const canonical = recordsById.get(record.sourceCredentialId);
     const displayRecord = displayRecordsById.get(record.sourceCredentialId);
     const course = displayRecord?.kind === 'course' ? displayRecord.record : undefined;
+    const relationships = model.relationships[record.sourceCredentialId] ?? [];
     const verification = {
         node: model.verification.snapshot?.records[record.sourceCredentialId],
         recordId: record.sourceCredentialId,
@@ -78,7 +82,7 @@ const ClrGenericRecordDetailPanel = ({
                         onClick={closeModal}
                         className="mt-2 flex size-11 shrink-0 items-center justify-center rounded-[20px] text-grayscale-900 hover:bg-grayscale-100 focus-visible:outline-2 focus-visible:outline-emerald-600"
                     >
-                        <IonIcon aria-hidden="true" icon={closeOutline} className="size-6" />
+                        <AppIcon aria-hidden="true" icon={closeOutline} className="size-6" />
                     </button>
                 </header>
                 <ClrRecordDetails
@@ -89,24 +93,39 @@ const ClrGenericRecordDetailPanel = ({
                         verification.node && <ClrRecordVerificationDetails {...verification} />
                     }
                 />
+                {endorsementSection}
                 {record.description?.value && (
-                    <p className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-grayscale-700">
-                        {record.description.value}
-                    </p>
+                    <ClrRecordDrawerSection title={m['boost.description']()}>
+                        <p className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-grayscale-700">
+                            {record.description.value}
+                        </p>
+                    </ClrRecordDrawerSection>
                 )}
                 {canonical?.term && (
-                    <p className="wrap-anywhere text-sm text-grayscale-700">
-                        {canonical.term.value}
-                    </p>
+                    <ClrRecordDrawerSection title={m['issueFlow.field.term.label']()}>
+                        <p className="wrap-anywhere text-sm text-grayscale-700">
+                            {canonical.term.value}
+                        </p>
+                    </ClrRecordDrawerSection>
                 )}
-                {course && <ClrCreditValues course={course} showMissingEarned={false} />}
-                <ClrResultWithScaleList results={record.results} showResultType={adminMode} />
-                <ClrAlignmentList alignments={record.alignments} />
-                <ClrTranscriptEvidenceList evidence={record.evidence} />
-                <ClrRelationshipChips
-                    relationships={model.relationships[record.sourceCredentialId] ?? []}
-                    onSelectRecord={onSelectRecord}
+                {course && <ClrCreditValues course={course} showMissingEarned={false} drawer />}
+                <ClrResultWithScaleList
+                    results={record.results}
+                    showResultType={adminMode}
+                    drawer
                 />
+                <ClrAlignmentList alignments={record.alignments} drawer />
+                <ClrTranscriptEvidenceList evidence={record.evidence} drawer />
+                {relationships.length > 0 && (
+                    <ClrRecordDrawerSection
+                        title={m['clrTranscript.relationships.relatedRecords']()}
+                    >
+                        <ClrRelationshipChips
+                            relationships={relationships}
+                            onSelectRecord={onSelectRecord}
+                        />
+                    </ClrRecordDrawerSection>
+                )}
             </div>
         </div>
     );

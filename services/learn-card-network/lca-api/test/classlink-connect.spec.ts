@@ -806,7 +806,7 @@ describe('School Connect', () => {
         await expect(caller().connect(exchange)).rejects.toMatchObject({ code: 'CONFLICT' });
         expect(counts.size).toBe(0);
         vi.mocked(verifyClassLinkIdToken).mockRejectedValueOnce(new ClassLinkTokenInvalid());
-        await expect(caller().connect(exchange)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+        await expect(caller().connect(exchange)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
         expect([...counts.values()]).toEqual([1]);
     });
 });

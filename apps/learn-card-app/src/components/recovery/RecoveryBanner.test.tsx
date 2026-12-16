@@ -18,10 +18,6 @@ vi.mock('@learncard/sss-key-manager', () => ({
     isWebAuthnSupported: () => mocks.webAuthnSupported,
 }));
 
-vi.mock('@ionic/react', () => ({
-    IonIcon: ({ className }: { className?: string }) => <span className={className} />,
-}));
-
 vi.mock('@analytics', () => ({
     AnalyticsEvents: {
         DASHBOARD_RECOVERY_PROMPT_INTERACTED: 'dashboard_recovery_prompt_interacted',
@@ -96,6 +92,20 @@ describe('RecoveryBanner', () => {
                 onSetup={vi.fn()}
             />
         );
+        expect(screen.queryByTestId('dashboard-recovery-prompt')).not.toBeInTheDocument();
+    });
+
+    it('reminds an account onboarding asked to protect itself, even with no credentials', () => {
+        renderPrompt({ totalCredentialCount: 0, protectStepOffered: true });
+        expect(screen.getByTestId('dashboard-recovery-prompt')).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Set up a way to sign back in' })
+        ).toBeInTheDocument();
+    });
+
+    it('still respects the snooze for an account asked to protect itself', () => {
+        firstStartupStore.set.recoveryPromptSnoozedUntil(Date.now() + 60_000);
+        renderPrompt({ totalCredentialCount: 0, protectStepOffered: true });
         expect(screen.queryByTestId('dashboard-recovery-prompt')).not.toBeInTheDocument();
     });
 
@@ -284,6 +294,21 @@ describe('RecoveryBanner', () => {
                     payload.tier === 'backup'
             )
         ).toHaveLength(1);
+    });
+
+    it('keeps showing tier 2 (backup) after two snoozes when the school contact is shared', () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-09-01T12:00:00Z'));
+        firstStartupStore.set.recoveryBackupPromptSnoozeCount(2);
+
+        renderPrompt({
+            escrowEnrolled: true,
+            pinEnabled: true,
+            recoveryMethodCount: 0,
+            contactShared: true,
+        });
+
+        expect(screen.getByText('Add a backup way in')).toBeVisible();
     });
 
     it('hides tier 2 (backup) after two snoozes', () => {

@@ -10,7 +10,7 @@ const repo = process.cwd();
 
 test(
     'native build producer feeds queue and PR test dependencies, with fresh tests on hits and misses',
-    { timeout: 120_000 },
+    { timeout: 180_000 },
     async t => {
         const root = await mkdtemp(path.join(tmpdir(), 'nx-artifact-native-'));
         t.after(() => rm(root, { recursive: true, force: true }));
@@ -123,6 +123,8 @@ test(
                 frozenRange = false,
                 pullRequest = false,
                 frozenPrBase = base,
+                producerEvent = 'workflow_dispatch',
+                expectEarlyFailure = false,
             } = {}
         ) => {
             const runnerTemp = path.join(root, `runner-${++attempt}`);
@@ -144,7 +146,7 @@ test(
                 ...process.env,
                 CI: 'true',
                 GITHUB_ACTIONS: 'true',
-                GITHUB_EVENT_NAME: mode === 'produce' ? 'workflow_dispatch' : 'merge_group',
+                GITHUB_EVENT_NAME: mode === 'produce' ? producerEvent : 'merge_group',
                 GITHUB_REF: 'refs/heads/main',
                 GITHUB_SHA: sourceSha,
                 GITHUB_RUN_ID: mode === 'produce' ? '101' : String(101 + attempt),
@@ -220,6 +222,7 @@ test(
                 child.on('error', reject);
                 child.on('close', resolve);
             });
+            if (expectEarlyFailure) return { code, output };
             const report = JSON.parse(
                 await readFile(path.join(runnerTemp, 'nx-pilot/result.json'))
             );
@@ -356,5 +359,28 @@ test(
         assert.notEqual(failed.code, 0);
         assert.equal(failed.report.liveConsumed, false);
         assert.ok(failed.tasks.some(task => task.target === 'test' && task.code !== 0));
+
+        for (const producerEvent of ['schedule', 'push']) {
+            const refreshed = await run('produce', { producerEvent });
+            assert.equal(refreshed.code, 0, refreshed.output);
+            assert.equal(refreshed.report.event, producerEvent);
+            assert.equal(refreshed.tasks.length, 3);
+            assert.ok(refreshed.tasks.every(task => task.status === 'success'));
+        }
+        const buildsBefore = await Promise.all(
+            builds.map(name => readFile(path.join(counts, `${name}-build`), 'utf8'))
+        );
+        const rejected = await run('produce', {
+            producerEvent: 'pull_request',
+            expectEarlyFailure: true,
+        });
+        assert.notEqual(rejected.code, 0);
+        assert.match(rejected.output, /Expected a trusted producer event/);
+        assert.deepEqual(
+            await Promise.all(
+                builds.map(name => readFile(path.join(counts, `${name}-build`), 'utf8'))
+            ),
+            buildsBefore
+        );
     }
 );

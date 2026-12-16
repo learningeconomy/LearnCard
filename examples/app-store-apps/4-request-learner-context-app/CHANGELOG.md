@@ -1,5 +1,19 @@
 # @learncard/app-store-demo-request-learner-context
 
+## 1.0.40
+
+### Patch Changes
+
+- Updated dependencies [[`c25ee4aa81793c6b623fdca4e28b913113e30ca6`](https://github.com/learningeconomy/LearnCard/commit/c25ee4aa81793c6b623fdca4e28b913113e30ca6)]:
+    - @learncard/partner-connect@1.0.6
+
+## 1.0.39
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/partner-connect@1.0.5
+
 ## 1.0.38
 
 ### Patch Changes

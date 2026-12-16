@@ -35,6 +35,7 @@ describe('shouldShowPersonalEmailHint', () => {
         classlinkSso: true,
         classlinkPersonalEmail: true,
         classlinkKeepAccount: true,
+        classlinkPersonalEmailLoginHint: true,
     };
     const base = {
         features: KEEP_ACCOUNT,
@@ -61,6 +62,15 @@ describe('shouldShowPersonalEmailHint', () => {
             shouldShowPersonalEmailHint({
                 ...base,
                 features: { ...KEEP_ACCOUNT, classlinkPersonalEmail: false },
+            })
+        ).toBe(false);
+    });
+
+    it('hides when only the keep-account flags are on (the login-hint flag is separate)', () => {
+        expect(
+            shouldShowPersonalEmailHint({
+                ...base,
+                features: { ...KEEP_ACCOUNT, classlinkPersonalEmailLoginHint: false },
             })
         ).toBe(false);
     });

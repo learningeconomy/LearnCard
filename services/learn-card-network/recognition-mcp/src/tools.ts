@@ -41,9 +41,9 @@ export const createRecognitionMcpTools = (
     defineMcpTool({
         name: 'list_recognition_templates',
         oauthScopes: [RECOGNITION_DRAFT_SCOPE],
-        title: 'List Recognition Templates',
+        title: 'Find Badges',
         description:
-            'List badge templates available to your recognition grant. If the response includes nextCursor, pass it as cursor to continue, even when the current page is empty.',
+            'Find badges available for nominations in this connection. Keep badge IDs and pagination in the background. If the response includes nextCursor, use it as cursor to continue, even after an empty page.',
         annotations: {
             readOnlyHint: true,
             destructiveHint: false,
@@ -74,9 +74,9 @@ export const createRecognitionMcpTools = (
     defineMcpTool({
         name: 'draft_recognition',
         oauthScopes: [RECOGNITION_DRAFT_SCOPE],
-        title: 'Draft Recognition',
+        title: 'Nominate Someone for a Badge',
         description:
-            'Save a time-limited badge nomination for review. Use a template ID from list_recognition_templates and include evidence references for the recipient’s recognition.',
+            'Save a badge nomination once the person, badge, and supporting evidence are clear. Find the badge ID with list_recognition_templates. Use the returned draftId with prepare_recognition_batch when available. If preparation is unavailable or fails, report that the nomination was saved and its submission for review is unconfirmed. For a scheduled nomination or session award, save a unique private 64-character lowercase hexadecimal idempotencyKey before the call and reuse it with the same inputs on retry. Keep IDs in the background.',
         annotations: {
             readOnlyHint: false,
             destructiveHint: false,
@@ -114,8 +114,9 @@ const createAuthorTools = (
     defineMcpTool({
         name: 'preview_recognition_template',
         oauthScopes: [RECOGNITION_AUTHOR_SCOPE],
-        title: 'Preview Recognition Template',
-        description: 'Validate and preview a badge proposed from a rubric. This does not save it.',
+        title: 'Preview Badge Design',
+        description:
+            'Check and show a proposed badge design in chat. Previewing leaves the design unsaved. Present the designs and ask once if the author wants those badges to be available to award.',
         annotations: {
             readOnlyHint: true,
             destructiveHint: false,
@@ -132,9 +133,9 @@ const createAuthorTools = (
     defineMcpTool({
         name: 'draft_recognition_template',
         oauthScopes: [RECOGNITION_AUTHOR_SCOPE],
-        title: 'Save Recognition Template Draft',
+        title: 'Save Badge Design',
         description:
-            'Save one badge template after its author explicitly requests it. Preview the badge before saving it.',
+            'Save one previewed badge design when its author asks to save it or confirms making it available to award. If the author confirmed publication, use the returned boostId with publish_recognition_template. Handle each approved design in the background using its exact saved ID.',
         annotations: {
             readOnlyHint: false,
             destructiveHint: false,
@@ -158,9 +159,9 @@ const createAuthorTools = (
     defineMcpTool({
         name: 'publish_recognition_template',
         oauthScopes: [RECOGNITION_AUTHOR_SCOPE],
-        title: 'Publish Recognition Template',
+        title: 'Make Badge Available to Award',
         description:
-            'Publish one saved badge template after the author approves publication. It remains editable by default. Set lock: true only when the author explicitly asks to lock it. This does not award a badge.',
+            'Make one saved badge design available for future awards. Use the exact boostId returned when saving that design, after the author confirms making it available. One confirmation can cover all the designs shown together. Say “Ready to award and still editable” for PROVISIONAL or “Ready to award and locked” for LIVE. Set lock: true only when the author explicitly asks to lock it.',
         annotations: {
             readOnlyHint: false,
             destructiveHint: true,
@@ -173,7 +174,10 @@ const createAuthorTools = (
             const binding = getRecognitionAuthorBinding(context);
             const input = RecognitionPublishTemplateInputValidator.safeParse(args);
             if (!input.success)
-                throw new McpToolError('invalid_request', 'Use a saved badge template ID.');
+                throw new McpToolError(
+                    'invalid_request',
+                    'Choose the saved badge design to make available.'
+                );
             const template = await brain.publishRecognitionTemplate(
                 binding,
                 input.data,

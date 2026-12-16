@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useHistory } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import { authUserStore, useSignInAdapter } from 'learn-card-base';
 import { Check, Loader2, Edit2, ShieldCheck, User } from 'lucide-react';
 
@@ -50,11 +50,15 @@ import {
 } from '../onboardingNetworkForm/helpers/validators';
 import { generateHandle, generateRandomSuffix } from './handleGenerator';
 import { inferCountryCode } from './countryInference';
-import { resolvePostOnboardingRedirect } from './postOnboardingRedirect';
+import {
+    resolvePostOnboardingRedirect,
+    resolveRecognitionConsentAfterOnboarding,
+} from './postOnboardingRedirect';
 
 import { RecoveryPinStep } from './RecoveryPinStep';
 import { waitForEscrowEnrollment } from './waitForEscrowEnrollment';
-import { decideOnboardingPinStep } from './requiredPinStep';
+import { decideOnboardingPinStep, shouldOfferProtectStep } from './requiredPinStep';
+import { markProtectStepOffered } from '../../recovery/protectStepFlag';
 import {
     readRecoveryPinPromptFlag,
     writeRecoveryPinPromptFlag,
@@ -115,7 +119,21 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
     const adapter = useSignInAdapter();
     const authUser = authUserStore.use.currentUser();
     const { newModal, closeModal } = useModal();
-    const { state: coordinatorState, setupNewKey, setEscrowPin, authProvider } = useAppAuth();
+    const {
+        state: coordinatorState,
+        setupNewKey,
+        setEscrowPin,
+        authProvider,
+        capabilities,
+        recoveryMethodCount,
+        openRecoverySetup,
+    } = useAppAuth();
+    // Read when the PIN step is decided (after async waits), so through a ref.
+    const recoveryInfoRef = useRef({
+        recoverySupported: capabilities.recovery,
+        recoveryMethodCount,
+    });
+    recoveryInfoRef.current = { recoverySupported: capabilities.recovery, recoveryMethodCount };
     // Async handlers must read the live coordinator state, not their render-time snapshot.
     const coordinatorStateRef = useRef(coordinatorState);
     coordinatorStateRef.current = coordinatorState;
@@ -170,7 +188,8 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
 
     const brandingConfig = useBrandingConfig();
     const brandName = brandingConfig?.name || 'LearnCard';
-    const history = useHistory();
+    const navigate = useNavigate();
+    const { pathname, search } = useLocation();
 
     const currentUser = useCurrentUser();
     const authToken = getAuthToken();
@@ -287,9 +306,20 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
     // The keep-account step set the sign-in email (celebrate says so).
     const [keptAccountEmail, setKeptAccountEmail] = useState(false);
 
-    /** The PIN step when escrow allows it (see `decidePinStep`), then celebrate. */
+    /**
+     * The PIN step when escrow allows it (see `decidePinStep`), then celebrate. An account
+     * with no way back in is flagged so the dashboard opens recovery setup once (see
+     * `useRecoverySetupAutoOpen`): setup opens there, never over this modal stack.
+     */
     const goToPinStep = useCallback(async (): Promise<void> => {
-        setStep((await decidePinStep()) ? 'pin' : 'celebrate');
+        if (await decidePinStep()) return setStep('pin');
+        const state = coordinatorStateRef.current;
+        const needsRecovery = shouldOfferProtectStep({
+            ...recoveryInfoRef.current,
+            escrowEnrolled: state.status === 'ready' && state.escrowEnrollment === 'enrolled',
+        });
+        if (needsRecovery && state.status === 'ready') markProtectStepOffered(state.did);
+        setStep('celebrate');
     }, [decidePinStep]);
 
     /**
@@ -852,11 +882,18 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onSuccess }) => {
         const pendingRedirect = resolvePostOnboardingRedirect(redirectStore.get.lcnRedirect());
         if (pendingRedirect) {
             redirectStore.set.lcnRedirect(null);
-            history.push(pendingRedirect);
+            navigate(pendingRedirect);
             return;
         }
 
-        history.push('/dashboard');
+        // Recognition keeps its short-lived OAuth request in the login URL.
+        const recognitionConsent = resolveRecognitionConsentAfterOnboarding(pathname, search);
+        if (recognitionConsent) {
+            navigate(recognitionConsent, { replace: true });
+            return;
+        }
+
+        navigate('/dashboard');
     };
 
     const handleRoleSelect = async (selectedRole: LearnCardRolesEnum) => {

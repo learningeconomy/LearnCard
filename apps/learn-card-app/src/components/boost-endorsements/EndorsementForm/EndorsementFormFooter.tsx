@@ -1,11 +1,11 @@
 import React from 'react';
 
 import X from 'learn-card-base/svgs/X';
-import { IonFooter } from '@ionic/react';
 import { EndorsmentThumbWithCircle } from 'learn-card-base/svgs/EndorsementThumb';
 
 import { useModal } from 'learn-card-base';
 import * as m from '../../../paraglide/messages.js';
+import { AppFooter } from 'learn-card-base/ui/chrome';
 
 const EndorsementFormFooter: React.FC<{
     isDisabled?: boolean;
@@ -22,14 +22,11 @@ const EndorsementFormFooter: React.FC<{
     else iconStyles = 'text-teal-400';
 
     return (
-        <IonFooter
+        <AppFooter
             mode="ios"
-            className={`lc-content-owns-bottom w-full flex justify-center items-center ion-no-border  backdrop-blur-[10px] py-4 absolute bottom-0 left-0 bg-white/60 ${className}`}
+            className={`lc-content-owns-bottom ion-no-border flex w-full shrink-0 items-center justify-center bg-white/60 pt-4 backdrop-blur-[10px] ${className ?? ''}`}
             style={{
-                bottom: 0,
                 paddingBottom: 'var(--lc-overlay-inset-bottom, var(--ion-safe-area-bottom, 0px))',
-                maxHeight:
-                    'calc(100px + var(--lc-overlay-inset-bottom, var(--ion-safe-area-bottom, 0px)))',
             }}
         >
             <div className="w-full flex items-center justify-center">
@@ -68,7 +65,7 @@ const EndorsementFormFooter: React.FC<{
                     </button>
                 </div>
             </div>
-        </IonFooter>
+        </AppFooter>
     );
 };
 

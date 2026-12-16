@@ -82,6 +82,8 @@
     "features": {
         "aiFeatures": true,
         "classlinkSso": true,
+        "classlinkPersonalEmail": true,
+        "classlinkKeepAccount": true,
         "appStore": true,
         "analytics": true,
         "themeSwitching": true,

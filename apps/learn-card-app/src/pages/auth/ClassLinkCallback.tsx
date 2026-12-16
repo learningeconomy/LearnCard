@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import {
     usePathQuery,
     useToast,
@@ -52,7 +52,7 @@ const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
     onSignInComplete,
 }) => {
     const query = usePathQuery();
-    const history = useHistory();
+    const navigate = useNavigate();
     const { logout: coordinatorLogout, state, walletReady } = useAuthCoordinator();
     const { signInWithCustomFirebaseToken } = useFirebase();
     const { mutateAsync: exchangeCode } = useClassLinkExchangeCode();
@@ -92,12 +92,12 @@ const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
                         hasDismissButton: true,
                     }
                 );
-                history.replace('/login');
+                navigate('/login', { replace: true });
                 return;
             }
 
             if (!state && shouldRestartLaunch(code)) {
-                history.replace(CLASSLINK_START_PATH);
+                navigate(CLASSLINK_START_PATH, { replace: true });
                 return;
             }
 
@@ -106,13 +106,13 @@ const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
                     type: ToastTypeEnum.Error,
                     hasDismissButton: true,
                 });
-                history.replace('/login');
+                navigate('/login', { replace: true });
                 return;
             }
 
             const attempt = await consumeClassLinkAttempt(state);
             if (!attempt && shouldRestartLaunch(code)) {
-                history.replace(CLASSLINK_START_PATH);
+                navigate(CLASSLINK_START_PATH, { replace: true });
                 return;
             }
             if (!attempt) {
@@ -120,7 +120,7 @@ const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
                     type: ToastTypeEnum.Error,
                     hasDismissButton: true,
                 });
-                history.replace('/login');
+                navigate('/login', { replace: true });
                 return;
             }
 
@@ -154,7 +154,7 @@ const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
                     if (requestRedirect && destination)
                         redirectStore.set.clearRequestRedirect(requestRedirect.requestId);
                     onSignInComplete?.();
-                    history.replace(destination || attempt.redirectTo || '/wallet');
+                    navigate(destination || attempt.redirectTo || '/wallet', { replace: true });
                 } else {
                     throw new Error('No token returned');
                 }
@@ -181,14 +181,14 @@ const ClassLinkSignInCallback: React.FC<{ onSignInComplete?: () => void }> = ({
                     type: ToastTypeEnum.Error,
                     hasDismissButton: true,
                 });
-                history.replace('/login');
+                navigate('/login', { replace: true });
             }
         };
 
         void processCallback().finally(release);
     }, [
         query,
-        history,
+        navigate,
         coordinatorLogout,
         signInWithCustomFirebaseToken,
         exchangeCode,

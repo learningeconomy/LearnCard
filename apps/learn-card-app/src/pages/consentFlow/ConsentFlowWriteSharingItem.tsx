@@ -1,7 +1,7 @@
 import React from 'react';
 import { Updater } from 'use-immer';
 import { ConsentFlowTerms } from '@learncard/types';
-import { IonRippleEffect } from '@ionic/react';
+import { AppRippleEffect } from 'learn-card-base/ui/widgets';
 
 import AnonymousIcon from '../../components/svgs/AnonymousIcon';
 import SkinnyCaretRight from 'learn-card-base/svgs/SkinnyCaretRight';
@@ -148,7 +148,9 @@ const ConsentFlowWriteSharingItem: React.FC<ConsentFlowWriteSharingItemProps> = 
         const options: { mode: WriteMode; label: string }[] = [
             ...(required ? [] : [{ mode: 'off' as const, label: m['consentFlow.writeOff']() }]),
             { mode: 'suggest', label: m['consentFlow.suggestOnly']() },
-            ...(writeMode.directAllowed
+            // LC-2462 (Taylor, Dec 14): Add directly is hidden. It stays visible only when
+            // the terms already add directly, so the control never misstates what applies.
+            ...(mode === 'direct'
                 ? [{ mode: 'direct' as const, label: m['consentFlow.addDirectly']() }]
                 : []),
         ];
@@ -284,7 +286,7 @@ const ConsentFlowWriteSharingItem: React.FC<ConsentFlowWriteSharingItemProps> = 
                     )}
                 </section>
 
-                {!disabled && <IonRippleEffect />}
+                {!disabled && <AppRippleEffect />}
             </button>
         </li>
     );

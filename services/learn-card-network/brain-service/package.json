@@ -1,6 +1,6 @@
 {
     "name": "@learncard/network-brain-service",
-    "version": "5.5.3",
+    "version": "5.7.0",
     "description": "",
     "engines": {
         "node": ">=24.12 <25"
@@ -116,7 +116,7 @@
         "lodash": "^4.17.21",
         "messagebird": "^4.0.1",
         "multiformats": "^11.0.1",
-        "mongodb": "^6.2.0",
+        "mongodb": "^7.10.0",
         "mustache": "^4.2.0",
         "neo4j-driver": "5.18.0",
         "neogma": "1.13.0",

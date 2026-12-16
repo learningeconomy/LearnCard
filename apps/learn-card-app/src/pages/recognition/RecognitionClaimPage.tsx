@@ -1,6 +1,6 @@
 import React, { useEffect, useEffectEvent, useState } from 'react';
-import { IonContent, IonPage } from '@ionic/react';
-import { Link, useHistory, useParams } from 'react-router-dom';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
+import { Link, useNavigate, useParams } from 'react-router';
 import { RecognitionDraftReceiptValidator } from '@learncard/types';
 import { currentUserStore, switchedProfileStore, useWallet } from 'learn-card-base';
 import { networkStore } from 'learn-card-base/stores/NetworkStore';
@@ -9,7 +9,7 @@ import { m } from '../../paraglide/messages.js';
 
 const Claim = ({ draftId }: { draftId: string }) => {
     const { initWallet } = useWallet();
-    const history = useHistory();
+    const navigate = useNavigate();
     const [status, setStatus] = useState<'loading' | 'unavailable' | 'error'>('loading');
     const [attempt, setAttempt] = useState(0);
 
@@ -31,7 +31,7 @@ const Claim = ({ draftId }: { draftId: string }) => {
                 boostUri: claim.boostUri,
                 challenge: claim.challenge,
             });
-            history.replace(`/claim/boost?${params}`);
+            void navigate(`/claim/boost?${params}`, { replace: true });
         } catch {
             if (!signal.aborted) setStatus('error');
         }
@@ -86,8 +86,8 @@ const RecognitionClaimPage = () => {
     const id = RecognitionDraftReceiptValidator.shape.draftId.safeParse(draftId);
 
     return (
-        <IonPage>
-            <IonContent className="[--background:#fff]">
+        <AppPage>
+            <AppContent className="[--background:#fff]">
                 <main className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 py-8 font-poppins">
                     <h1 className="text-xl font-semibold text-grayscale-900">
                         {m['recognition.claimBadge']()}
@@ -109,8 +109,8 @@ const RecognitionClaimPage = () => {
                         {m['recognition.backToNotifications']()}
                     </Link>
                 </main>
-            </IonContent>
-        </IonPage>
+            </AppContent>
+        </AppPage>
     );
 };
 

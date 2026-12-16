@@ -5,7 +5,7 @@ import {
     RecognitionBatchIdValidator,
     RecognitionDraftReceiptValidator,
 } from '@learncard/types';
-import { RouteComponentProps } from 'react-router-dom';
+import type { NavigateFunction } from 'react-router';
 
 import { getLogger } from '../logging/logger';
 
@@ -45,7 +45,8 @@ export const resolveNotificationRoute = (notification: LCNNotification): string 
             return resolveConsentFlowContractUpdateRoute(notification);
         case LCNNotificationTypeEnumValidator.enum.CREDENTIAL_REFRESHED:
             return resolveCredentialRefreshRoute(notification);
-        case LCNNotificationTypeEnumValidator.enum.RECOGNITION_REVIEW_PENDING: {
+        case LCNNotificationTypeEnumValidator.enum.RECOGNITION_REVIEW_PENDING:
+        case LCNNotificationTypeEnumValidator.enum.RECOGNITION_AUTOMATIC_APPROVALS: {
             const id = RecognitionBatchIdValidator.shape.batchId.safeParse(
                 notification.data?.metadata?.recognitionBatchId
             );
@@ -166,16 +167,16 @@ export const getNotificationToastCopy = (
 
 export const handlePushNotificationActionPerformed = (
     notificationPayload: ActionPerformed,
-    history: RouteComponentProps['history']
+    navigate: NavigateFunction
 ) => {
     if (!notificationPayload) return;
-    if (!history) return;
+    if (!navigate) return;
 
     const notification = parseNotificationFromPushRaw(notificationPayload.notification?.data?.raw);
 
     if (!notification) return;
 
-    history.push(resolveNotificationRoute(notification));
+    void navigate(resolveNotificationRoute(notification));
 };
 
 export const parseForegroundPushNotification = (

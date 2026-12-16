@@ -680,7 +680,7 @@ describe('ClassLink personal email', () => {
                     redirectUri,
                     nonce: 'fresh-login',
                 })
-            ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+            ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
             // Use the ordinary email-code sign-in route and the code actually delivered
             // to the test inbox, rather than seeding a signed-in session.

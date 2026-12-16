@@ -51,6 +51,8 @@ import { deleteClassLinkDataForAccount } from '@helpers/classlinkDeletion.helper
 import {
     canRenewSchoolEmailWithPlaceholder,
     getFirebaseUserByEmailOrUndefined,
+    findSoleSchoolEmailIdentity,
+    isSealedSchoolContactShared,
     persistClassLinkSchoolIdentity,
 } from '@helpers/classlinkPrimaryEmail.helpers';
 import {
@@ -407,6 +409,38 @@ export const classlinkRouter = t.router({
                     await recordClassLinkIdentityDid({ identityKey }, accountKey);
                 }
                 await maybeClearExpiredStateStudentIds();
+                // Always sent when usable: the app uses it only when the account has no sign-in
+                // email, which the server cannot tell here (e.g. a phone login linked by School
+                // Connect keeps its own Firebase user).
+                // A school address shared by several ClassLink identities (recycled) never gets
+                // security notices, so it must not become an escrow contact either: those
+                // accounts are asked for a passkey or recovery phrase instead.
+                // Optional: a failed lookup only omits the contact, never fails the sign-in
+                // (the ClassLink code is already spent).
+                const soleIdentity =
+                    email && claims.email_verified !== false
+                        ? await findSoleSchoolEmailIdentity(email).catch(() => {
+                              console.warn('classlink.recovery_contact.lookup_failed', {
+                                  tenantId,
+                              });
+                              return null;
+                          })
+                        : undefined;
+                const recoveryContactEmail =
+                    email && soleIdentity?.identityKey === identityKey ? email : undefined;
+                // A backup sealed while this address was the student's alone, now that another
+                // identity has it (null: the lookup failed, so no claim either way): the app
+                // asks the account to add a passkey or recovery phrase.
+                const recoveryContactShared =
+                    email && soleIdentity === undefined && claims.email_verified !== false
+                        ? await findUserKeyByAuthProvider('firebase', uid)
+                              .then(key => (key ? isSealedSchoolContactShared(key) : false))
+                              .catch(() => false)
+                        : false;
+                // No sign-in email and no escrow contact means no automatic recovery: count
+                // these per district (no PII) so a gap shows up in the logs.
+                if (!email || claims.email_verified === false)
+                    console.warn('classlink.recovery_contact.missing', { tenantId });
                 return {
                     ...(displayName ? { displayName } : {}),
                     token: auth
@@ -415,6 +449,11 @@ export const classlinkRouter = t.router({
                               continuityAuthTime: claims.iat,
                               // Lets onboarding show student privacy settings before the account exists.
                               ...(isStudent ? { classlinkStudent: true } : {}),
+                              // Escrow-only recovery contact (LC-2485) for an account that does
+                              // not carry the school email as its sign-in email: any district,
+                              // no setup. Never a sign-in email or an account-join key.
+                              ...(recoveryContactEmail ? { recoveryContactEmail } : {}),
+                              ...(recoveryContactShared ? { recoveryContactShared: true } : {}),
                           })
                         : `classlink-e2e-${uid}`,
                 };

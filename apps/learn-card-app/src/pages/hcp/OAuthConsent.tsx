@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import { useHcpOAuthApprove, useHcpOAuthDeny } from 'learn-card-base/hcp/useHcp';
 import * as m from '../../paraglide/messages.js';
@@ -29,7 +29,7 @@ const OAuthConsent: React.FC<{ signIn: OAuthSignIn; fallbackPath: string }> = ({
     signIn,
     fallbackPath,
 }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const approve = useHcpOAuthApprove();
     const deny = useHcpOAuthDeny();
     const [duration, setDuration] = useState<OAuthTemporaryDuration>(OAUTH_DEFAULT_DURATION);
@@ -69,7 +69,7 @@ const OAuthConsent: React.FC<{ signIn: OAuthSignIn; fallbackPath: string }> = ({
                     { ticket: signIn.ticket },
                     {
                         onSuccess: ({ completeUrl }) => window.location.assign(completeUrl),
-                        onError: () => history.replace(fallbackPath),
+                        onError: () => navigate(fallbackPath, { replace: true }),
                     }
                 )
             }

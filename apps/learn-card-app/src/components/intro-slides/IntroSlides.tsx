@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { IonContent, IonPage, IonicSlides, IonSpinner } from '@ionic/react';
+import React, { useEffect, useState } from 'react';
+import { SwiperDefaults } from 'learn-card-base/swiper/swiperDefaults';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import type { Swiper as SwiperInterface } from 'swiper/types';
 import { Keyboard, Navigation, Pagination, Scrollbar } from 'swiper/modules';
 import { Capacitor } from '@capacitor/core';
+import { SplashScreen } from '@capacitor/splash-screen';
 
 import { useTheme } from '../../theme/hooks/useTheme';
 import { ColorSetEnum } from '../../theme/colors/index';
@@ -18,7 +19,9 @@ import 'swiper/css';
 import 'swiper/css/keyboard';
 import 'swiper/css/pagination';
 import 'swiper/css/scrollbar';
-import '@ionic/react/css/ionic-swiper.css';
+import 'learn-card-base/swiper/swiper-defaults.css';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 const IntroSlides: React.FC = () => {
     const { getColorSet } = useTheme();
@@ -81,6 +84,13 @@ const IntroSlides: React.FC = () => {
 
     const isNativePlatform = Capacitor?.isNativePlatform();
 
+    // The intro renders before AppRouter, which normally dismisses the native splash.
+    useEffect(() => {
+        if (isNativePlatform && slidesRef) {
+            SplashScreen.hide({ fadeOutDuration: 200 }).catch(() => undefined);
+        }
+    }, [isNativePlatform, slidesRef]);
+
     //! hot fix - colors are not being applied correctly
     const firstSlideBackgroundClass = `${firstSlideBackground}`;
     const secondSlideBackgroundClass = `${secondSlideBackground}`;
@@ -89,11 +99,11 @@ const IntroSlides: React.FC = () => {
     return (
         <>
             <style>{paginationStyles}</style>
-            <IonPage>
-                <IonContent fullscreen>
+            <AppPage>
+                <AppContent fullscreen>
                     <div style={{ position: 'relative', height: '100%' }}>
                         <Swiper
-                            modules={[Keyboard, Pagination, Scrollbar, IonicSlides, Navigation]}
+                            modules={[Keyboard, Pagination, Scrollbar, SwiperDefaults, Navigation]}
                             keyboard={true}
                             pagination={pagination}
                             grabCursor={true}
@@ -134,8 +144,8 @@ const IntroSlides: React.FC = () => {
                         </Swiper>
                     </div>
                     <div className="swiper-pagination intro-slides-pagination"></div>
-                </IonContent>
-            </IonPage>
+                </AppContent>
+            </AppPage>
         </>
     );
 };
@@ -205,6 +215,7 @@ const LearnCardSlide1: React.FC<LearnCardSlideProps> = ({
                 )}
                 {!showDesktopNav && (
                     <p
+                        id="intro-swipe-to-continue"
                         className={`font-montserrat px-[15px] py-[8px] text-${textColors.secondary}`}
                     >
                         Swipe to continue
@@ -227,6 +238,7 @@ const LearnCardSlide2: React.FC<LearnCardSlideProps> = ({
         <>
             <section className="font-medium font-rubik flex flex-col items-center justify-center blue-gradient">
                 <h1
+                    id="intro-boosts-heading"
                     className={`text-3xl font-normal font-poppins mt-[10px] px-[10px] text-${textColors.primary}`}
                 >
                     Earn & Send Boosts
@@ -262,14 +274,17 @@ const LearnCardSlide3: React.FC<LearnCardSlideProps> = ({
     const { getColorSet } = useTheme();
     const brandingConfig = useBrandingConfig();
     const { textColors } = getColorSet(ColorSetEnum.introSlides);
+    const heading = `You Own Your ${brandingConfig.name}`;
 
     return (
         <>
             <section className="font-medium font-rubik flex flex-col items-center justify-center green-gradient">
                 <h1
+                    id="intro-ownership-heading"
+                    aria-label={heading}
                     className={`text-3xl font-normal font-poppins mt-[10px] text-${textColors.primary}`}
                 >
-                    You Own Your {brandingConfig?.name}
+                    {heading}
                 </h1>
                 <p
                     className={`text-small font-montserrat mt-[15px] px-[20px] text-${textColors.primary}`}
@@ -300,7 +315,7 @@ const LearnCardSlide4: React.FC<LearnCardSlideProps> = ({ handleNextSlide, handl
         <>
             <section className="font-medium font-rubik flex flex-col items-center justify-center base-gradient">
                 <img src={useTenantBrandingAssets().textLogo} alt="Logo" className="mt-4" />
-                <IonSpinner name="crescent" color="light" className="scale-[1.75] mt-8" />
+                <AppSpinner name="crescent" color="light" className="scale-[1.75] mt-8" />
             </section>
         </>
     );

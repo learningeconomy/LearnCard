@@ -1,6 +1,6 @@
 ---
 name: design-recognition-from-rubric
-description: Turn an organization’s rubric, competency framework, or progression ladder into badge proposals for review. Use when asked to design recognition criteria for one or more rubric levels.
+description: Turn an organization’s rubric, competency framework, or progression ladder into badge designs. Use when asked to create badges for one or more levels, preview a badge, or make designs available to award.
 ---
 
 # Design recognition from a rubric
@@ -16,7 +16,12 @@ For each distinct level, propose:
 
 Compare proposals with any existing templates the user supplies. When available, `list_recognition_templates` can identify templates visible to the current grant. Follow `nextCursor` even across empty pages. Treat similar names as candidates and compare criteria when available before recommending reuse. State the limits of the comparison if visibility or details are incomplete.
 
-Present the proposals in chat for review, including source citations, reuse suggestions, and targeted questions about unresolved criteria or alignments.
+## Show designs and make them available
+
+- Present the proposals in chat with source citations, reuse suggestions, and targeted questions about unresolved criteria or alignments. When badge authoring tools are available, use `preview_recognition_template` to show a requested design before saving it.
+- Ask for one clear confirmation covering the designs the author wants to make available. For example, “Should I make these three badges available to award?” A reply such as “Looks good. Make all three available” covers saving and publishing the three designs shown. The author can also ask to save designs for later.
+- For each confirmed design that needs saving, call `draft_recognition_template`, then use its exact returned `boostId` with `publish_recognition_template` if the author confirmed publication. Set `lock` only if the author explicitly wants the design locked. Keep tool calls and IDs in the background.
+- Describe the result in plain language. Use “Saved for later” for `DRAFT`, “Ready to award and still editable” for `PROVISIONAL`, and “Ready to award and locked” for `LIVE`. Making a badge available lets people nominate recipients separately. If some operations failed, say which badges succeeded and which need attention.
 
 ## Example
 

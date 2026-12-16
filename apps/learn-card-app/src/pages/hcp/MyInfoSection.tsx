@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 
-import { useHcpChange, useHcpEntries, type HcpEntry } from 'learn-card-base/hcp/useHcp';
 import {
     useHcpCredentialChange,
     useHcpCredentialStatus,
@@ -8,6 +7,12 @@ import {
     type AddedCredential,
 } from 'learn-card-base/hcp/useHcpCredentials';
 import { useHcpForgetNotice } from 'learn-card-base/hcp/usePendingHcpForget';
+import {
+    useHcpChange,
+    useHcpEntries,
+    type HcpChange,
+    type HcpEntry,
+} from 'learn-card-base/hcp/useHcp';
 import * as m from '../../paraglide/messages.js';
 import {
     categoryName,
@@ -23,34 +28,48 @@ const GENERAL_CONTEXT_PROFILE = 'https://hcp.example/spec/profiles/general-conte
 const HCP_ENTRY_SCHEMA = 'https://hcp.example/spec/entry/2.0';
 const PROVENANCE = { source: 'learncard-app' };
 
-type Editing = { kind: 'closed' } | { kind: 'add' } | { kind: 'edit'; entry: HcpEntry };
+/** A person-declared text entry in one category. */
+export const addEntryChange = (category: string, value: string): HcpChange => ({
+    kind: 'add',
+    input: {
+        schema: HCP_ENTRY_SCHEMA,
+        content: { profile: GENERAL_CONTEXT_PROFILE, value },
+        classification: { categories: [category] },
+        assertion: { declarationType: 'person-declared' },
+        record: { provenance: PROVENANCE },
+    },
+});
 
-const EntryForm: React.FC<{
+export type Editing = { kind: 'closed' } | { kind: 'add' } | { kind: 'edit'; entry: HcpEntry };
+
+export type TopicOption = { value: string; label: string };
+
+const registeredTopics = (): TopicOption[] =>
+    REGISTERED_CATEGORY_IDS.map(id => ({ value: id, label: categoryName(id) }));
+
+export const EntryForm: React.FC<{
     editing: Exclude<Editing, { kind: 'closed' }>;
     onDone: () => void;
-}> = ({ editing, onDone }) => {
+    /** Topic choices when adding; defaults to every registered category. */
+    topics?: TopicOption[];
+    /** A message when the text already exists in the category; blocks Save. */
+    duplicateHint?: (category: string, text: string) => string | undefined;
+}> = ({ editing, onDone, topics, duplicateHint }) => {
     const change = useHcpChange();
+    const options = topics ?? registeredTopics();
     const [category, setCategory] = useState<string>(
         editing.kind === 'edit'
             ? (editing.entry.classification.categories[0] ?? REGISTERED_CATEGORY_IDS[0])
-            : REGISTERED_CATEGORY_IDS[0]
+            : (options[0]?.value ?? REGISTERED_CATEGORY_IDS[0])
     );
     const [text, setText] = useState(editing.kind === 'edit' ? entryText(editing.entry) : '');
     const value = text.trim();
+    const duplicate = value ? duplicateHint?.(category, value) : undefined;
 
     const save = () =>
         change.mutate(
             editing.kind === 'add'
-                ? {
-                      kind: 'add',
-                      input: {
-                          schema: HCP_ENTRY_SCHEMA,
-                          content: { profile: GENERAL_CONTEXT_PROFILE, value },
-                          classification: { categories: [category] },
-                          assertion: { declarationType: 'person-declared' },
-                          record: { provenance: PROVENANCE },
-                      },
-                  }
+                ? addEntryChange(category, value)
                 : {
                       kind: 'edit',
                       input: {
@@ -72,7 +91,7 @@ const EntryForm: React.FC<{
             className="space-y-4 p-4 border border-grayscale-200 rounded-2xl bg-white"
             onSubmit={event => {
                 event.preventDefault();
-                if (value && !change.isPending) save();
+                if (value && !duplicate && !change.isPending) save();
             }}
         >
             {editing.kind === 'add' && (
@@ -89,9 +108,9 @@ const EntryForm: React.FC<{
                         onChange={event => setCategory(event.target.value)}
                         className="w-full py-3 px-4 border border-grayscale-300 rounded-xl text-sm text-grayscale-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
                     >
-                        {REGISTERED_CATEGORY_IDS.map(id => (
-                            <option key={id} value={id}>
-                                {categoryName(id)}
+                        {options.map(option => (
+                            <option key={option.value} value={option.value}>
+                                {option.label}
                             </option>
                         ))}
                     </select>
@@ -111,9 +130,15 @@ const EntryForm: React.FC<{
                     rows={3}
                     onChange={event => setText(event.target.value)}
                     placeholder={m['hcp.info.textPlaceholder']()}
+                    aria-describedby={duplicate ? 'hcp-text-duplicate' : undefined}
                     className="w-full py-3 px-4 border border-grayscale-300 rounded-xl text-sm text-grayscale-900 placeholder:text-grayscale-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent bg-white"
                 />
             </div>
+            {duplicate && (
+                <p id="hcp-text-duplicate" role="alert" className="text-xs text-red-700">
+                    {duplicate}
+                </p>
+            )}
             {change.isError && (
                 <p role="alert" className="text-sm text-red-700">
                     {m['hcp.error.save']()}
@@ -130,7 +155,7 @@ const EntryForm: React.FC<{
                 </button>
                 <button
                     type="submit"
-                    disabled={!value || change.isPending}
+                    disabled={!value || Boolean(duplicate) || change.isPending}
                     className="py-2 px-4 rounded-[20px] bg-grayscale-900 text-white text-sm font-medium disabled:opacity-50"
                 >
                     {change.isPending ? (
@@ -147,14 +172,23 @@ const EntryForm: React.FC<{
     );
 };
 
-/** LC-2423: an app suggested this; apps can't read it until the person accepts it. */
-const SuggestedEntryRow: React.FC<{ entry: HcpEntry }> = ({ entry }) => {
+/**
+ * LC-2423: an app suggested this; apps can't read it until the person accepts it.
+ * LC-2462: `label` names the app and area; accepting a `duplicate` drops it instead.
+ */
+export const SuggestedEntryRow: React.FC<{
+    entry: HcpEntry;
+    label?: string;
+    duplicate?: boolean;
+}> = ({ entry, label, duplicate = false }) => {
     const change = useHcpChange();
     const pending = change.isPending ? change.variables?.kind : undefined;
 
     return (
         <li className="py-3 border-b border-grayscale-200 last:border-b-0">
-            <p className="text-xs font-medium text-amber-700 mb-1">{m['hcp.info.suggested']()}</p>
+            <p className="text-xs font-medium text-amber-700 mb-1">
+                {label ?? m['hcp.info.suggested']()}
+            </p>
             <p className="text-sm text-grayscale-900 whitespace-pre-wrap break-words">
                 {entryText(entry)}
             </p>
@@ -162,16 +196,24 @@ const SuggestedEntryRow: React.FC<{ entry: HcpEntry }> = ({ entry }) => {
                 <button
                     type="button"
                     onClick={() =>
-                        change.mutate({
-                            kind: 'accept',
-                            entryId: entry.id,
-                            version: entry.record.version,
-                        })
+                        change.mutate(
+                            duplicate
+                                ? { kind: 'dismiss', entryId: entry.id }
+                                : {
+                                      kind: 'accept',
+                                      entryId: entry.id,
+                                      version: entry.record.version,
+                                  }
+                        )
                     }
                     disabled={change.isPending}
                     className="py-1.5 px-3 rounded-[20px] bg-grayscale-900 text-white text-sm disabled:opacity-50"
                 >
-                    {pending === 'accept' ? <Spinner /> : m['hcp.info.accept']()}
+                    {pending === 'accept' || (duplicate && pending === 'dismiss') ? (
+                        <Spinner />
+                    ) : (
+                        m['hcp.info.accept']()
+                    )}
                 </button>
                 <button
                     type="button"
@@ -191,7 +233,7 @@ const SuggestedEntryRow: React.FC<{ entry: HcpEntry }> = ({ entry }) => {
     );
 };
 
-const EntryRow: React.FC<{
+export const EntryRow: React.FC<{
     entry: HcpEntry;
     onEdit: () => void;
     /** LC-2419: the credential it came from, when My info found it in the wallet. */
@@ -280,12 +322,12 @@ const EntryRow: React.FC<{
                     )}
                 </div>
             ) : (
-                <div className="mt-1 flex gap-4">
+                <div className="flex gap-4">
                     {editable && (
                         <button
                             type="button"
                             onClick={onEdit}
-                            className="text-sm font-medium text-grayscale-700"
+                            className="min-h-11 min-w-11 text-sm font-medium text-grayscale-700"
                         >
                             {m['common.edit']()}
                         </button>
@@ -293,7 +335,7 @@ const EntryRow: React.FC<{
                     <button
                         type="button"
                         onClick={() => setConfirming(true)}
-                        className="text-sm font-medium text-red-600"
+                        className="min-h-11 min-w-11 text-sm font-medium text-red-600"
                     >
                         {m['hcp.info.remove']()}
                     </button>

@@ -71,6 +71,19 @@ export const installNetwork = async (page: Page): Promise<TrpcMock> => {
         // the HAR, which never recorded HCP, and is aborted unless every procedure has a
         // handler. Answer it like a brain with nothing to withdraw.
         trpc.on('hcp.v1.credentials.forget', () => ({ withdrawn: [] }));
+        // The Your info card (LC-2462) reads hcp.v1.entries.list on Privacy & Data, and that
+        // read can share a brain batch with contracts.getAllContractRequestsForProfile.
+        // Without a default the batch falls through to the HAR and is aborted, which
+        // leaves Pending invitations on its error state. Specs can still override it.
+        trpc.on(
+            'hcp.v1.entries.list',
+            () =>
+                ({
+                    subject: { id: 'did:key:mock-hcp-subject' },
+                    entries: [],
+                    truncated: false,
+                }) satisfies BrainOutputs['hcp']['v1']['entries']['list']
+        );
         await trpc.install();
     }
 

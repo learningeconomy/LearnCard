@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_LEARNCARD_TENANT_CONFIG } from '../../../../packages/learn-card-base/src/config/tenantDefaults';
 import { deepMerge } from '../../../../packages/learn-card-base/src/config/deepMerge';
 import { parseTenantConfig } from '../../../../packages/learn-card-base/src/config/tenantConfigSchema';
+import { isBundledHtml } from './bundledHtml';
 
 const { values } = parseArgs({
     options: {
@@ -46,7 +47,7 @@ if (values['after-sync']) {
             resolve(app, 'android/app/src/main/assets/public/index.html'),
             'utf8'
         );
-        if (html.includes('/src/index.tsx') || !/src=["']\/assets\/[^"']+\.js["']/.test(html))
+        if (!isBundledHtml(html))
             throw new Error(
                 'Build the web app and run cap copy android before selecting bundled mode'
             );

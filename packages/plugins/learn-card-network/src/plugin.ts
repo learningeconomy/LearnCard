@@ -34,6 +34,8 @@ import {
     type GetEncryptionRecipientsInput,
     type EncryptionRecipientsResult,
     type PublishCredentialRefreshResult,
+    type ContractSentRequest,
+    type PaginatedContractSentRequests,
 } from '@learncard/types';
 import { LearnCard } from '@learncard/core';
 import { VerifyExtension } from '@learncard/vc-plugin';
@@ -691,6 +693,20 @@ const isActAsDenial = (error: unknown): boolean => {
         );
     }
     return false;
+};
+
+const isSentRequestPageUnavailable = (error: unknown): boolean => {
+    const failure = error as {
+        message?: unknown;
+        data?: { code?: unknown; path?: unknown; httpStatus?: unknown };
+    } | null;
+    const path = 'contracts.getPaginatedContractSentRequests';
+    return (
+        failure?.data?.code === 'NOT_FOUND' &&
+        failure.data.httpStatus === 404 &&
+        failure.data.path === path &&
+        failure.message === `No procedure found on path "${path}"`
+    );
 };
 const getInboxFailureReason = (reason: unknown): string =>
     reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason);
@@ -1421,6 +1437,22 @@ export async function getLearnCardNetworkPlugin(
                 client.publicShareLinks.content.mutate({ id, passcode }),
             acknowledgeShareLinkView: async (_learnCard, receipt) =>
                 client.publicShareLinks.acknowledgeView.mutate({ receipt }),
+            registerClrEndorsementShare: async (_learnCard, input) => {
+                await ensureUser();
+                return client.clrChildEndorsements.register.mutate(input);
+            },
+            setClrEndorsementVisibility: async (_learnCard, input) => {
+                await ensureUser();
+                return client.clrChildEndorsements.setVisibility.mutate(input);
+            },
+            getVisibleClrEndorsements: async (_learnCard, input) =>
+                client.publicShareLinks.clrEndorsements.mutate(input),
+            getVisibleClrEndorsementCounts: async (_learnCard, input) =>
+                client.publicShareLinks.clrEndorsementCounts.mutate(input),
+            getOwnedClrEndorsementVisibility: async (_learnCard, targetId) => {
+                await ensureUser();
+                return client.clrChildEndorsements.getOwnedVisibility.mutate({ targetId });
+            },
 
             blockProfile: async (_learnCard, profileId) => {
                 await ensureUser();
@@ -1550,10 +1582,10 @@ export async function getLearnCardNetworkPlugin(
 
                 return client.credential.getRevokedCredentials.query();
             },
-            getSentCredentials: async (_learnCard, to) => {
+            getSentCredentials: async (_learnCard, to, endorsementRequestId) => {
                 await ensureUser();
 
-                return client.credential.sentCredentials.query({ to });
+                return client.credential.sentCredentials.query({ to, endorsementRequestId });
             },
             getIncomingCredentials: async (_learnCard, from) => {
                 await ensureUser();
@@ -3187,9 +3219,52 @@ export async function getLearnCardNetworkPlugin(
 
             getContractSentRequests: async (_learnCard, contractUri) => {
                 await ensureUser();
+                const records: ContractSentRequest[] = [];
+                const requestIds = new Set<string>();
+                const cursors = new Set<string>();
+                let cursor: string | undefined;
+                do {
+                    let page: PaginatedContractSentRequests;
+                    try {
+                        page = await client.contracts.getPaginatedContractSentRequests.query({
+                            contractUri,
+                            limit: 200,
+                            cursor,
+                        });
+                    } catch (error) {
+                        // Older servers have only the array procedure. Never restart a partial
+                        // traversal or mistake a missing contract/failed request for a missing API.
+                        if (
+                            cursor === undefined &&
+                            records.length === 0 &&
+                            isSentRequestPageUnavailable(error)
+                        )
+                            return client.contracts.getContractSentRequests.query({ contractUri });
+                        throw error;
+                    }
+                    for (const record of page.records) {
+                        // An email invitation can attach between pages and move past the
+                        // cursor under a new storage key. Keep its first-seen position.
+                        if (record.requestId) {
+                            if (requestIds.has(record.requestId)) continue;
+                            requestIds.add(record.requestId);
+                        }
+                        records.push(record);
+                    }
+                    if (!page.hasMore) return records;
+                    if (!page.cursor || cursors.has(page.cursor))
+                        throw new Error('Invalid sent-request pagination cursor');
+                    cursors.add(page.cursor);
+                    cursor = page.cursor;
+                } while (cursor);
+                return records;
+            },
 
-                return client.contracts.getContractSentRequests.query({
+            getPaginatedContractSentRequests: async (_learnCard, contractUri, options = {}) => {
+                await ensureUser();
+                return client.contracts.getPaginatedContractSentRequests.query({
                     contractUri,
+                    ...options,
                 });
             },
 
@@ -3389,6 +3464,15 @@ export async function getLearnCardNetworkPlugin(
 
             listRecognitionTemplates: async (_learnCard, input) =>
                 client.recognition.listRecognitionTemplates.query(input),
+
+            getRecognitionScheduleApprovalSettings: async (_learnCard, input, signal) =>
+                client.recognition.getScheduleApprovalPolicy.query(
+                    input,
+                    signal ? { signal } : undefined
+                ),
+
+            setRecognitionScheduleApprovalPolicy: async (_learnCard, input) =>
+                client.recognition.setScheduleApprovalPolicy.mutate(input),
 
             sendCredentialViaInbox: async (_learnCard, issueInboxCredential) => {
                 await ensureUser();
@@ -3743,25 +3827,45 @@ export async function getLearnCardNetworkPlugin(
 
                 return client.integrations.deleteIntegration.mutate({ id });
             },
-            setIntegrationWebhook: async (_learnCard, id, webhookUrl) => {
+            setIntegrationWebhook: async (_learnCard, id, webhookUrl, expected) => {
                 await ensureUser();
 
-                return client.integrations.setIntegrationWebhook.mutate({ id, webhookUrl });
+                return client.integrations.setIntegrationWebhook.mutate({
+                    id,
+                    webhookUrl,
+                    ...(expected && { expected }),
+                });
             },
             getIntegrationWebhook: async (_learnCard, id) => {
                 await ensureUser();
 
                 return client.integrations.getIntegrationWebhook.query({ id });
             },
-            rotateIntegrationWebhookSecret: async (_learnCard, id) => {
+            rotateIntegrationWebhookSecret: async (_learnCard, id, expected) => {
                 await ensureUser();
 
-                return client.integrations.rotateIntegrationWebhookSecret.mutate({ id });
+                return client.integrations.rotateIntegrationWebhookSecret.mutate({
+                    id,
+                    ...(expected && { expected }),
+                });
             },
             sendIntegrationTestEvent: async (_learnCard, id) => {
                 await ensureUser();
 
                 return client.integrations.sendIntegrationTestEvent.mutate({ id });
+            },
+            getIntegrationEventDelivery: async (_learnCard, id, eventId) => {
+                await ensureUser();
+
+                return client.integrations.getIntegrationEventDelivery.query({ id, eventId });
+            },
+            issueReferralPromotionReceipt: async (_learnCard, input) => {
+                await ensureUser();
+                return client.referralPromotion.issue.mutate(input);
+            },
+            verifyReferralPromotionReceipt: async (_learnCard, input) => {
+                await ensureUser();
+                return client.referralPromotion.verify.mutate(input);
             },
             getIntegrationEvents: async (_learnCard, id, options = {}) => {
                 await ensureUser();

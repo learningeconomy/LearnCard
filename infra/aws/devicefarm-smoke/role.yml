@@ -105,6 +105,7 @@ Resources:
                             Resource:
                                 - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:project:${PilotProjectId}
                                 - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:run:${PilotProjectId}/*
+                                - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:job:${PilotProjectId}/*
                                 - !Sub arn:${AWS::Partition}:devicefarm:us-west-2:${AWS::AccountId}:suite:${PilotProjectId}/*
 Outputs:
     RoleArn:

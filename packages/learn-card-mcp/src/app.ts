@@ -13,6 +13,7 @@ import {
 import { metadataHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/metadata.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import type { ProxyOAuthServerProvider } from '@modelcontextprotocol/sdk/server/auth/providers/proxyProvider.js';
+import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import { isJSONRPCRequest } from '@modelcontextprotocol/sdk/types.js';
 
 import { httpErrorBody } from './errors';
@@ -34,6 +35,8 @@ export type McpUiResource = {
     uri: `ui://${string}`;
     name: string;
     html: string;
+    /** First-party origins the ChatGPT compatibility action may open. */
+    redirectDomains?: readonly string[];
 };
 
 export type McpAuthOptions = {
@@ -54,8 +57,8 @@ export type McpAuthOptions = {
 
 export type CreateMcpAppOptions = {
     serverInfo: McpServerInfo;
-    /** Tools registered on every per-request server. A function is re-run per request. */
-    tools: readonly McpToolDefinition[] | (() => readonly McpToolDefinition[]);
+    /** A tool factory receives the verified auth on requests and undefined at startup. */
+    tools: readonly McpToolDefinition[] | ((auth?: AuthInfo) => readonly McpToolDefinition[]);
     uiResources?: readonly McpUiResource[];
     auth: McpAuthOptions;
     /** Path the StreamableHTTP endpoint is mounted on. Defaults to `/`. */
@@ -70,8 +73,8 @@ export type CreateMcpAppOptions = {
     beforeErrorHandler?: (app: express.Express) => void;
 };
 
-const resolveTools = (tools: CreateMcpAppOptions['tools']) =>
-    typeof tools === 'function' ? tools() : tools;
+const resolveTools = (tools: CreateMcpAppOptions['tools'], auth?: AuthInfo) =>
+    typeof tools === 'function' ? tools(auth) : tools;
 
 const withToolArguments = (message: unknown): unknown => {
     if (
@@ -99,14 +102,31 @@ export const createMcpServer = (
 ): McpServer => {
     const server = new McpServer(serverInfo);
     const uiResourceUris = new Set<string>();
-    for (const { uri, name, html } of uiResources) {
+    for (const { uri, name, html, redirectDomains } of uiResources) {
         if (!uri.startsWith('ui://') || !URL.parse(uri)?.hostname) {
             throw new Error('MCP Apps resource needs a ui:// URI with a host');
         }
         if (uiResourceUris.has(uri)) throw new Error(`Duplicate MCP Apps resource ${uri}`);
         uiResourceUris.add(uri);
         server.registerResource(name, uri, { mimeType: MCP_APP_MIME_TYPE }, async () => ({
-            contents: [{ uri, mimeType: MCP_APP_MIME_TYPE, text: html }],
+            contents: [
+                {
+                    uri,
+                    mimeType: MCP_APP_MIME_TYPE,
+                    text: html,
+                    ...(redirectDomains?.length
+                        ? {
+                              _meta: {
+                                  'openai/widgetCSP': {
+                                      connect_domains: [],
+                                      resource_domains: [],
+                                      redirect_domains: [...redirectDomains],
+                                  },
+                              },
+                          }
+                        : {}),
+                },
+            ],
         }));
     }
     for (const tool of tools) {
@@ -123,10 +143,10 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
     const emit = options.onEvent ?? (() => undefined);
     const mcpPath = options.mcpPath ?? '/';
     const { auth } = options;
-    const buildServer = (onToolError?: () => void) =>
+    const buildServer = (authInfo?: AuthInfo, onToolError?: () => void) =>
         createMcpServer(
             options.serverInfo,
-            resolveTools(options.tools),
+            resolveTools(options.tools, authInfo),
             onToolError,
             options.uiResources
         );
@@ -226,7 +246,7 @@ export const createMcpApp = (options: CreateMcpAppOptions): express.Express => {
                     sessionIdGenerator: undefined,
                     enableJsonResponse: true,
                 });
-                const server = buildServer(() => emit('error', 'request_failed'));
+                const server = buildServer(req.auth, () => emit('error', 'request_failed'));
 
                 res.on('close', () => {
                     // Closing the server closes its transport; close the transport too in
