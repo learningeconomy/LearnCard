@@ -1,3 +1,4 @@
+import { RecognitionPersonalProfileIdValidator } from '@learncard/types';
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from 'jose';
 
 import type { RecognitionOAuthClaims } from './auth';
@@ -13,6 +14,7 @@ type StagingTokenOptions = {
 const INVALID_OAUTH_SCOPE_CHARACTER = /[^!#-\x5B\x5D-~]/;
 const SESSION_DESIGN_IAT_SKEW_SECONDS = 30;
 const SESSION_DESIGN_MAX_TOKEN_LIFETIME_SECONDS = 15 * 60;
+const optionalPersonalProfileId = RecognitionPersonalProfileIdValidator.optional();
 
 const isIdentifier = (value: unknown): value is string =>
     typeof value === 'string' && value.length > 0 && value === value.trim();
@@ -52,6 +54,8 @@ export const createStagingTokenVerifier = ({
                 scope,
             } = payload;
 
+            const personalProfile = optionalPersonalProfileId.safeParse(personalProfileId);
+
             // jose accepts audience arrays. Recognition accepts one exact resource.
             if (
                 payload.aud !== resourceUrl ||
@@ -62,9 +66,7 @@ export const createStagingTokenVerifier = ({
                 !isTimestamp(expiresAt) ||
                 !isTimestamp(iat) ||
                 typeof scope !== 'string' ||
-                (personalProfileId !== undefined &&
-                    (typeof personalProfileId !== 'string' ||
-                        !/^[a-z0-9_-]{3,40}$/u.test(personalProfileId)))
+                !personalProfile.success
             ) {
                 return null;
             }
@@ -92,7 +94,9 @@ export const createStagingTokenVerifier = ({
                 subject,
                 clientId,
                 grantId,
-                ...(personalProfileId !== undefined && { personalProfileId }),
+                ...(personalProfile.data !== undefined && {
+                    personalProfileId: personalProfile.data,
+                }),
                 scopes,
                 expiresAt,
                 ...(sessionDesignOptIn && { sessionDesignOptIn: true as const }),

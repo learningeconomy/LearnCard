@@ -2,7 +2,10 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import { RecognitionPersonalWalletDidValidator } from '@learncard/types';
+import {
+    RecognitionPersonalProfileIdValidator,
+    RecognitionPersonalWalletDidValidator,
+} from '@learncard/types';
 
 import { getAuthGrantById, isAuthGrantAssociatedWithProfile } from '@accesslayer/auth-grant/read';
 import { getBoostById, getBoostsByIds, getOwnedBoostIds } from '@accesslayer/boost/read';
@@ -26,10 +29,7 @@ import {
     revokeRecognitionConnection,
 } from '../recognition/oauth/bindings';
 import { getRecognitionOAuthServer } from '../recognition/oauth/runtime';
-import {
-    RecognitionConsentRestartError,
-    recognitionPersonalProfileId,
-} from '../recognition/oauth/server';
+import { RecognitionConsentRestartError } from '../recognition/oauth/server';
 import { getConfiguredSessionRecognitionGrantId } from '../recognition/scheduleApprovalPolicy';
 import {
     getConfiguredSessionDesignGrantId,
@@ -250,7 +250,7 @@ const canConnectPersonalSend = (actor: ProfileType, authenticatedDid: string): b
     RecognitionPersonalWalletDidValidator.safeParse(actor.did).success &&
     !actor.isServiceProfile &&
     (actor.type === undefined || actor.type === 'person') &&
-    recognitionPersonalProfileId.safeParse(actor.profileId).success;
+    RecognitionPersonalProfileIdValidator.safeParse(actor.profileId).success;
 
 export const recognitionOAuthRouter = t.router({
     getConsent: recognitionConsentRoute

@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 
 import express, { type Express, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
-import { RecognitionPersonalWalletDidValidator } from '@learncard/types';
+import {
+    RecognitionPersonalProfileIdValidator,
+    RecognitionPersonalWalletDidValidator,
+} from '@learncard/types';
 
 import {
     CimdError,
@@ -47,13 +50,11 @@ const pendingSchema = z.object({
     state: z.string().optional(),
 });
 
-export const recognitionPersonalProfileId = z.string().regex(/^(?!sample-)[a-z0-9_-]{3,40}$/u);
-
 const approvalSchema = z
     .object({
         subject: z.string().min(1),
         grantId: z.string().min(1),
-        personalProfileId: recognitionPersonalProfileId.optional(),
+        personalProfileId: RecognitionPersonalProfileIdValidator.optional(),
         sessionDesignOptIn: z.literal(true).optional(),
     })
     .refine(

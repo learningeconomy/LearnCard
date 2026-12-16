@@ -9,7 +9,10 @@ import {
     type McpToolContext,
     type OAuthProxyOptions,
 } from '@learncard/mcp';
-import { RecognitionPersonalWalletDidValidator } from '@learncard/types';
+import {
+    RecognitionPersonalProfileIdValidator,
+    RecognitionPersonalWalletDidValidator,
+} from '@learncard/types';
 
 import type { RecognitionBinding } from './brain';
 import { fetchRecognitionEndpoint, parseRecognitionEndpoint } from './endpoint';
@@ -207,7 +210,8 @@ export const createRecognitionMcpAuth = ({
                     claims.authorGrantId !== undefined ||
                     claims.sessionDesignOptIn !== undefined ||
                     !isPersonalSenderDid(claims.subject) ||
-                    !/^[a-z0-9_-]{3,40}$/u.test(claims.personalProfileId)
+                    !RecognitionPersonalProfileIdValidator.safeParse(claims.personalProfileId)
+                        .success
                 ) {
                     throw new InvalidTokenError('Invalid Recognition personal connection');
                 }

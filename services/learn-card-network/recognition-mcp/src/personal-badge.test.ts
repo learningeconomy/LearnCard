@@ -47,6 +47,13 @@ describe('Personal Recognition MCP', () => {
                     if (token === 'personal') {
                         return { ...claims, subject: personalSenderDid, personalProfileId };
                     }
+                    if (token === 'sample-personal') {
+                        return {
+                            ...claims,
+                            subject: personalSenderDid,
+                            personalProfileId: 'sample-alex',
+                        };
+                    }
                     if (token === 'legacy-personal') {
                         return {
                             ...claims,
@@ -121,7 +128,7 @@ describe('Personal Recognition MCP', () => {
         expect(forbidden.result?.isError ?? Boolean(forbidden.error)).toBe(true);
     });
 
-    it.each(['legacy-personal', 'mixed-personal-session'])(
+    it.each(['legacy-personal', 'mixed-personal-session', 'sample-personal'])(
         'does not authorize a personal connection from %s',
         async token => {
             expect((await fetchRpc(token, 'tools/list')).status).toBe(401);
@@ -186,6 +193,12 @@ describe('Personal Recognition MCP', () => {
         await expect(
             tool.handler(
                 { ...input, recipientProfileId: senderProfileId },
+                { authInfo: personalAuth }
+            )
+        ).rejects.toMatchObject({ code: 'invalid_request' });
+        await expect(
+            tool.handler(
+                { ...input, recipientProfileId: 'sample-taylor' },
                 { authInfo: personalAuth }
             )
         ).rejects.toMatchObject({ code: 'invalid_request' });
