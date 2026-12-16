@@ -39,6 +39,7 @@ import {
     QueryInputSchema,
     QueryResultSchema,
     ReviseEntryInputSchema,
+    SetGrantDurationInputSchema,
     WithdrawEntryInputSchema,
     WithdrawResultSchema,
 } from './schemas';
@@ -53,7 +54,14 @@ import {
 } from './service/entries';
 import { HcpV1Error, type HcpV1ErrorType } from './service/errors';
 import { exportContext, listAudit, listOwnEntries } from './service/governance';
-import { createGrant, getContractOffer, getGrant, listGrants, revokeGrant } from './service/grants';
+import {
+    createGrant,
+    getContractOffer,
+    getGrant,
+    listGrants,
+    revokeGrant,
+    setGrantDuration,
+} from './service/grants';
 import { hcpV1Meta } from './service/meta';
 import {
     approveOAuthFromTerms,
@@ -378,6 +386,26 @@ const grantsRouter = t.router({
         .input(GrantIdInputSchema)
         .output(GrantSchema)
         .mutation(({ ctx, input }) => revokeGrant(depsFor(), callerOf(ctx.user), input.grantId)),
+
+    setDuration: hcpRoute
+        .meta({
+            openapi: {
+                protect: true,
+                method: 'POST',
+                path: '/hcp/v1/grants/{grantId}/duration',
+                tags: TAGS,
+                summary: "Change how long an OAuth sign-in's grant lasts",
+                description:
+                    "LearnCard addition (LC-2462). Context Subject only. Sets an OAuth sign-in contract grant to last `duration` from now, at most the contract's duration, keeping its id so the host's tokens keep working.",
+            },
+            requiredScope: WRITE,
+        })
+        .input(SetGrantDurationInputSchema)
+        .output(GrantSchema)
+        .mutation(async ({ ctx, input }) => {
+            await requireParentalApproval(ctx);
+            return setGrantDuration(depsFor(), callerOf(ctx.user), input);
+        }),
 });
 
 const auditRouter = t.router({

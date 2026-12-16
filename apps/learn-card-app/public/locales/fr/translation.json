@@ -11244,6 +11244,7 @@
             "youStopped": "Vous avez arrêté le partage avec {{app}}",
             "appStopped": "{{app}} n'utilise plus vos infos",
             "ended": "Le partage avec {{app}} a pris fin",
+            "durationChanged": "Vous avez modifié la durée pendant laquelle {{app}} peut utiliser vos informations",
             "youRead": "Vous avez consulté vos infos",
             "appRead": "{{app}} a vu {{categories}}",
             "appReadNothing": "{{app}} a cherché dans {{categories}} sans rien trouver",

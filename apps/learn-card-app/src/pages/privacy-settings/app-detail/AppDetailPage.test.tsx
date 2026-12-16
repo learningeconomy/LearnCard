@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
     withdraw: vi.fn(),
     cannotUse: vi.fn(),
     allowHcp: vi.fn(),
+    setGrantDuration: vi.fn(),
     presentToast: vi.fn(),
     modal: null as React.ReactNode,
     closeModal: vi.fn(),
@@ -97,6 +98,7 @@ vi.mock('learn-card-base/hooks/useConsentedContracts', () => ({
 vi.mock('learn-card-base/hcp/allowFromTerms', () => ({
     allowHcpFromTerms: (...args: unknown[]) => state.allowHcp(...args),
     categoriesTheAppCannotUse: (...args: unknown[]) => state.cannotUse(...args),
+    setHcpGrantDuration: (...args: unknown[]) => state.setGrantDuration(...args),
 }));
 vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
     useBrandingConfig: () => ({ name: 'LearnCard' }),
@@ -944,13 +946,14 @@ describe('AppDetailPage HCP activity', () => {
 describe('AppDetailPage time limit picker', () => {
     const CONTRACT = 'lc:network:localhost%3A4000/trpc:contract:claude';
     const issuedAt = new Date(Date.now() - 10 * 60_000).toISOString();
-    const held = (contractUri = CONTRACT, hours = 1) => ({
+    const held = (contractUri = CONTRACT, hours = 1, duration: string | null = null) => ({
         grantId: 'g1',
         client: { id: 'did:web:agent', name: 'Claude Code' },
         source: { type: 'consentflow', contractUri, contractVersion: 1 },
         grantType: 'temporary',
         issuedAt,
         expiresAt: new Date(Date.parse(issuedAt) + hours * 3600_000).toISOString(),
+        duration,
     });
     const picker = () =>
         within(screen.getByTestId('app-detail-duration')).queryByRole('radiogroup');
@@ -962,8 +965,20 @@ describe('AppDetailPage time limit picker', () => {
         state.grantsFailed = [];
         state.events = [];
         state.allowHcp.mockResolvedValue({ granted: 1 });
+        state.setGrantDuration.mockResolvedValue(undefined);
     });
     afterEach(cleanup);
+
+    it('starts from the duration the grant keeps, not the span a re-issue left it', () => {
+        // Re-issued 10 minutes ago with its 4 hour predecessor's end 30 minutes away: the
+        // span alone reads as 1 hour.
+        state.grants = [held(CONTRACT, 40 / 60, '4h')];
+        show();
+        expect(within(picker()!).getByRole('radio', { name: '4 hours' })).toHaveAttribute(
+            'aria-checked',
+            'true'
+        );
+    });
 
     it("shows the app's current length, up to the contract's, and re-issues its grant for a new one", async () => {
         state.grants = [held()];
@@ -996,10 +1011,21 @@ describe('AppDetailPage time limit picker', () => {
         expect(picker()).toBeNull();
     });
 
-    it("offers no pick for an OAuth app, whose grant is its sign-in token's", () => {
+    it("changes an OAuth app's sign-in grant in place, with no new sign-in", async () => {
         state.records = [record({ oauth: true })];
-        state.grants = [held('lc:network:localhost%3A4000/trpc:contract:hcp-oauth-abc')];
+        state.grants = [held('lc:network:localhost%3A4000/trpc:contract:hcp-oauth-abc', 1, '1h')];
         show();
-        expect(picker()).toBeNull();
+        const group = picker()!;
+        expect(within(group).getByRole('radio', { name: '1 hour' })).toHaveAttribute(
+            'aria-checked',
+            'true'
+        );
+        fireEvent.click(within(group).getByRole('radio', { name: '24 hours' }));
+        await waitFor(() => expect(state.setGrantDuration).toHaveBeenCalledOnce());
+        expect(state.setGrantDuration.mock.calls[0][1]).toEqual({
+            grantId: 'g1',
+            duration: '24h',
+        });
+        expect(state.allowHcp).not.toHaveBeenCalled();
     });
 });

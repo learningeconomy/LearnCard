@@ -32,7 +32,7 @@ import { useContractCategoryInfo } from '../../../hooks/useContractCategoryInfo'
 import { localizeCategoryTitle } from '../../../i18n/categoryTitle';
 import ConsentFlowReadSharing from '../../consentFlow/ConsentFlowReadSharing';
 import ConsentFlowPrivacyAndData from '../../consentFlow/ConsentFlowPrivacyAndData';
-import { hasHcpSection, isOAuthClientContract } from '../../consentFlow/hcpTerms';
+import { hasHcpSection } from '../../consentFlow/hcpTerms';
 import {
     earliestEnd,
     isGrantDuration,
@@ -378,8 +378,8 @@ export const AppDetailDuration: React.FC<{
  * For how long, for an app with HCP access: the earliest of the consent's end, the app's
  * grant (an OAuth sign-in's grant lasts hours) and the contract's, as the Consent Flow
  * editor shows it (earliestEnd). Nothing is claimed until the grants load. While an agent
- * holds a grant the person can pick a new length up to the contract's; an OAuth app's
- * grant is the one its sign-in token uses, so it changes only by signing in again.
+ * holds a grant the person can pick a new length up to the contract's, starting from the
+ * one the grant keeps; an OAuth app's grant changes in place, so its sign-in keeps working.
  */
 const HcpGrantDuration: React.FC<{
     contract: ConsentedContract['contract'];
@@ -395,12 +395,15 @@ const HcpGrantDuration: React.FC<{
         grant => grant.source.type === 'consentflow' && grant.source.contractUri === contract.uri
     );
     const max = contract.contract.hcp?.duration;
-    const canPick = held.length > 0 && isGrantDuration(max) && !isOAuthClientContract(contract);
+    const canPick = held.length > 0 && isGrantDuration(max);
     const pick = async (duration: GrantDuration) => {
         if (picking) return;
         setPicking(duration);
         try {
-            await editor.setDuration(duration, [...new Set(held.map(grant => grant.client.id))]);
+            await editor.setDuration(
+                duration,
+                held.map(grant => ({ grantId: grant.grantId, clientId: grant.client.id }))
+            );
         } finally {
             setPicking(null);
         }

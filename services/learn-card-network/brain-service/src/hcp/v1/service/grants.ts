@@ -16,7 +16,10 @@ import {
     type DirectGrantInput,
     type Grant,
     type GrantStatus,
+    GRANT_DURATION_CHANGED_EVENT,
+    type SetGrantDurationInput,
 } from '../schemas';
+import { familyAbsoluteExpiry, idleExpiry } from './refresh-limits';
 import {
     contractAccess,
     DURATION_MS,
@@ -65,6 +68,7 @@ export const toGrant = (grant: StoredGrant): Grant => ({
     status: grant.status,
     source: grant.source,
     canWrite: grant.canWrite === true,
+    duration: grant.duration ?? null,
 });
 
 const expiryFor = (input: DirectGrantInput, now: Date): string | null => {
@@ -85,7 +89,7 @@ const expiryFor = (input: DirectGrantInput, now: Date): string | null => {
 
 type GrantTerms = Pick<
     StoredGrant,
-    'client' | 'access' | 'grantType' | 'expiresAt' | 'source' | 'canWrite'
+    'client' | 'access' | 'grantType' | 'expiresAt' | 'source' | 'canWrite' | 'duration'
 >;
 
 const directTerms = (input: DirectGrantInput, now: Date): GrantTerms => ({
@@ -97,6 +101,7 @@ const directTerms = (input: DirectGrantInput, now: Date): GrantTerms => ({
     // LC-2423: direct write needs both the subject's say-so and a write action.
     canWrite:
         input.canWrite === true && input.access.some(detail => detail.actions.includes('write')),
+    duration: null,
 });
 
 const NO_HCP_OFFER = 'The contract does not offer HCP access.';
@@ -215,6 +220,11 @@ const contractTerms = async (
         },
         // A contract grant never writes directly: a client with write only suggests (LC-2423).
         canWrite: false,
+        // LC-2462: the person's pick. A re-issue keeps its predecessor's, as it keeps its end.
+        duration:
+            input.reissue && replaced
+                ? (replaced.duration ?? null)
+                : (input.duration ?? (replaced ? (replaced.duration ?? null) : duration)),
         // Not stored: the grant a re-issue replaces, committed together with the replacement.
         ...(input.reissue && replaced ? { reissueOf: replaced.grantId } : {}),
     };
@@ -474,4 +484,65 @@ export const revokeGrant = async (
         return toGrant(current ?? grant);
     }
     return toGrant({ ...grant, status: 'revoked', statusChangedAt: at });
+};
+
+/**
+ * LC-2462: the Context Subject changes how long an OAuth sign-in's contract grant lasts,
+ * from now, up to the contract's duration. The grant changes in place: the host's tokens
+ * name it, and the AS replaces it only after a new sign-in, so a re-issue would leave the
+ * host on the old one. Its refresh tokens move with it: a temporary grant's family ends at
+ * the new end; an ongoing one gets the persistent family limit from now. Other contract
+ * grants change their duration through a re-issue (createGrant with `duration`).
+ */
+export const setGrantDuration = async (
+    deps: HcpV1Deps,
+    caller: HcpV1Caller,
+    input: SetGrantDurationInput
+): Promise<Grant> => {
+    const subjectDid = requireSubject(caller);
+    const stored = await deps.store.getGrant(input.grantId);
+    if (!stored || stored.subjectDid !== subjectDid) throw scopeDenied();
+    const grant = await asItStands(deps, stored);
+    if (grant.status !== 'active') throw malformed('This grant is no longer active.');
+    if (grant.source.type !== 'consentflow')
+        throw malformed('Only a contract grant has a duration to change.');
+    const now = deps.now();
+    const contract = usableContract(await deps.contracts.current(grant.source.contractUri), now);
+    if (!contract || !contractAccess(contract.hcp)) throw malformed(NO_HCP_OFFER);
+    if (!isOAuthClientContract(contract))
+        throw malformed('Only an OAuth sign-in grant changes in place; re-issue this one.');
+    if (!durationsUpTo(contract.hcp.duration).includes(input.duration))
+        throw malformed('The contract does not offer access for that long.');
+
+    const ms = DURATION_MS[input.duration];
+    const expiresAt =
+        ms === null
+            ? null
+            : earlier(new Date(now.getTime() + ms).toISOString(), contract.expiresAt);
+    const change = {
+        grantType: expiresAt === null ? ('persistent' as const) : ('temporary' as const),
+        expiresAt,
+        duration: input.duration,
+    };
+    const at = now.toISOString();
+    const event: StoredEvent = {
+        eventId: urn(deps.newId()),
+        eventType: GRANT_DURATION_CHANGED_EVENT,
+        timestamp: at,
+        subjectDid,
+        providerId: deps.providerId,
+        initiator: { role: 'management-client', id: caller.did },
+        entryId: null,
+        categories: [],
+        purpose: null,
+        grantId: grant.grantId,
+        data: change,
+    };
+    const absoluteExpiresAt = familyAbsoluteExpiry(change, now);
+    const changed = await deps.store.setGrantDuration(grant.grantId, change, event, token => ({
+        absoluteExpiresAt,
+        idleExpiresAt: idleExpiry(absoluteExpiresAt, new Date(token.issuedAt)),
+    }));
+    if (!changed) throw malformed('This grant is no longer active.');
+    return toGrant({ ...stored, ...change });
 };

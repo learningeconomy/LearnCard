@@ -1,3 +1,4 @@
+import type { GrantDuration } from 'learn-card-base/hcp/grantDuration';
 import { describe, expect, it } from 'vitest';
 import type { ConsentFlowContract, ConsentFlowTerms } from '@learncard/types';
 
@@ -216,7 +217,11 @@ describe('hcpAccessEndsAt', () => {
 describe('heldGrantDuration', () => {
     const at = '2026-12-15T12:00:00.000Z';
     const after = (hours: number) => new Date(Date.parse(at) + hours * 3600_000).toISOString();
-    const grant = (expiresAt: string | null) => ({ issuedAt: at, expiresAt });
+    const grant = (expiresAt: string | null, duration: GrantDuration | null = null) => ({
+        issuedAt: at,
+        expiresAt,
+        duration,
+    });
 
     it('maps a timed grant to the nearest length on offer', () => {
         expect(heldGrantDuration([grant(after(1))], '24h')).toBe('1h');
@@ -227,6 +232,13 @@ describe('heldGrantDuration', () => {
     it('takes the longest grant held, and ongoing for a grant with no end', () => {
         expect(heldGrantDuration([grant(after(1)), grant(after(4))], '24h')).toBe('4h');
         expect(heldGrantDuration([grant(after(1)), grant(null)], 'ongoing')).toBe('ongoing');
+    });
+
+    it('takes the stored pick over the span, and infers only for a legacy grant', () => {
+        // A re-issue keeps its predecessor's end: 30 minutes left of a 24 hour pick.
+        expect(heldGrantDuration([grant(after(0.5), '24h')], 'ongoing')).toBe('24h');
+        expect(heldGrantDuration([grant(after(0.5))], 'ongoing')).toBe('1h');
+        expect(heldGrantDuration([grant(after(0.5), '4h'), grant(after(1))], '24h')).toBe('4h');
     });
 
     it('never picks longer than the contract offers', () => {

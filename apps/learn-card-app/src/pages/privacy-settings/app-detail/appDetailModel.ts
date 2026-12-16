@@ -2,6 +2,7 @@ import type { ConsentFlowContract, ConsentFlowTerms } from '@learncard/types';
 import type { HcpEvent, HcpGrant } from 'learn-card-base/hcp/useHcp';
 import {
     GRANT_DURATION_MS,
+    GRANT_DURATIONS,
     grantDurationsUpTo,
     type GrantDuration,
 } from 'learn-card-base/hcp/grantDuration';
@@ -203,23 +204,38 @@ export const hcpAccessEndsAt = (
 };
 
 /**
- * Which pick an app's live grants under a contract match, for the time limit picker: the
- * longest one held, as `hcpAccessEndsAt` takes the last end. The brain keeps no pick on a
- * grant, so a timed one maps to the nearest length on offer (its span from issue to end).
+ * A grant stored before the brain kept the pick (LC-2462) has none: guess it from the span
+ * between its issue and its end, as the nearest length on offer. A re-issue keeps its
+ * predecessor's end, so its span can read short. Only for those legacy grants.
+ */
+const inferredDuration = (
+    grant: Pick<HcpGrant, 'issuedAt' | 'expiresAt'>,
+    options: readonly GrantDuration[]
+): GrantDuration => {
+    if (grant.expiresAt === null) return 'ongoing';
+    const span = Date.parse(grant.expiresAt) - Date.parse(grant.issuedAt);
+    const timed = options.filter(option => GRANT_DURATION_MS[option] !== null);
+    if (timed.length === 0) return options[0]!;
+    const off = (option: GrantDuration) => Math.abs(GRANT_DURATION_MS[option]! - span);
+    return timed.reduce((best, option) => (off(option) < off(best) ? option : best));
+};
+
+/**
+ * Which pick an app's live grants under a contract hold, for the time limit picker: each
+ * grant's stored pick (inferred for a legacy grant without one), the longest of them, as
+ * `hcpAccessEndsAt` takes the last end. Never longer than the contract offers now.
  */
 export const heldGrantDuration = (
-    grants: readonly Pick<HcpGrant, 'issuedAt' | 'expiresAt'>[],
+    grants: readonly Pick<HcpGrant, 'issuedAt' | 'expiresAt' | 'duration'>[],
     max: GrantDuration
 ): GrantDuration => {
     const options = grantDurationsUpTo(max);
-    if (grants.some(grant => grant.expiresAt === null)) return options[options.length - 1]!;
-    const held = Math.max(
-        ...grants.map(grant => Date.parse(grant.expiresAt!) - Date.parse(grant.issuedAt))
+    const longest = Math.max(
+        ...grants.map(grant =>
+            GRANT_DURATIONS.indexOf(grant.duration ?? inferredDuration(grant, options))
+        )
     );
-    const timed = options.filter(option => GRANT_DURATION_MS[option] !== null);
-    if (timed.length === 0) return options[0]!;
-    const off = (option: GrantDuration) => Math.abs(GRANT_DURATION_MS[option]! - held);
-    return timed.reduce((best, option) => (off(option) < off(best) ? option : best));
+    return options[Math.min(longest, options.length - 1)]!;
 };
 
 export const untilText = (expiresAt: string | null | undefined): string =>

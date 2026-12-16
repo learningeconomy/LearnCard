@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ConsentFlowTerms } from '@learncard/types';
 import { ToastTypeEnum, useToast, useUpdateTerms, useWallet } from 'learn-card-base';
-import { allowHcpFromTerms, categoriesTheAppCannotUse } from 'learn-card-base/hcp/allowFromTerms';
+import {
+    allowHcpFromTerms,
+    categoriesTheAppCannotUse,
+    setHcpGrantDuration,
+} from 'learn-card-base/hcp/allowFromTerms';
 import type { GrantDuration } from 'learn-card-base/hcp/grantDuration';
 
 import * as m from '../../../paraglide/messages.js';
@@ -14,6 +18,9 @@ import {
     AudienceReviewCancelled,
     useAudienceReviewOncePerVisit,
 } from './useAudienceReviewOncePerVisit';
+
+/** A live grant the app holds under its contract: which one, and to which agent. */
+export type HeldGrant = { grantId: string; clientId: string };
 
 /** One edit, applied to whatever the terms are when its turn to save comes. */
 export type TermsChange = (terms: ConsentFlowTerms) => ConsentFlowTerms;
@@ -31,11 +38,11 @@ export type GrantEditor = {
      */
     save: (change: TermsChange) => Promise<boolean>;
     /**
-     * LC-2462: how long the app's agents keep Your info, from now. Re-issues each named
-     * agent's grant for that long (the brain replaces the one it holds), in turn with the
-     * term changes. Resolves true when every grant was issued.
+     * LC-2462: how long the app's live grants last, from now, in turn with the term
+     * changes. An OAuth app's sign-in grant changes in place (its tokens name it); any
+     * other agent's grant is re-issued for that long. Resolves true when all of them took.
      */
-    setDuration: (duration: GrantDuration, agents: readonly string[]) => Promise<boolean>;
+    setDuration: (duration: GrantDuration, held: readonly HeldGrant[]) => Promise<boolean>;
 };
 
 /**
@@ -172,15 +179,20 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
         return run;
     };
 
-    const setDuration = (duration: GrantDuration, agents: readonly string[]): Promise<boolean> => {
+    const setDuration = (duration: GrantDuration, held: readonly HeldGrant[]): Promise<boolean> => {
         const run = tail.current.then(async () => {
             try {
                 let ran = false;
                 await guardedAction(async () => {
                     ran = true;
                     const wallet = await initWallet();
+                    if (isOAuthClientContract(details)) {
+                        for (const { grantId } of held)
+                            await setHcpGrantDuration(wallet, { grantId, duration });
+                        return;
+                    }
                     // A pick, not a re-issue: the grant then lasts the pick from now.
-                    for (const client of agents) {
+                    for (const client of new Set(held.map(grant => grant.clientId))) {
                         await allowHcpFromTerms(wallet, {
                             contractUri: details.uri,
                             client,

@@ -456,6 +456,7 @@ export type GrantSource = z.infer<typeof GrantSourceSchema>;
 export const GrantTypeSchema = z.enum(['temporary', 'persistent']);
 /** LC-2462: how long a person allows a contract's agent, shortest first. */
 export const ContractGrantDurationSchema = z.enum(['1h', '4h', '24h', 'ongoing']);
+export type ContractGrantDuration = z.infer<typeof ContractGrantDurationSchema>;
 export const GrantStatusSchema = z.enum(['active', 'revoked', 'expired']);
 export type GrantStatus = z.infer<typeof GrantStatusSchema>;
 
@@ -560,6 +561,16 @@ export type ContractOffer = z.infer<typeof ContractOfferSchema>;
 export const GrantIdInputSchema = z.object({ grantId: Id });
 
 /**
+ * LC-2462: how long an OAuth sign-in's contract grant lasts from now, at most the
+ * contract's duration. The grant changes in place, keeping its id.
+ */
+export const SetGrantDurationInputSchema = z.object({
+    grantId: Id,
+    duration: ContractGrantDurationSchema,
+});
+export type SetGrantDurationInput = z.infer<typeof SetGrantDurationInputSchema>;
+
+/**
  * LearnCard addition: the signed-in subject allows an HCP OAuth client. `ticket` is
  * the AS's signed request (`/hcp/connect?oauth_request=`); see service/oauth-consent.ts.
  */
@@ -606,6 +617,13 @@ export const GrantSchema = z.object({
     source: GrantSourceSchema,
     /** LearnCard addition (LC-2423): whether writes become active entries directly. */
     canWrite: z.boolean(),
+    /**
+     * LearnCard addition (LC-2462): how long the person picked for a contract grant. A
+     * re-issue keeps it. `expiresAt` is the real end, which a contract's expiry or a
+     * re-issue's pinned end can pull in. Null for a direct grant, or a contract grant
+     * stored before the pick was kept.
+     */
+    duration: ContractGrantDurationSchema.nullable(),
 });
 export type Grant = z.infer<typeof GrantSchema>;
 
@@ -634,6 +652,13 @@ export const SUGGESTION_ACCEPTED_EVENT = 'https://learncard.com/hcp/v1/events/su
  * rotation grace window, so its token family was revoked. The grant is untouched.
  */
 export const REFRESH_REUSE_EVENT = 'https://learncard.com/hcp/v1/events/refresh-token-reuse';
+/**
+ * LearnCard addition (LC-2462): the Context Subject changed how long an OAuth sign-in's
+ * grant lasts. The grant keeps its id, so the host's tokens keep working. `data` has the
+ * new `duration`, `grantType` and `expiresAt`.
+ */
+export const GRANT_DURATION_CHANGED_EVENT =
+    'https://learncard.com/hcp/v1/events/grant-duration-changed';
 
 /**
  * Event types v1 records (Draft 3 §8.1). State changes commit with their event;
@@ -652,6 +677,7 @@ export const AuditEventTypeSchema = z.enum([
     READ_DENIED_EVENT,
     SUGGESTION_ACCEPTED_EVENT,
     REFRESH_REUSE_EVENT,
+    GRANT_DURATION_CHANGED_EVENT,
 ]);
 export type AuditEventType = z.infer<typeof AuditEventTypeSchema>;
 

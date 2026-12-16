@@ -188,6 +188,7 @@ const grantProps = (g: StoredGrant): Props => ({
     statusChangedAt: g.statusChangedAt,
     source: json(g.source),
     canWrite: g.canWrite === true,
+    duration: g.duration ?? null,
 });
 
 const toGrant = (p: Props): StoredGrant => ({
@@ -202,6 +203,8 @@ const toGrant = (p: Props): StoredGrant => ({
     statusChangedAt: strOrNull(p.statusChangedAt),
     source: parse(p.source),
     canWrite: p.canWrite === true,
+    // Grants stored before LC-2462 have no duration property; none is backfilled.
+    ...(p.duration != null ? { duration: str(p.duration) as StoredGrant['duration'] } : {}),
 });
 
 const eventProps = (e: StoredEvent): Props => ({
@@ -624,6 +627,44 @@ export const createNeo4jHcpV1Store = (): HcpV1Store => ({
                 { grantId, reason, at }
             );
             return num(result.records[0]?.get('changed') ?? 0);
+        });
+    },
+
+    async setGrantDuration(grantId, change, event, limits): Promise<boolean> {
+        return write(async tx => {
+            // Lock, then read the status (as transitionGrantStatus does).
+            const locked = await tx.run(
+                `MATCH (g:HcpV1Grant {grantId: $grantId})
+                SET g._lock = coalesce(g._lock, 0) + 1
+                RETURN g.status AS status`,
+                { grantId }
+            );
+            if (locked.records[0]?.get('status') !== 'active') return false;
+            await tx.run(
+                `MATCH (g:HcpV1Grant {grantId: $grantId})
+                SET g.grantType = $grantType, g.expiresAt = $expiresAt, g.duration = $duration`,
+                {
+                    grantId,
+                    grantType: change.grantType,
+                    expiresAt: change.expiresAt,
+                    duration: change.duration ?? null,
+                }
+            );
+            await recordIn(tx, event);
+            const tokens = await tx.run(
+                `MATCH (t:HcpV1RefreshToken {grantId: $grantId, status: 'active'}) RETURN t`,
+                { grantId }
+            );
+            for (const row of tokens.records) {
+                const token = toRefreshToken(props(row.get('t')));
+                const next = limits(token);
+                await tx.run(
+                    `MATCH (t:HcpV1RefreshToken {tokenHash: $tokenHash})
+                    SET t.idleExpiresAt = $idleExpiresAt, t.absoluteExpiresAt = $absoluteExpiresAt`,
+                    { tokenHash: token.tokenHash, ...next }
+                );
+            }
+            return true;
         });
     },
 });

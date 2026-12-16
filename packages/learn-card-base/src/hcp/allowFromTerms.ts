@@ -114,3 +114,17 @@ export const categoriesTheAppCannotUse = async (
     const covered = new Set(grants.flatMap(grant => grant.access.flatMap(d => d.categories)));
     return categories.filter(category => !covered.has(category));
 };
+
+/**
+ * LC-2462: how long an OAuth app's sign-in grant lasts, from now. The brain changes the
+ * grant in place, so the app's tokens keep working without a new sign-in; it refuses a
+ * length the contract does not offer, or a grant that is not an OAuth sign-in's (those
+ * change through allowHcpFromTerms with `duration`).
+ */
+export const setHcpGrantDuration = async (
+    wallet: BespokeLearnCard,
+    { grantId, duration }: { grantId: string; duration: GrantDuration }
+): Promise<void> => {
+    const hcp: HcpClient = await wallet.invoke.getHcpClient();
+    await hcp.grants.setDuration.mutate({ grantId, duration });
+};
