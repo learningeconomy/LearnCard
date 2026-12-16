@@ -265,6 +265,8 @@ test('retains fixed navigation steps while stripping raw errors, URLs and arbitr
             },
             { label: 'tour-opens-final-control', status: 'passed', durationMs: 13 },
             { label: 'message-open-debug-panel', status: 'passed', durationMs: 15 },
+            { label: 'message-debug-panel-visible', status: 'passed', durationMs: 2 },
+            { label: 'message-debug-toggle-click', status: 'passed', durationMs: 13 },
             { label: 'message-select-debug-messages', status: 'passed', durationMs: 16 },
             {
                 label: 'message-expand-debug-preview',
@@ -308,6 +310,8 @@ test('retains fixed navigation steps while stripping raw errors, URLs and arbitr
                     },
                     { step: 'tour-opens-final-control', status: 'passed', durationMs: 13 },
                     { step: 'message-open-debug-panel', status: 'passed', durationMs: 15 },
+                    { step: 'message-debug-panel-visible', status: 'passed', durationMs: 2 },
+                    { step: 'message-debug-toggle-click', status: 'passed', durationMs: 13 },
                     { step: 'message-select-debug-messages', status: 'passed', durationMs: 16 },
                     {
                         step: 'message-expand-debug-preview',

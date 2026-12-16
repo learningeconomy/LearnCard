@@ -73,6 +73,8 @@ const messageNavigationSteps = new Set([
     'message-check-installation',
     'message-open-preview',
     'message-open-debug-panel',
+    'message-debug-panel-visible',
+    'message-debug-toggle-click',
     'message-select-debug-messages',
     'message-expand-debug-preview',
     'message-preview-action',
