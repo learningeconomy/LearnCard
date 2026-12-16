@@ -1,7 +1,12 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 
 import { defineMcpTool, jsonToolResponse, McpToolError, type McpUiResource } from '@learncard/mcp';
-import { RecognitionPersonalBadgeProposalValidator } from '@learncard/types';
+import {
+    RecognitionPersonalBadgeProposalValidator,
+    RecognitionPersonalEmailBadgeEnvelopeValidator,
+    RecognitionPersonalEmailRecipientValidator,
+} from '@learncard/types';
+import { CompactEncrypt } from 'jose';
 
 import { isPersonalSenderDid, RECOGNITION_DRAFT_SCOPE } from './auth';
 import { buildRecognitionCardHtml } from './card-shell';
@@ -11,13 +16,27 @@ const PERSONAL_BADGE_PREVIEW_TTL_SECONDS = 10 * 60;
 const PERSONAL_BADGE_REVIEW_PATH = '/recognition/send';
 
 const personalBadgeInput = RecognitionPersonalBadgeProposalValidator.pick({
-    recipientProfileId: true,
     name: true,
     description: true,
-});
+})
+    .extend({
+        recipientProfileId:
+            RecognitionPersonalBadgeProposalValidator.shape.recipientProfileId.optional(),
+        recipientEmail: RecognitionPersonalEmailRecipientValidator.optional(),
+    })
+    .refine(
+        ({ recipientProfileId, recipientEmail }) =>
+            Boolean(recipientProfileId) !== Boolean(recipientEmail)
+    );
 
-export const createPersonalBadgePreview = (siteOrigin: string) => {
+export const createPersonalBadgePreview = (siteOrigin: string, brokerKey?: Buffer) => {
     const walletOrigin = parseRecognitionEndpoint(siteOrigin, 'LearnCard wallet origin').origin;
+    const emailKey =
+        brokerKey?.length === 32
+            ? createHmac('sha256', brokerKey)
+                  .update('learncard:recognition-personal-email:v1', 'utf8')
+                  .digest()
+            : undefined;
     const resource: McpUiResource = {
         uri: 'ui://learncard-recognition/personal-badge.html',
         name: 'Personal badge preview',
@@ -35,11 +54,15 @@ const element = (tag, text, className) => {
 const render = (result) => {
     const badge = result?.proposal;
     const review = typeof result?.reviewUrl === 'string' ? URL.parse(result.reviewUrl) : null;
+    const emailOffer = badge?.recipientAddressedByEmail === true;
     if (
         !badge || typeof badge.name !== 'string' || typeof badge.description !== 'string' ||
-        typeof badge.recipientProfileId !== 'string' || typeof badge.senderProfileId !== 'string' ||
+        typeof badge.senderProfileId !== 'string' ||
         review?.origin !== walletOrigin || review.pathname !== ${JSON.stringify(PERSONAL_BADGE_REVIEW_PATH)} ||
-        review.username || review.password || review.search || !/^#proposal=[A-Za-z0-9_-]+$/.test(review.hash)
+        review.username || review.password || review.search ||
+        (emailOffer
+            ? !/^#emailProposal=[A-Za-z0-9_-]+\.\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(review.hash)
+            : typeof badge.recipientProfileId !== 'string' || !/^#proposal=[A-Za-z0-9_-]+$/.test(review.hash))
     ) {
         cardRoot.textContent = 'The badge preview is unavailable.';
         return;
@@ -55,7 +78,9 @@ const render = (result) => {
     const people = element('dl', '', 'badge-people');
     people.append(
         element('dt', 'From'), element('dd', '@' + badge.senderProfileId),
-        element('dt', 'To'), element('dd', '@' + badge.recipientProfileId)
+        element('dt', 'To'), element('dd', emailOffer
+            ? 'Email recipient · review address in LearnCard'
+            : '@' + badge.recipientProfileId)
     );
 
     const button = element('button', 'Review in LearnCard');
@@ -103,7 +128,7 @@ const render = (result) => {
         name: 'prepare_personal_badge',
         title: 'Preview a Personal Badge',
         description:
-            'Prepare a badge someone can send from their own LearnCard wallet. Ask for the exact LearnCard username if you only know the recipient’s name. Draft a short badge title and description from the user’s request. Show who it’s from and who it’s for. Offer the returned review link so the user can confirm the send in LearnCard. Keep the proposal ID in the background.',
+            'Prepare a badge someone can send from their own LearnCard wallet. Use the exact LearnCard username or email address supplied by the user. Ask for one if you only know the recipient’s name. Keep contact details out of the badge title and description. Offer the returned review link so the user can check the recipient and confirm the send in LearnCard. Keep the proposal ID in the background.',
         oauthScopes: [RECOGNITION_DRAFT_SCOPE],
         uiResourceUri: resource.uri,
         annotations: {
@@ -114,7 +139,10 @@ const render = (result) => {
         },
         inputSchema: {
             recipientProfileId: personalBadgeInput.shape.recipientProfileId.describe(
-                'The recipient’s exact LearnCard username, without @'
+                'The recipient’s exact LearnCard username, without @. Provide this or recipientEmail.'
+            ),
+            recipientEmail: personalBadgeInput.shape.recipientEmail.describe(
+                'The recipient’s exact email address supplied by the user. Provide this or recipientProfileId.'
             ),
             name: personalBadgeInput.shape.name.describe('The badge title'),
             description: personalBadgeInput.shape.description.describe(
@@ -142,7 +170,7 @@ const render = (result) => {
             if (!input.success || input.data.recipientProfileId === senderProfileId.data) {
                 throw new McpToolError(
                     'invalid_request',
-                    'Use another person’s exact LearnCard username, a badge title, and a short description.'
+                    'Use one exact recipient username or email address, a badge title, and a short description.'
                 );
             }
 
@@ -158,17 +186,55 @@ const render = (result) => {
                 );
             }
 
-            const proposal = {
+            const { recipientEmail, recipientProfileId, name, description } = input.data;
+            const proposalDetails = {
                 proposalId: randomUUID(),
                 senderProfileId: senderProfileId.data,
-                ...input.data,
+                name,
+                description,
                 expiresAt,
             };
+            const reviewUrl = new URL(PERSONAL_BADGE_REVIEW_PATH, walletOrigin);
+            if (recipientEmail) {
+                if (!emailKey) {
+                    throw new McpToolError('forbidden', 'Email badge previews are unavailable.');
+                }
+                const address = recipientEmail.toLowerCase();
+                if (
+                    name.toLowerCase().includes(address) ||
+                    description.toLowerCase().includes(address)
+                ) {
+                    throw new McpToolError(
+                        'invalid_request',
+                        'Leave the recipient’s email address out of the badge title and description.'
+                    );
+                }
+                const proposal = RecognitionPersonalEmailBadgeEnvelopeValidator.parse({
+                    ...proposalDetails,
+                    recipientEmail,
+                    senderDid,
+                });
+                const encrypted = await new CompactEncrypt(
+                    Buffer.from(JSON.stringify(proposal), 'utf8')
+                )
+                    .setProtectedHeader({
+                        alg: 'dir',
+                        enc: 'A256GCM',
+                        typ: 'learncard-recognition-email+jwe',
+                    })
+                    .encrypt(emailKey);
+                reviewUrl.hash = `emailProposal=${encrypted}`;
+                return jsonToolResponse({
+                    proposal: { ...proposalDetails, recipientAddressedByEmail: true },
+                    reviewUrl: reviewUrl.href,
+                });
+            }
+
+            const proposal = { ...proposalDetails, recipientProfileId };
             const senderFingerprint = createHash('sha256')
                 .update(JSON.stringify([proposal.proposalId, senderDid]))
                 .digest('hex');
             const walletProposal = { ...proposal, senderFingerprint };
-            const reviewUrl = new URL(PERSONAL_BADGE_REVIEW_PATH, walletOrigin);
             reviewUrl.hash = `proposal=${Buffer.from(JSON.stringify(walletProposal)).toString('base64url')}`;
             return jsonToolResponse({ proposal, reviewUrl: reviewUrl.href });
         },

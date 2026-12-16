@@ -33,9 +33,11 @@ For a provider-enrolled connection that advertises `create_and_offer_session_bad
 
 ## Send a personal badge
 
-If the staging consent screen offers **Connect personal badges**, use it to connect your own LearnCard account. Ask your agent to send a badge to a friend. For example, “Hey, I’d like to send a badge to my friend Taylor for helping to teach me about post-quantum cryptography.” Give the agent the recipient’s exact LearnCard handle if it only has their name.
+If the staging consent screen offers **Connect personal badges**, use it to connect your own LearnCard account. Ask your agent to send a badge to a friend. For example, “Hey, I’d like to send a badge to my friend Taylor for helping to teach me about post-quantum cryptography.” Give the agent the recipient’s exact LearnCard handle or email address if it only has their name.
 
-The agent can call `prepare_personal_badge` to preview the badge. **Sends from you** means your personal profile is the issuer. Open **Review in LearnCard** and check the recipient and badge before pressing **Send**. LearnCard signs using your wallet and delivers the badge through the recipient’s normal Inbox. The preview creates no badge or delivery. Agents should say that a badge is ready to review and let the sender confirm in LearnCard.
+The agent uses `prepare_personal_badge` to propose the badge title and description. **Sends from you** means your personal profile is the issuer. Open **Review in LearnCard** and check the badge and exact recipient before pressing **Send badge** or **Send badge by email**. The preview creates no badge or delivery. Agents should say the badge is ready to review and let the sender confirm in LearnCard.
+
+For an email address, LearnCard uses Universal Inbox. An address already verified on an account can receive the badge directly. Otherwise LearnCard requests a claim email, and the recipient can create an account when they open it. LearnCard needs a primary signing authority for the sender. If the sender has none registered, the confirmed send sets up the standard LearnCard signer. An account with existing signing authorities can select its primary in LearnCard before sending. The email address is shown on the signed-in review page.
 
 ## Verify a standalone staging handoff
 

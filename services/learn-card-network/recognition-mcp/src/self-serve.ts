@@ -262,7 +262,7 @@ export const createRecognitionSelfServeApp = ({
         },
         brain,
         batchReview: { brain, siteOrigin },
-        personalSend: { siteOrigin },
+        personalSend: { siteOrigin, brokerKey },
         sessionAward: sessionPilot && {
             grantId: sessionPilot.grantId,
             boostId: sessionPilot.boostId,

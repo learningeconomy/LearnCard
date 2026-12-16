@@ -1,8 +1,13 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Script } from 'node:vm';
 
-import { RecognitionPersonalBadgeProposalValidator } from '@learncard/types';
+import {
+    RecognitionPersonalBadgeProposalValidator,
+    RecognitionPersonalEmailBadgeEnvelopeValidator,
+} from '@learncard/types';
+import { compactDecrypt } from 'jose';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createRecognitionMcpApp } from './app';
@@ -30,6 +35,12 @@ const input = {
     name: 'Cryptography Guide',
     description: 'Thanks for walking me through post-quantum cryptography. 🌟',
 };
+const emailInput = {
+    recipientEmail: 'Test-Taylor@example.com',
+    name: input.name,
+    description: input.description,
+};
+const brokerKey = Buffer.alloc(32, 3);
 
 describe('Personal Recognition MCP', () => {
     let server: Server;
@@ -74,7 +85,7 @@ describe('Personal Recognition MCP', () => {
                 },
             },
             brain,
-            personalSend: { siteOrigin },
+            personalSend: { siteOrigin, brokerKey },
         });
         server = await new Promise<Server>(resolve => {
             const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -172,6 +183,158 @@ describe('Personal Recognition MCP', () => {
         expect(resource.text).toContain('Sends from you');
         expect(resource.text).toContain('Review in LearnCard');
         expect(resource._meta['openai/widgetCSP'].redirect_domains).toEqual([siteOrigin]);
+    });
+
+    it('puts the recipient email only in the encrypted wallet handoff', async () => {
+        const preview = await rpc('personal', 'tools/call', {
+            name: 'prepare_personal_badge',
+            arguments: emailInput,
+        });
+        const { proposal, reviewUrl } = preview.result.structuredContent;
+        expect(JSON.stringify(preview)).not.toContain(emailInput.recipientEmail);
+        expect(JSON.stringify(preview)).not.toContain(personalSenderDid);
+        expect(proposal).toEqual({
+            proposalId: expect.any(String),
+            senderProfileId,
+            name: emailInput.name,
+            description: emailInput.description,
+            expiresAt: claims.expiresAt,
+            recipientAddressedByEmail: true,
+        });
+        const url = new URL(reviewUrl);
+        expect(url.origin).toBe(siteOrigin);
+        expect(url.pathname).toBe('/recognition/send');
+        expect(url.search).toBe('');
+        const encrypted = new URLSearchParams(url.hash.slice(1)).get('emailProposal');
+        if (!encrypted) throw new Error('Expected an encrypted email proposal');
+        const key = createHmac('sha256', brokerKey)
+            .update('learncard:recognition-personal-email:v1', 'utf8')
+            .digest();
+        const { plaintext, protectedHeader } = await compactDecrypt(encrypted, key);
+        expect(protectedHeader).toEqual({
+            alg: 'dir',
+            enc: 'A256GCM',
+            typ: 'learncard-recognition-email+jwe',
+        });
+        expect(
+            RecognitionPersonalEmailBadgeEnvelopeValidator.parse(
+                JSON.parse(Buffer.from(plaintext).toString('utf8'))
+            )
+        ).toEqual({
+            proposalId: proposal.proposalId,
+            senderProfileId,
+            senderDid: personalSenderDid,
+            expiresAt: claims.expiresAt,
+            ...emailInput,
+        });
+        expect(brain.listRecognitionTemplates).not.toHaveBeenCalled();
+        expect(brain.draftRecognition).not.toHaveBeenCalled();
+    });
+
+    it('renders the email card and opens only the LearnCard review link', async () => {
+        const { resource } = createPersonalBadgePreview(siteOrigin, brokerKey);
+        const script = /<script type="module">([\s\S]*?)<\/script>/u.exec(resource.html)?.[1];
+        if (!script) throw new Error('Expected the preview card script');
+        class TestNode {
+            textContent = '';
+            disabled = false;
+            onclick?: () => Promise<void>;
+            children: TestNode[] = [];
+            setAttribute = vi.fn();
+            append = (...children: TestNode[]) => this.children.push(...children);
+            replaceChildren = (...children: TestNode[]) => {
+                this.children = children;
+            };
+        }
+        const card = new TestNode();
+        const parent = { postMessage: vi.fn() };
+        const openExternal = vi.fn();
+        let onMessage: (event: unknown) => void = () => undefined;
+        new Script(script).runInNewContext({
+            document: { createElement: () => new TestNode(), getElementById: () => card },
+            window: {
+                parent,
+                openai: { openExternal },
+                addEventListener: (_type: string, listener: typeof onMessage) => {
+                    onMessage = listener;
+                },
+            },
+            URL,
+            setTimeout: vi.fn(),
+        });
+        const preview = await rpc('personal', 'tools/call', {
+            name: 'prepare_personal_badge',
+            arguments: emailInput,
+        });
+        const { reviewUrl } = preview.result.structuredContent;
+        const load = (url: string) => {
+            onMessage({
+                source: parent,
+                data: {
+                    jsonrpc: '2.0',
+                    method: 'ui/notifications/tool-result',
+                    params: {
+                        structuredContent: { ...preview.result.structuredContent, reviewUrl: url },
+                    },
+                },
+            });
+        };
+
+        load(reviewUrl.replace(siteOrigin, 'https://wrong.example'));
+        expect(card.textContent).toBe('The badge preview is unavailable.');
+        expect(card.children).toHaveLength(0);
+
+        load(reviewUrl);
+        const button = card.children.find(node => node.textContent === 'Review in LearnCard');
+        expect(button).toBeDefined();
+        await button?.onclick?.();
+        expect(openExternal).toHaveBeenCalledExactlyOnceWith({
+            href: reviewUrl,
+            redirectUrl: false,
+        });
+    });
+
+    it.each([
+        { ...input, recipientEmail: emailInput.recipientEmail },
+        { name: input.name, description: input.description },
+        { ...emailInput, recipientEmail: 'not’an-email' },
+        { ...emailInput, description: `Thanks, ${emailInput.recipientEmail.toUpperCase()}` },
+    ])('requires one valid recipient and leaves the email out of badge copy', async arguments_ => {
+        const result = await rpc('personal', 'tools/call', {
+            name: 'prepare_personal_badge',
+            arguments: arguments_,
+        });
+        expect(result.result?.isError ?? Boolean(result.error)).toBe(true);
+    });
+
+    it('does not prepare an email handoff without a broker key', async () => {
+        const { tool } = createPersonalBadgePreview(siteOrigin);
+        await expect(
+            tool.handler(emailInput, {
+                authInfo: {
+                    token: 'verified',
+                    clientId: claims.clientId,
+                    scopes: [scope],
+                    expiresAt: claims.expiresAt,
+                    extra: { personalProfileId, personalSenderDid },
+                },
+            })
+        ).rejects.toMatchObject({ code: 'forbidden' });
+    });
+
+    it('requires a verified stable sender before preparing an email handoff', async () => {
+        const { tool } = createPersonalBadgePreview(siteOrigin, brokerKey);
+        await expect(
+            tool.handler(emailInput, {
+                authInfo: {
+                    token: 'verified',
+                    clientId: claims.clientId,
+                    scopes: [scope],
+                    expiresAt: claims.expiresAt,
+                    extra: { personalProfileId },
+                },
+            })
+        ).rejects.toMatchObject({ code: 'forbidden' });
     });
 
     it('requires a personal wallet binding and will not prepare a self-send or a forged sender', async () => {

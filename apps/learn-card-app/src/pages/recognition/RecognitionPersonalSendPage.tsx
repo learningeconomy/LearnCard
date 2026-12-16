@@ -5,14 +5,17 @@ import {
     currentUserStore,
     switchedProfileStore,
     useIsLoggedIn,
+    useSigningAuthority,
     useWallet,
 } from 'learn-card-base';
 import { networkStore } from 'learn-card-base/stores/NetworkStore';
 import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 import {
     RecognitionPersonalBadgeProposalValidator,
+    RecognitionPersonalEmailBadgeProposalValidator,
     type LCNVisibleProfile,
     type RecognitionPersonalBadgeProposal,
+    type RecognitionPersonalEmailBadgeProposal,
 } from '@learncard/types';
 
 import { LCNBoostStatusEnum } from '../../components/boost/boost';
@@ -20,18 +23,20 @@ import { addBoostSomeone } from '../../components/boost/boostHelpers';
 import { sha256Hex } from '../../helpers/sha256Hex';
 import { m } from '../../paraglide/messages.js';
 
-type Proposal = RecognitionPersonalBadgeProposal;
+type Proposal = RecognitionPersonalBadgeProposal | RecognitionPersonalEmailBadgeProposal;
 type Wallet = Awaited<ReturnType<ReturnType<typeof useWallet>['initWallet']>>;
+type Person = { profileId: string; displayName: string; did: string };
 type Profiles = {
-    sender: { profileId: string; displayName: string; did: string };
-    recipient: { profileId: string; displayName: string; did: string };
+    sender: Person;
+    recipient?: Person;
 };
-type SendState = 'loading' | 'review' | 'sending' | 'sent' | 'unavailable' | 'unknown' | 'error';
+type DeliveryState = 'sent' | 'emailPending' | 'unavailable' | 'unknown';
+type SendState = 'loading' | 'review' | 'sending' | 'signingUnavailable' | DeliveryState | 'error';
 
 const PROPOSAL_STORAGE_KEY = 'recognition:pending-personal-badge';
 const MAX_PROPOSAL_LENGTH = 8192;
 
-const parseProposal = (hash: string): Proposal | undefined => {
+const parseProposal = (hash: string): RecognitionPersonalBadgeProposal | undefined => {
     const encoded = /^#proposal=([A-Za-z0-9_-]+)$/.exec(hash)?.[1];
     if (!encoded || encoded.length > MAX_PROPOSAL_LENGTH) return;
 
@@ -45,6 +50,22 @@ const parseProposal = (hash: string): Proposal | undefined => {
     } catch {
         // Invalid links cannot open a send.
     }
+};
+
+const readEmailEnvelope = (hash: string): string | undefined => {
+    if (hash.length > MAX_PROPOSAL_LENGTH) return;
+    return /^#emailProposal=([A-Za-z0-9_-]+\.\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/u.exec(
+        hash
+    )?.[1];
+};
+
+const getEmail = (proposal: Proposal) =>
+    'recipientEmail' in proposal ? proposal.recipientEmail : undefined;
+
+const getSavedState = (key: string): 'sent' | 'emailPending' | 'unknown' | undefined => {
+    const value = window.localStorage.getItem(key);
+    if (value === 'sent' || value === 'emailPending') return value;
+    if (value) return 'unknown';
 };
 
 const isExpired = (proposal: Proposal) => proposal.expiresAt * 1000 <= Date.now();
@@ -81,11 +102,14 @@ const isPersonalProfile = (
     (profile.type === 'person' || profile.type === undefined);
 
 const readProfiles = async (wallet: Wallet, proposal: Proposal): Promise<Profiles | undefined> => {
-    const senderFingerprint = sha256Hex(JSON.stringify([proposal.proposalId, wallet.id.did()]));
-    if (senderFingerprint !== proposal.senderFingerprint) return;
+    if (!('recipientEmail' in proposal)) {
+        const senderFingerprint = sha256Hex(JSON.stringify([proposal.proposalId, wallet.id.did()]));
+        if (senderFingerprint !== proposal.senderFingerprint) return;
+    }
 
     const sender = await wallet.invoke.getProfile();
     if (!isPersonalProfile(sender, proposal.senderProfileId)) return;
+    if ('recipientEmail' in proposal) return { sender };
 
     const recipient = await wallet.invoke.getProfile(proposal.recipientProfileId);
     if (
@@ -106,10 +130,27 @@ const getWalletIdentity = () =>
         networkStore.get.networkUrl(),
     ]);
 
-const createWalletBadge = (wallet: Wallet, proposal: Proposal, senderDid: string) => {
+const sendWalletBadge = async (
+    wallet: Wallet,
+    proposal: Proposal,
+    sender: Person,
+    hash: string,
+    beginDelivery: () => DeliveryState | undefined
+): Promise<DeliveryState> => {
+    if ('recipientEmail' in proposal) {
+        const envelope = readEmailEnvelope(hash);
+        if (!envelope) return 'unavailable';
+        const blocked = beginDelivery();
+        if (blocked) return blocked;
+        const result = await wallet.invoke
+            .getLCNClient()
+            .recognitionOAuth.confirmPersonalEmailProposal.mutate({ envelope });
+        return result.status;
+    }
+
     const credential = wallet.invoke.newCredential({
         type: 'boost',
-        subject: senderDid,
+        subject: sender.did,
         issuanceDate: new Date().toISOString(),
         boostName: proposal.name,
         achievementType: 'Badge',
@@ -129,12 +170,19 @@ const createWalletBadge = (wallet: Wallet, proposal: Proposal, senderDid: string
         },
     });
 
-    return wallet.invoke.createBoost(credential, {
+    const boostUri = await wallet.invoke.createBoost(credential, {
         name: proposal.name,
         type: 'Badge',
         category: BoostCategoryOptionsEnum.socialBadge,
         status: LCNBoostStatusEnum.live,
     });
+
+    const blocked = beginDelivery();
+    if (blocked) return blocked;
+    if (!(await addBoostSomeone(wallet, proposal.recipientProfileId, boostUri))) {
+        throw new Error('Badge send did not return a receipt');
+    }
+    return 'sent';
 };
 
 const SignIn = ({ hash }: { hash: string }) => {
@@ -169,9 +217,11 @@ const PersonalSend = ({
     networkUrl: string;
 }) => {
     const { initWallet } = useWallet();
+    const { getRegisteredSigningAuthority } = useSigningAuthority();
     const [status, setStatus] = useState<SendState>('loading');
     const [profiles, setProfiles] = useState<Profiles>();
     const clicked = useRef(false);
+    const recipientEmail = getEmail(proposal);
     const sendKey = JSON.stringify(['recognition:personal-send', networkUrl, proposal.proposalId]);
 
     const loadReview = useEffectEvent(async (signal: AbortSignal) => {
@@ -185,10 +235,8 @@ const PersonalSend = ({
             }
 
             setProfiles(people);
-            const previous = window.localStorage.getItem(sendKey);
-            if (previous === 'sent') setStatus('sent');
-            else if (previous) setStatus('unknown');
-            else setStatus(isExpired(proposal) ? 'unavailable' : 'review');
+            const previous = getSavedState(sendKey);
+            setStatus(previous ?? (isExpired(proposal) ? 'unavailable' : 'review'));
         } catch {
             if (!signal.aborted) setStatus('error');
         }
@@ -212,8 +260,8 @@ const PersonalSend = ({
         let attempted = false;
 
         const send = async (): Promise<SendState> => {
-            const previous = window.localStorage.getItem(sendKey);
-            if (previous) return previous === 'sent' ? 'sent' : 'unknown';
+            const previous = getSavedState(sendKey);
+            if (previous) return previous;
             if (!canSend()) return 'unavailable';
 
             const wallet = await initWallet();
@@ -221,27 +269,47 @@ const PersonalSend = ({
             if (
                 !current ||
                 current.sender.did !== profiles.sender.did ||
-                current.recipient.did !== profiles.recipient.did ||
-                current.recipient.displayName !== profiles.recipient.displayName ||
+                current.recipient?.did !== profiles.recipient?.did ||
+                current.recipient?.displayName !== profiles.recipient?.displayName ||
                 !canSend()
             ) {
                 return 'unavailable';
             }
 
-            const boostUri = await createWalletBadge(wallet, proposal, current.sender.did);
-            if (!canSend()) return 'unavailable';
-
-            const competingAttempt = window.localStorage.getItem(sendKey);
-            if (competingAttempt) return competingAttempt === 'sent' ? 'sent' : 'unknown';
-
-            // Only delivery can leave the recipient's outcome unknown.
-            window.localStorage.setItem(sendKey, 'started');
-            attempted = true;
-            if (!(await addBoostSomeone(wallet, proposal.recipientProfileId, boostUri))) {
-                throw new Error('Badge send did not return a receipt');
+            if (recipientEmail) {
+                const primary = await wallet.invoke.getPrimaryRegisteredSigningAuthority();
+                if (!primary) {
+                    const registered = await wallet.invoke.getRegisteredSigningAuthorities();
+                    if (registered.length) return 'signingUnavailable';
+                    if (!canSend()) return 'unavailable';
+                    await getRegisteredSigningAuthority(wallet);
+                    if (!(await wallet.invoke.getPrimaryRegisteredSigningAuthority())) {
+                        return 'signingUnavailable';
+                    }
+                }
             }
-            window.localStorage.setItem(sendKey, 'sent');
-            return 'sent';
+
+            const beginDelivery = (): DeliveryState | undefined => {
+                if (!canSend()) return 'unavailable';
+                const competingAttempt = getSavedState(sendKey);
+                if (competingAttempt) return competingAttempt;
+
+                // Only delivery can leave the recipient's outcome unknown.
+                window.localStorage.setItem(sendKey, 'started');
+                attempted = true;
+            };
+            const sent = await sendWalletBadge(
+                wallet,
+                proposal,
+                current.sender,
+                hash,
+                beginDelivery
+            );
+            if (attempted && (sent === 'sent' || sent === 'emailPending')) {
+                window.localStorage.setItem(sendKey, sent);
+                forgetProposalHash(hash);
+            }
+            return sent;
         };
 
         try {
@@ -254,9 +322,15 @@ const PersonalSend = ({
         }
     };
 
-    if (status === 'unavailable' || status === 'error' || status === 'loading') {
+    if (
+        status === 'unavailable' ||
+        status === 'signingUnavailable' ||
+        status === 'error' ||
+        status === 'loading'
+    ) {
         const message = {
             unavailable: m['recognition.personalSend.unavailable'](),
+            signingUnavailable: m['recognition.personalSend.signingUnavailable'](),
             error: m['recognition.personalSend.error'](),
             loading: m['recognition.personalSend.loading'](),
         }[status];
@@ -271,15 +345,18 @@ const PersonalSend = ({
         );
     }
 
-    if (status === 'sent' || status === 'unknown') {
+    if (status === 'sent' || status === 'emailPending' || status === 'unknown') {
+        const message = {
+            sent: m['recognition.personalSend.sent'](),
+            emailPending: m['recognition.personalSend.emailPending'](),
+            unknown: m['recognition.personalSend.unknown'](),
+        }[status];
         return (
             <div
-                role={status === 'sent' ? 'status' : 'alert'}
+                role={status === 'unknown' ? 'alert' : 'status'}
                 className="rounded-2xl bg-emerald-50 p-4 text-sm leading-relaxed text-grayscale-800"
             >
-                {status === 'sent'
-                    ? m['recognition.personalSend.sent']()
-                    : m['recognition.personalSend.unknown']()}
+                {message}
             </div>
         );
     }
@@ -307,9 +384,17 @@ const PersonalSend = ({
                         {m['recognition.personalSend.recipient']()}
                     </dt>
                     <dd className="mt-1 break-words font-medium text-grayscale-900">
-                        <bdi>{profiles.recipient.displayName}</bdi>
-                        {' · '}
-                        <bdi>@{profiles.recipient.profileId}</bdi>
+                        {recipientEmail ? (
+                            <bdi>{recipientEmail}</bdi>
+                        ) : (
+                            profiles.recipient && (
+                                <>
+                                    <bdi>{profiles.recipient.displayName}</bdi>
+                                    {' · '}
+                                    <bdi>@{profiles.recipient.profileId}</bdi>
+                                </>
+                            )
+                        )}
                     </dd>
                 </div>
                 <div>
@@ -329,6 +414,11 @@ const PersonalSend = ({
                     </dd>
                 </div>
             </dl>
+            {recipientEmail && (
+                <p className="text-sm leading-relaxed text-grayscale-700">
+                    {m['recognition.personalSend.emailDisclosure']()}
+                </p>
+            )}
             <div className="mt-1 flex flex-col gap-2 sm:flex-row">
                 <button
                     type="button"
@@ -338,7 +428,9 @@ const PersonalSend = ({
                 >
                     {status === 'sending'
                         ? m['recognition.personalSend.sending']()
-                        : m['recognition.personalSend.send']()}
+                        : recipientEmail
+                          ? m['recognition.personalSend.sendEmail']()
+                          : m['recognition.personalSend.send']()}
                 </button>
                 {status === 'review' && (
                     <Link
@@ -354,6 +446,51 @@ const PersonalSend = ({
     );
 };
 
+const OpenEmailProposal = ({
+    envelope,
+    hash,
+    networkUrl,
+}: {
+    envelope: string;
+    hash: string;
+    networkUrl: string;
+}) => {
+    const { initWallet } = useWallet();
+    const [proposal, setProposal] = useState<RecognitionPersonalEmailBadgeProposal>();
+    const [unavailable, setUnavailable] = useState(false);
+    const loadProposal = useEffectEvent(async (signal: AbortSignal) => {
+        try {
+            const wallet = await initWallet();
+            if (signal.aborted) return;
+            const data = await wallet.invoke
+                .getLCNClient()
+                .recognitionOAuth.openPersonalEmailProposal.mutate({ envelope }, { signal });
+            if (signal.aborted) return;
+            const parsed = RecognitionPersonalEmailBadgeProposalValidator.safeParse(data);
+            if (parsed.success) setProposal(parsed.data);
+            else setUnavailable(true);
+        } catch {
+            if (!signal.aborted) setUnavailable(true);
+        }
+    });
+
+    useEffect(() => {
+        const controller = new AbortController();
+        void loadProposal(controller.signal);
+        return () => controller.abort();
+    }, [envelope]);
+
+    if (proposal) return <PersonalSend proposal={proposal} hash={hash} networkUrl={networkUrl} />;
+
+    return (
+        <p role={unavailable ? 'alert' : 'status'} className="text-sm text-grayscale-700">
+            {unavailable
+                ? m['recognition.personalSend.unavailable']()
+                : m['recognition.personalSend.loading']()}
+        </p>
+    );
+};
+
 const RecognitionPersonalSendPage = () => {
     const { hash } = useLocation();
     const isLoggedIn = useIsLoggedIn();
@@ -362,34 +499,39 @@ const RecognitionPersonalSendPage = () => {
     const networkUrl = networkStore.use.networkUrl();
     const proposalHash = readProposalHash(hash);
     const proposal = React.useMemo(() => parseProposal(proposalHash), [proposalHash]);
+    const emailEnvelope = readEmailEnvelope(proposalHash);
+    const reviewKey = JSON.stringify([proposalHash, accountId, switchedDid, networkUrl]);
+    const unavailable = switchedDid || (!proposal && !emailEnvelope);
 
     return (
         <AppPage>
             <AppContent className="[--background:var(--color-grayscale-10)]">
                 <main className="mx-auto flex w-full max-w-lg flex-col gap-4 px-4 pb-8 pt-6 font-poppins sm:pt-12">
-                    <section className="flex flex-col gap-5 rounded-3xl border border-grayscale-100 bg-white p-5 shadow-sm sm:p-7">
+                    <section className="sentry-block ph-no-capture flex flex-col gap-5 rounded-3xl border border-grayscale-100 bg-white p-5 shadow-sm sm:p-7">
                         <h1 className="text-xl font-semibold text-grayscale-900">
                             {m['recognition.personalSend.title']()}
                         </h1>
-                        {!proposal || switchedDid || (!isLoggedIn && isExpired(proposal)) ? (
+                        {unavailable || (!isLoggedIn && proposal && isExpired(proposal)) ? (
                             <p role="alert" className="text-sm text-grayscale-700">
                                 {m['recognition.personalSend.unavailable']()}
                             </p>
-                        ) : isLoggedIn ? (
+                        ) : !isLoggedIn ? (
+                            <SignIn hash={proposalHash} />
+                        ) : emailEnvelope ? (
+                            <OpenEmailProposal
+                                key={reviewKey}
+                                envelope={emailEnvelope}
+                                hash={proposalHash}
+                                networkUrl={networkUrl}
+                            />
+                        ) : proposal ? (
                             <PersonalSend
-                                key={JSON.stringify([
-                                    proposalHash,
-                                    accountId,
-                                    switchedDid,
-                                    networkUrl,
-                                ])}
+                                key={reviewKey}
                                 proposal={proposal}
                                 hash={proposalHash}
                                 networkUrl={networkUrl}
                             />
-                        ) : (
-                            <SignIn hash={proposalHash} />
-                        )}
+                        ) : null}
                     </section>
                 </main>
             </AppContent>

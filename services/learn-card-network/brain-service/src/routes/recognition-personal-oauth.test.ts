@@ -1,6 +1,10 @@
+import { createHmac } from 'node:crypto';
+
 import { resolveTenantFromRequest } from '@learncard/email-templates';
+import { CompactEncrypt } from 'jose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createMemoryKv } from '../oauth/kv';
 import type { RecognitionOAuthServer } from '../recognition/oauth/server';
 import type { Context } from './index';
 import { recognitionOAuthRouter } from './recognition-oauth';
@@ -12,6 +16,10 @@ const mocks = vi.hoisted(() => ({
     completeConsent: vi.fn(),
     recordApproval: vi.fn(),
     createRecognitionConnection: vi.fn(),
+    readRecognitionBrokerKey: vi.fn(),
+    getRecognitionOAuthKv: vi.fn(),
+    createPersonalEmailInboxBinding: vi.fn(),
+    issueKeyedInboxCredential: vi.fn(),
 }));
 
 vi.mock('@accesslayer/profile/read', async importOriginal => ({
@@ -23,6 +31,14 @@ vi.mock('@accesslayer/profile/relationships/read', async importOriginal => ({
     getManagedServiceProfiles: mocks.getManagedServiceProfiles,
 }));
 vi.mock('@helpers/rateLimit.helpers', () => ({ enforceRateLimits: vi.fn() }));
+vi.mock('@helpers/inbox.helpers', async importOriginal => ({
+    ...(await importOriginal<typeof import('@helpers/inbox.helpers')>()),
+    createPersonalEmailInboxBinding: mocks.createPersonalEmailInboxBinding,
+}));
+vi.mock('@helpers/inbox-queue.helpers', async importOriginal => ({
+    ...(await importOriginal<typeof import('@helpers/inbox-queue.helpers')>()),
+    issueKeyedInboxCredential: mocks.issueKeyedInboxCredential,
+}));
 vi.mock('../recognition/oauth/bindings', async importOriginal => ({
     ...(await importOriginal<typeof import('../recognition/oauth/bindings')>()),
     createRecognitionConnection: mocks.createRecognitionConnection,
@@ -33,12 +49,22 @@ vi.mock('../recognition/oauth/runtime', async importOriginal => ({
         getPendingRequest: mocks.getPendingRequest,
         completeConsent: mocks.completeConsent,
     }),
+    readRecognitionBrokerKey: mocks.readRecognitionBrokerKey,
+    getRecognitionOAuthKv: mocks.getRecognitionOAuthKv,
 }));
 
 const request = 'a'.repeat(43);
 const redirectUrl = 'https://chatgpt.com/connector_platform_oauth_redirect';
 const person = { profileId: 'taylor', did: 'did:key:z6MkTay1R', displayName: 'Taylor' };
 const pending = { clientId: 'https://chatgpt.com/oauth/client.json', clientName: 'ChatGPT' };
+const brokerKey = Buffer.alloc(32, 6);
+const proposal = {
+    proposalId: 'c52c54f3-aa67-4fe5-8cc9-b94b1fb97cde',
+    senderProfileId: person.profileId,
+    recipientEmail: 'recipient@example.test',
+    name: 'Patient Teacher',
+    description: 'For explaining a hard topic.',
+};
 type PrepareDecision = Parameters<RecognitionOAuthServer['completeConsent']>[1];
 
 const caller = (overrides: Partial<NonNullable<Context['user']>> = {}) =>
@@ -53,6 +79,26 @@ const caller = (overrides: Partial<NonNullable<Context['user']>> = {}) =>
             ...overrides,
         },
     });
+
+const sealEmailProposal = (
+    fields: Partial<typeof proposal & { expiresAt: number; senderDid: string }> = {},
+    type = 'learncard-recognition-email+jwe'
+): Promise<string> => {
+    const key = createHmac('sha256', brokerKey)
+        .update('learncard:recognition-personal-email:v1', 'utf8')
+        .digest();
+    const bytes = new TextEncoder().encode(
+        JSON.stringify({
+            ...proposal,
+            senderDid: person.did,
+            expiresAt: Math.floor(Date.now() / 1000) + 60,
+            ...fields,
+        })
+    );
+    return new CompactEncrypt(bytes)
+        .setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: type })
+        .encrypt(key);
+};
 
 describe('Recognition personal send consent', () => {
     beforeEach(() => {
@@ -135,4 +181,118 @@ describe('Recognition personal send consent', () => {
             expect(mocks.completeConsent).not.toHaveBeenCalled();
         }
     );
+});
+
+describe('Recognition personal email proposal', () => {
+    beforeEach(() => {
+        vi.resetAllMocks();
+        mocks.getProfileByDid.mockResolvedValue(person);
+        mocks.readRecognitionBrokerKey.mockReturnValue(brokerKey);
+        mocks.getRecognitionOAuthKv.mockReturnValue(createMemoryKv());
+    });
+
+    it('opens the sealed proposal for the authenticated sender without authorizing a send', async () => {
+        const envelope = await sealEmailProposal();
+
+        await expect(caller().openPersonalEmailProposal({ envelope })).resolves.toEqual({
+            ...proposal,
+            expiresAt: expect.any(Number),
+        });
+        expect(mocks.completeConsent).not.toHaveBeenCalled();
+        expect(mocks.createRecognitionConnection).not.toHaveBeenCalled();
+        expect(mocks.issueKeyedInboxCredential).not.toHaveBeenCalled();
+    });
+
+    it('confirms the same sealed email with a stable issuance body and no private receipt data', async () => {
+        const destination = {
+            senderDid: person.did,
+            recipientEmail: proposal.recipientEmail,
+            recipient: { type: 'claimEmail' },
+        };
+        mocks.createPersonalEmailInboxBinding.mockResolvedValue(destination);
+        mocks.issueKeyedInboxCredential.mockResolvedValue({
+            status: 'PENDING',
+            claimUrl: 'https://example.test/private-claim',
+        });
+        const envelope = await sealEmailProposal({ recipientEmail: 'RECIPIENT@example.test' });
+        const client = caller();
+
+        await expect(client.openPersonalEmailProposal({ envelope })).resolves.toMatchObject({
+            recipientEmail: proposal.recipientEmail,
+        });
+        expect(mocks.issueKeyedInboxCredential).not.toHaveBeenCalled();
+        await expect(client.confirmPersonalEmailProposal({ envelope })).resolves.toEqual({
+            status: 'emailPending',
+        });
+        mocks.createPersonalEmailInboxBinding.mockResolvedValue({
+            ...destination,
+            recipient: { type: 'verifiedWallet', did: 'did:key:lateAccount' },
+        });
+        await expect(client.confirmPersonalEmailProposal({ envelope })).resolves.toEqual({
+            status: 'emailPending',
+        });
+        expect(mocks.createPersonalEmailInboxBinding).toHaveBeenCalledExactlyOnceWith(
+            person,
+            proposal.recipientEmail
+        );
+        expect(mocks.issueKeyedInboxCredential.mock.calls[0]?.[1]).toEqual(
+            mocks.issueKeyedInboxCredential.mock.calls[1]?.[1]
+        );
+        expect(mocks.issueKeyedInboxCredential).toHaveBeenLastCalledWith(
+            person,
+            expect.objectContaining({
+                recipient: { type: 'email', value: proposal.recipientEmail },
+                idempotencyKey: `recognition-personal-email:${proposal.proposalId}`,
+            }),
+            expect.anything(),
+            destination
+        );
+    });
+
+    it('rejects a proposal for a different wallet even when it now has the same username', async () => {
+        const replacement = { ...person, did: 'did:key:z6MkTay2R' };
+        mocks.getProfileByDid.mockResolvedValue(replacement);
+
+        await expect(
+            caller({ did: replacement.did }).openPersonalEmailProposal({
+                envelope: await sealEmailProposal(),
+            })
+        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    });
+
+    it('keeps the recipient private from another signed-in profile', async () => {
+        const other = { profileId: 'someone-else', did: 'did:key:z6MkTay3R' };
+        mocks.getProfileByDid.mockResolvedValue(other);
+
+        await expect(
+            caller({ did: other.did }).openPersonalEmailProposal({
+                envelope: await sealEmailProposal(),
+            })
+        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    });
+
+    it('rejects an expired proposal and one sealed for a different purpose', async () => {
+        const client = caller();
+        const expired = await sealEmailProposal({ expiresAt: Math.floor(Date.now() / 1000) });
+        const wrongType = await sealEmailProposal({}, 'another-purpose+jwe');
+
+        for (const envelope of [expired, wrongType]) {
+            await expect(client.openPersonalEmailProposal({ envelope })).rejects.toMatchObject({
+                code: 'NOT_FOUND',
+            });
+        }
+    });
+
+    it('rejects an altered envelope and requires a verified personal holder', async () => {
+        const envelope = await sealEmailProposal();
+        const tagStart = envelope.lastIndexOf('.') + 1;
+        const altered = `${envelope.slice(0, tagStart)}${envelope[tagStart] === 'A' ? 'B' : 'A'}${envelope.slice(tagStart + 1)}`;
+
+        await expect(
+            caller().openPersonalEmailProposal({ envelope: altered })
+        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        await expect(
+            caller({ isHolderVerified: false }).openPersonalEmailProposal({ envelope })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
 });

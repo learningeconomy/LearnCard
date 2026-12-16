@@ -225,6 +225,39 @@ describe('batch request identity', () => {
         expect(payload.batch.configuration.refresh).toBe(true);
     });
 
+    it('stores guarded jobs in a worker-specific payload and rejects a replaced issuer', async () => {
+        const profile = { profileId: 'issuer', did: 'did:example:issuer' } as ProfileType;
+        const ctx = { domain: 'example.test' } as Context;
+        const batch = IssueInboxCredentialBatchValidator.parse({
+            items: [
+                { recipient: { type: 'email', value: 'a@example.test' }, templateUri: 'template' },
+            ],
+        });
+        const binding = {
+            senderDid: profile.did,
+            recipientEmail: 'a@example.test',
+            recipient: { type: 'claimEmail' as const },
+        };
+        await submitInboxBatch(profile, batch, ctx, undefined, undefined, binding);
+        const payload = mocks.create.mock.lastCall![0].payload;
+        expect(JSON.parse(payload)).toMatchObject({ personalEmail: { batch, binding } });
+        expect(JSON.parse(payload)).not.toHaveProperty('batch');
+        const job = { id: 'batch-id', issuer: profile.profileId, createdAt: Date.now(), payload };
+        const item = { id: 'queued-item', index: 0, replayKey: 'personal-email', duplicate: false };
+        mocks.claim.mockResolvedValue({ job, item });
+        mocks.profile.mockResolvedValue({ ...profile, did: 'did:example:replacement' });
+        mocks.finish.mockClear();
+        mocks.issue.mockClear();
+
+        await processInboxQueueMessage(JSON.stringify({ itemId: 'queued-item' }));
+
+        expect(mocks.finish.mock.lastCall?.[2]).toMatchObject({
+            success: false,
+            error: { code: 'FORBIDDEN' },
+        });
+        expect(mocks.issue).not.toHaveBeenCalled();
+    });
+
     it('ignores tenant resolution and branding changes, but keeps tenant ID and domain in the hash', async () => {
         const profile = { profileId: 'issuer' } as ProfileType;
         const batch = {

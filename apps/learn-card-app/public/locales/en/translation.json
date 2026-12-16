@@ -3164,6 +3164,10 @@
     },
     "recognition": {
         "personalSend": {
+            "sendEmail": "Send badge by email",
+            "emailDisclosure": "LearnCard signs the badge in your name. If you don’t have a signing service set up, sending this badge sets up LearnCard’s service as your default. Existing recipients can accept it in their inbox. New recipients receive a claim link by email.",
+            "emailPending": "Claim email requested. The recipient can open it to see their next steps in LearnCard.",
+            "signingUnavailable": "Your account needs a primary signing authority to send this badge by email.",
             "title": "Review your badge",
             "fromYou": "Sends from you",
             "issuer": "The badge will show you as the issuer.",

@@ -1,11 +1,14 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 
-import { TRPCError } from '@trpc/server';
-import { z } from 'zod';
 import {
+    RecognitionPersonalEmailBadgeEnvelopeValidator,
+    RecognitionPersonalEmailBadgeProposalValidator,
     RecognitionPersonalProfileIdValidator,
     RecognitionPersonalWalletDidValidator,
 } from '@learncard/types';
+import { TRPCError } from '@trpc/server';
+import { compactDecrypt } from 'jose';
+import { z } from 'zod';
 
 import { getAuthGrantById, isAuthGrantAssociatedWithProfile } from '@accesslayer/auth-grant/read';
 import { getBoostById, getBoostsByIds, getOwnedBoostIds } from '@accesslayer/boost/read';
@@ -13,9 +16,15 @@ import { getProfileByProfileId } from '@accesslayer/profile/read';
 import { getManagedServiceProfiles } from '@accesslayer/profile/relationships/read';
 import { getRecognitionOAuthRuntimeEnvironment } from '@environment';
 import { getDidWeb } from '@helpers/did.helpers';
+import { createPersonalEmailInboxBinding } from '@helpers/inbox.helpers';
+import {
+    issueKeyedInboxCredential,
+    type PersonalEmailInboxBinding,
+} from '@helpers/inbox-queue.helpers';
 import { enforceRateLimits } from '@helpers/rateLimit.helpers';
 import { profileRouteWithoutInputCapture, t } from '@routes';
 import { getClaimableRecognitionTemplate } from '@routes/recognition';
+import { makeBadgeTemplate } from './recognition-authoring';
 import { isRecognitionControllerDid } from '../recognition/approvalPolicy';
 import { PUBLISHED_RECOGNITION_TEMPLATE_STATUSES } from '../recognition/approvals';
 import {
@@ -28,7 +37,11 @@ import {
     isRecognitionConsentOrganization,
     revokeRecognitionConnection,
 } from '../recognition/oauth/bindings';
-import { getRecognitionOAuthServer } from '../recognition/oauth/runtime';
+import {
+    getRecognitionOAuthKv,
+    getRecognitionOAuthServer,
+    readRecognitionBrokerKey,
+} from '../recognition/oauth/runtime';
 import { RecognitionConsentRestartError } from '../recognition/oauth/server';
 import { getConfiguredSessionRecognitionGrantId } from '../recognition/scheduleApprovalPolicy';
 import {
@@ -57,6 +70,8 @@ const nextCursor = z.string().optional();
 const PAGE_SIZE = 30;
 const CANDIDATE_PAGE_SIZE = 50;
 const MAX_CANDIDATE_PAGES = 4;
+const PERSONAL_EMAIL_PROPOSAL_PURPOSE = 'learncard:recognition-personal-email:v1';
+const PERSONAL_EMAIL_PROPOSAL_TYPE = 'learncard-recognition-email+jwe';
 
 const recognitionConsentRoute = profileRouteWithoutInputCapture
     .meta({ requiredScope: 'authGrants:write' })
@@ -252,7 +267,163 @@ const canConnectPersonalSend = (actor: ProfileType, authenticatedDid: string): b
     (actor.type === undefined || actor.type === 'person') &&
     RecognitionPersonalProfileIdValidator.safeParse(actor.profileId).success;
 
+const emailEnvelopeInput = z.strictObject({
+    envelope: z
+        .string()
+        .max(8192)
+        .regex(/^[A-Za-z0-9_-]+\.\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u),
+});
+
+const readPersonalEmailProposal = async (
+    envelope: string,
+    actor: ProfileType,
+    authenticatedDid: string
+) => {
+    if (!canConnectPersonalSend(actor, authenticatedDid)) throw unavailableRequest();
+    const brokerKey = readRecognitionBrokerKey();
+    if (!brokerKey) throw unavailableRequest();
+    const key = createHmac('sha256', brokerKey)
+        .update(PERSONAL_EMAIL_PROPOSAL_PURPOSE, 'utf8')
+        .digest();
+
+    let payload: unknown;
+    try {
+        const { plaintext, protectedHeader } = await compactDecrypt(envelope, key, {
+            keyManagementAlgorithms: ['dir'],
+            contentEncryptionAlgorithms: ['A256GCM'],
+        });
+        if (protectedHeader.typ === PERSONAL_EMAIL_PROPOSAL_TYPE) {
+            payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plaintext));
+        }
+    } catch {
+        throw unavailableRequest();
+    }
+
+    const proposal = RecognitionPersonalEmailBadgeEnvelopeValidator.safeParse(payload);
+    if (
+        !proposal.success ||
+        proposal.data.senderDid !== authenticatedDid ||
+        proposal.data.senderProfileId !== actor.profileId ||
+        proposal.data.expiresAt <= Math.floor(Date.now() / 1000)
+    ) {
+        throw unavailableRequest();
+    }
+    const { senderDid: _, recipientEmail, ...review } = proposal.data;
+    return { ...review, recipientEmail: recipientEmail.toLowerCase() };
+};
+
+const emailConfirmationRecord = z.strictObject({
+    proposalDigest: z.string().regex(/^[a-f0-9]{64}$/u),
+    recipient: z.discriminatedUnion('type', [
+        z.object({ type: z.literal('verifiedWallet'), did: z.string() }),
+        z.object({ type: z.literal('claimEmail') }),
+    ]),
+});
+
+const requireEmailConfirmationBinding = async (
+    sender: ProfileType,
+    proposal: Awaited<ReturnType<typeof readPersonalEmailProposal>>
+): Promise<PersonalEmailInboxBinding> => {
+    const kv = getRecognitionOAuthKv();
+    const key =
+        'personal-email-confirmed:' +
+        createHash('sha256')
+            .update(JSON.stringify([sender.did, proposal.proposalId]))
+            .digest('hex');
+    const proposalDigest = createHash('sha256').update(JSON.stringify(proposal)).digest('hex');
+    let saved = await kv.get(key);
+    if (!saved) {
+        const binding = await createPersonalEmailInboxBinding(sender, proposal.recipientEmail);
+        const remaining = proposal.expiresAt - Math.floor(Date.now() / 1000);
+        if (remaining <= 0) throw unavailableRequest();
+        if (
+            await kv.setIfAbsent(
+                key,
+                JSON.stringify({ proposalDigest, recipient: binding.recipient }),
+                remaining
+            )
+        ) {
+            return binding;
+        }
+        saved = await kv.get(key);
+    }
+    if (!saved) throw unavailableRequest();
+    const record = emailConfirmationRecord.safeParse(JSON.parse(saved));
+    if (!record.success || record.data.proposalDigest !== proposalDigest) {
+        throw unavailableRequest();
+    }
+    return {
+        senderDid: sender.did,
+        recipientEmail: proposal.recipientEmail,
+        recipient: record.data.recipient,
+    };
+};
+
 export const recognitionOAuthRouter = t.router({
+    openPersonalEmailProposal: recognitionConsentRoute
+        .input(emailEnvelopeInput)
+        .output(RecognitionPersonalEmailBadgeProposalValidator)
+        .mutation(({ ctx, input }) =>
+            readPersonalEmailProposal(input.envelope, ctx.user.profile, ctx.user.did)
+        ),
+
+    confirmPersonalEmailProposal: recognitionConsentRoute
+        .input(emailEnvelopeInput)
+        .output(z.object({ status: z.enum(['sent', 'emailPending']) }))
+        .mutation(async ({ ctx, input }) => {
+            const sender = ctx.user.profile;
+            const proposal = await readPersonalEmailProposal(input.envelope, sender, ctx.user.did);
+            const binding = await requireEmailConfirmationBinding(sender, proposal);
+            await enforceRateLimits([
+                {
+                    key: `recognitionPersonalEmailSend|${sender.profileId}`,
+                    limit: 10,
+                    windowSeconds: 24 * 60 * 60,
+                    description: 'personal badge emails for this account',
+                },
+            ]);
+            const issuer = getDidWeb(ctx.domain, sender.profileId);
+            const badge = makeBadgeTemplate(
+                {
+                    name: proposal.name,
+                    description: proposal.description,
+                    criteria: { narrative: proposal.description },
+                },
+                issuer
+            );
+            const subject = badge.credentialSubject;
+            if (Array.isArray(subject) || !subject.achievement) throw unavailableRequest();
+
+            // The proposal fixes the issuance body so another confirmation replays the same send.
+            const result = await issueKeyedInboxCredential(
+                sender,
+                {
+                    recipient: { type: 'email', value: binding.recipientEmail },
+                    idempotencyKey: `recognition-personal-email:${proposal.proposalId}`,
+                    credential: {
+                        ...badge,
+                        id: `urn:uuid:${proposal.proposalId}`,
+                        validFrom: new Date((proposal.expiresAt - 10 * 60) * 1000).toISOString(),
+                        credentialSubject: {
+                            ...subject,
+                            achievement: {
+                                ...subject.achievement,
+                                id: `urn:learncard:achievement:${proposal.proposalId}`,
+                                achievementType: 'Badge',
+                            },
+                        },
+                    },
+                },
+                ctx,
+                binding
+            );
+            if (result.status === 'ISSUED' || result.status === 'CLAIMED')
+                return { status: 'sent' };
+            if (result.status === 'PENDING' || result.status === 'DELIVERED')
+                return { status: 'emailPending' };
+            throw unavailableRequest();
+        }),
+
     getConsent: recognitionConsentRoute
         .input(z.object({ request, cursor: organizationId.optional() }))
         .output(

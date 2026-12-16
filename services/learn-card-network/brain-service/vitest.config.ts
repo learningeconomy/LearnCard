@@ -35,6 +35,7 @@ export default createVitestConfig(brainServicePreset, {
             'src/helpers/credentialSubject.helpers.test.ts',
             'src/helpers/inbox-batch.helpers.test.ts',
             'src/helpers/inbox-queue.helpers.test.ts',
+            'src/helpers/inbox-personal-email.helpers.test.ts',
             'src/helpers/campaign-queue.helpers.test.ts',
             'test/campaigns-email.unit.spec.ts',
             'src/accesslayer/campaign/email.test.ts',

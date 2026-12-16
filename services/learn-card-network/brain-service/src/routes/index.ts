@@ -600,6 +600,8 @@ export const publicShareLinkCacheControlHeaders = (
         path =>
             path.startsWith(PUBLIC_SHARE_LINK_ROUTE_PREFIX) ||
             path.startsWith('readableDelivery.') ||
+            path === 'recognitionOAuth.openPersonalEmailProposal' ||
+            path === 'recognitionOAuth.confirmPersonalEmailProposal' ||
             path === 'campaigns.unsubscribe'
     )
         ? { 'Cache-Control': 'private, no-store' }

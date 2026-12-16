@@ -6,16 +6,33 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sha256Hex } from '../../helpers/sha256Hex';
 import RecognitionPersonalSendPage from './RecognitionPersonalSendPage';
 
-const { createBoost, getProfile, login, newCredential, sendBoost, switchedProfile, walletDid } =
-    vi.hoisted(() => ({
-        createBoost: vi.fn(),
-        getProfile: vi.fn(),
-        login: { active: true },
-        newCredential: vi.fn(),
-        sendBoost: vi.fn(),
-        switchedProfile: { did: undefined as string | undefined },
-        walletDid: vi.fn(),
-    }));
+const {
+    createBoost,
+    getProfile,
+    login,
+    newCredential,
+    sendBoost,
+    switchedProfile,
+    openEmail,
+    confirmEmail,
+    getPrimary,
+    getRegistered,
+    setUp,
+    walletDid,
+} = vi.hoisted(() => ({
+    createBoost: vi.fn(),
+    getProfile: vi.fn(),
+    login: { active: true },
+    newCredential: vi.fn(),
+    sendBoost: vi.fn(),
+    openEmail: vi.fn(),
+    confirmEmail: vi.fn(),
+    getPrimary: vi.fn(),
+    getRegistered: vi.fn(),
+    setUp: vi.fn(),
+    walletDid: vi.fn(),
+    switchedProfile: { did: undefined as string | undefined },
+}));
 
 vi.mock('learn-card-base', () => ({
     BoostCategoryOptionsEnum: { socialBadge: 'Social Badge' },
@@ -28,10 +45,23 @@ vi.mock('learn-card-base', () => ({
         use: { switchedDid: () => switchedProfile.did },
     },
     useIsLoggedIn: () => login.active,
+    useSigningAuthority: () => ({ getRegisteredSigningAuthority: setUp }),
     useWallet: () => ({
         initWallet: async () => ({
             id: { did: walletDid },
-            invoke: { createBoost, getProfile, newCredential },
+            invoke: {
+                createBoost,
+                getProfile,
+                newCredential,
+                getPrimaryRegisteredSigningAuthority: getPrimary,
+                getRegisteredSigningAuthorities: getRegistered,
+                getLCNClient: () => ({
+                    recognitionOAuth: {
+                        openPersonalEmailProposal: { mutate: openEmail },
+                        confirmPersonalEmailProposal: { mutate: confirmEmail },
+                    },
+                }),
+            },
         }),
     }),
 }));
@@ -63,6 +93,10 @@ const makeProposal = (overrides: Record<string, unknown> = {}) => ({
 const proposalHash = (proposal = makeProposal()) =>
     '#proposal=' + Buffer.from(JSON.stringify(proposal), 'utf8').toString('base64url');
 
+const emailEnvelope = 'protected..iv.ciphertext.tag';
+const emailHash = '#emailProposal=' + emailEnvelope;
+const recipientEmail = 'taylor@example.com';
+
 const LoginLocation = () => {
     const { pathname, search, hash } = useLocation();
     return <output>{pathname + search + hash}</output>;
@@ -93,6 +127,101 @@ describe('personal Recognition badge send', () => {
         newCredential.mockReturnValue({ name: 'Post-Quantum Cryptography Guide' });
         createBoost.mockResolvedValue('boost-uri');
         sendBoost.mockResolvedValue('sent-boost-uri');
+        const {
+            recipientProfileId: _profile,
+            senderFingerprint: _fingerprint,
+            ...base
+        } = makeProposal();
+        openEmail.mockResolvedValue({ ...base, recipientEmail });
+        getPrimary.mockResolvedValue({ signingAuthority: { endpoint: 'https://signer.test' } });
+        getRegistered.mockResolvedValue([]);
+        confirmEmail.mockResolvedValue({ status: 'emailPending' });
+    });
+
+    it('shows the exact email and sends an inbox claim only after a single confirmation', async () => {
+        const view = openSend(emailHash);
+        const button = await screen.findByRole('button', { name: 'Send badge by email' });
+        expect(openEmail).toHaveBeenCalledWith({ envelope: emailEnvelope }, expect.anything());
+        expect(screen.getByText(recipientEmail)).toBeVisible();
+        expect(screen.getByText('Sends from you')).toBeVisible();
+        expect(getProfile).not.toHaveBeenCalledWith(recipientEmail);
+        expect(confirmEmail).not.toHaveBeenCalled();
+        expect(getPrimary).not.toHaveBeenCalled();
+
+        fireEvent.click(button);
+        fireEvent.click(button);
+        await screen.findByText(/Claim email requested/);
+        expect(confirmEmail).toHaveBeenCalledExactlyOnceWith({ envelope: emailEnvelope });
+        expect(createBoost).not.toHaveBeenCalled();
+        expect(sendBoost).not.toHaveBeenCalled();
+        expect(setUp).not.toHaveBeenCalled();
+        view.unmount();
+        openSend(emailHash);
+        await screen.findByText(/Claim email requested/);
+        expect(confirmEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('sets up the first signing authority only when the sender confirms', async () => {
+        getPrimary.mockResolvedValueOnce(undefined);
+        openSend(emailHash);
+        const button = await screen.findByRole('button', { name: 'Send badge by email' });
+        expect(screen.getByText(/sets up LearnCard’s service as your default/)).toBeVisible();
+        expect(setUp).not.toHaveBeenCalled();
+        fireEvent.click(button);
+        await screen.findByText(/Claim email requested/);
+        expect(setUp).toHaveBeenCalledTimes(1);
+        expect(confirmEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps an email proposal reopenable when the wallet changes during signer setup', async () => {
+        getPrimary.mockResolvedValueOnce(undefined);
+        setUp.mockImplementationOnce(async () => {
+            switchedProfile.did = 'did:web:test:managed';
+        });
+        const view = openSend(emailHash);
+        fireEvent.click(await screen.findByRole('button', { name: 'Send badge by email' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+            'This badge proposal is unavailable.'
+        );
+        expect(setUp).toHaveBeenCalledTimes(1);
+        expect(confirmEmail).not.toHaveBeenCalled();
+
+        view.unmount();
+        switchedProfile.did = undefined;
+        openSend(emailHash);
+        fireEvent.click(await screen.findByRole('button', { name: 'Send badge by email' }));
+        await screen.findByText(/Claim email requested/);
+        expect(confirmEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('preserves existing signing settings when there is no primary signing authority', async () => {
+        getPrimary.mockResolvedValue(undefined);
+        getRegistered.mockResolvedValue([{}]);
+        openSend(emailHash);
+        fireEvent.click(await screen.findByRole('button', { name: 'Send badge by email' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent(/primary signing authority/);
+        expect(setUp).not.toHaveBeenCalled();
+        expect(confirmEmail).not.toHaveBeenCalled();
+    });
+
+    it('handles email offers the network delivered to an existing verified account', async () => {
+        confirmEmail.mockResolvedValue({ status: 'sent' });
+        openSend(emailHash);
+        fireEvent.click(await screen.findByRole('button', { name: 'Send badge by email' }));
+        expect(await screen.findByRole('status')).toHaveTextContent(
+            'Badge sent. The recipient can accept it in LearnCard.'
+        );
+        expect(screen.queryByText(/Claim email requested/)).not.toBeInTheDocument();
+    });
+
+    it('does not unlock the email or allow sending when the authenticated lookup fails', async () => {
+        openEmail.mockRejectedValue(new Error('invalid proposal'));
+        openSend(emailHash);
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+            'This badge proposal is unavailable.'
+        );
+        expect(screen.queryByText(recipientEmail)).not.toBeInTheDocument();
+        expect(confirmEmail).not.toHaveBeenCalled();
     });
 
     it('shows the active issuer and recipient and sends once after confirmation', async () => {

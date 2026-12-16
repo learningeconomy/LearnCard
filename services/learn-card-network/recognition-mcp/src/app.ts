@@ -28,7 +28,7 @@ type CreateRecognitionMcpAppOptions = {
         siteOrigin: string;
         brain: RecognitionSessionDesignBrain;
     };
-    personalSend?: { siteOrigin: string };
+    personalSend?: { siteOrigin: string; brokerKey?: Buffer };
     onEvent?: (level: McpLogLevel, event: McpEvent) => void;
 };
 
@@ -68,7 +68,8 @@ export const createRecognitionMcpApp = ({
         });
     }
 
-    const personal = personalSend && createPersonalBadgePreview(personalSend.siteOrigin);
+    const personal =
+        personalSend && createPersonalBadgePreview(personalSend.siteOrigin, personalSend.brokerKey);
     if (personal) uiResources.push(personal.resource);
     const mcpAuth = createRecognitionMcpAuth(auth);
     const autonomousTool =
