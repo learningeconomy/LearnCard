@@ -1,5 +1,13 @@
 export * from './app';
 export * from './auth';
-export * from './brain';
-export * from './friday-nominations';
-export * from './friday-store';
+export {
+    createRecognitionAuthorBrain,
+    createRecognitionBrain,
+    type RecognitionAuthorBrain,
+    type RecognitionBatchBrain,
+    type RecognitionBinding,
+    type RecognitionBrain,
+    type RecognitionBrainClient,
+    type RecognitionBrainOptions,
+} from './brain';
+export * from './submit-nominations';

@@ -14,7 +14,9 @@ type FetchCall = { url: string; init?: RequestInit };
  */
 const stubFetch = (options?: {
     challengeGate?: Promise<void>;
+    challengeGateForCall?: (call: number) => Promise<void> | undefined;
     challenges?: string[];
+    challengesForCall?: (call: number) => string[];
     failHealthWith401Times?: number;
     healthGate?: Promise<void>;
 }) => {
@@ -49,10 +51,16 @@ const stubFetch = (options?: {
                 if (challengeCallCount === 1) markChallengeRequested();
                 if (challengeCallCount === 2) markSecondChallengeRequested();
                 if (options?.challengeGate) await options.challengeGate;
+                await options?.challengeGateForCall?.(challengeCallCount);
 
                 return new Response(
                     JSON.stringify(
-                        Array.from({ length: size }, () => ({ result: { data: challenges } }))
+                        Array.from({ length: size }, () => ({
+                            result: {
+                                data:
+                                    options?.challengesForCall?.(challengeCallCount) ?? challenges,
+                            },
+                        }))
                     ),
                     { status: 200, headers: { 'content-type': 'application/json' } }
                 );
@@ -202,6 +210,64 @@ describe('getClient challenge fetching', () => {
         challengeGate.resolve();
 
         await expect(request).rejects.toThrow('Challenge refill returned no challenges');
+    });
+
+    it('refreshes an aged pool before sending another authenticated request', async () => {
+        let now = 1_000;
+        const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            const { calls, challengeCalls } = stubFetch({
+                challengesForCall: call => [`challenge-${call}-a`, `challenge-${call}-b`],
+            });
+            const client = await getClient(
+                'https://example.com/api',
+                async challenge => `jwt:${challenge ?? ''}`
+            );
+
+            await client.utilities.healthCheck.query();
+            now += 4 * 60 * 1000;
+            await client.utilities.healthCheck.query();
+
+            expect(challengeCalls()).toHaveLength(2);
+            const requests = calls.filter(call => call.url.includes('healthCheck'));
+            expect(requests).toHaveLength(2);
+            expect(new Headers(requests[1].init?.headers).get('authorization')).toBe(
+                'Bearer jwt:challenge-2-b'
+            );
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('counts refill transport time and shares the next aged-pool refill', async () => {
+        let now = 1_000;
+        const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            const firstGate = Promise.withResolvers<void>();
+            const secondGate = Promise.withResolvers<void>();
+            const { challengeCalls, challengeRequested, secondChallengeRequested } = stubFetch({
+                challengeGateForCall: call => (call === 1 ? firstGate.promise : secondGate.promise),
+            });
+            const client = await getClient(
+                'https://example.com/api',
+                async challenge => `jwt:${challenge ?? ''}`
+            );
+            const first = client.utilities.healthCheck.query();
+            await challengeRequested;
+            now += 3 * 60 * 1000;
+            firstGate.resolve();
+            await first;
+
+            now += 60 * 1000;
+            const next = client.utilities.healthCheck.query();
+            await secondChallengeRequested;
+            const concurrent = client.utilities.healthCheck.query();
+            secondGate.resolve();
+            await Promise.all([next, concurrent]);
+            expect(challengeCalls()).toHaveLength(2);
+        } finally {
+            clock.mockRestore();
+        }
     });
 
     it('refetches challenges after a 401 and retries the request', async () => {

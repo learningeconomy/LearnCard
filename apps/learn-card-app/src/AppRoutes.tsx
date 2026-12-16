@@ -63,6 +63,7 @@ const BoostAFriendPage = lazyWithRetry(() => import('./pages/boostAFriend/BoostA
 const SkillsPage = lazyWithRetry(() => import('./pages/skills/SkillsPage'));
 const AiInsights = lazyWithRetry(() => import('./pages/ai-insights/AiInsights'));
 const HcpPage = lazyWithRetry(() => import('./pages/hcp/HcpPage'));
+const YourInfoPage = lazyWithRetry(() => import('./pages/hcp/your-info/YourInfoPage'));
 const HcpConnectPage = lazyWithRetry(() => import('./pages/hcp/HcpConnectPage'));
 const ConnectAppPage = lazyWithRetry(() => import('./pages/hcp/ConnectAppPage'));
 const AppDetailPage = lazyWithRetry(
@@ -109,6 +110,11 @@ const RecognitionBatchReviewPage = lazyWithRetry(
 );
 const RecognitionConnectPage = lazyWithRetry(
     () => import('./pages/recognition/RecognitionConnectPage')
+);
+const RecognitionScheduleApprovalSettingsPage = lazyWithRetry(() =>
+    import('./pages/recognition/RecognitionScheduleApprovalSettings').then(module => ({
+        default: module.RecognitionScheduleApprovalSettingsPage,
+    }))
 );
 const ApproveAccount = lazyWithRetry(() => import('./pages/approveAccount/ApproveAccount'));
 
@@ -228,7 +234,8 @@ const PrivateRoute = ({
                     : path === '/notifications'
                       ? '/login?redirectTo=%2Fnotifications'
                       : path === '/recognition/review/:batchId' ||
-                          path === '/recognition/claim/:draftId'
+                          path === '/recognition/claim/:draftId' ||
+                          path === '/recognition/approval-settings'
                         ? '/login?redirectTo=' +
                           encodeURIComponent(location.pathname + location.hash)
                         : path === '/account/secure'
@@ -236,6 +243,7 @@ const PrivateRoute = ({
                           : path === '/hcp' ||
                               path === '/hcp/connect' ||
                               path === APP_DETAIL_ROUTE ||
+                              path === '/privacy-and-data/my-info' ||
                               path === '/connect-app' ||
                               path === '/recognition/connect'
                             ? `/login?redirectTo=${encodeURIComponent(location.pathname + location.search)}`
@@ -540,6 +548,17 @@ export const Routes: React.FC = () => {
                         />
                         {hcpEnabled && (
                             <Route
+                                path="/privacy-and-data/my-info"
+                                element={
+                                    <PrivateRoute
+                                        path="/privacy-and-data/my-info"
+                                        component={YourInfoPage}
+                                    />
+                                }
+                            />
+                        )}
+                        {hcpEnabled && (
+                            <Route
                                 path="/hcp"
                                 element={<PrivateRoute path="/hcp" component={HcpPage} />}
                             />
@@ -678,6 +697,15 @@ export const Routes: React.FC = () => {
                                 <PrivateRoute
                                     path="/recognition/review/:batchId"
                                     component={RecognitionBatchReviewPage}
+                                />
+                            }
+                        />
+                        <Route
+                            path="/recognition/approval-settings"
+                            element={
+                                <PrivateRoute
+                                    path="/recognition/approval-settings"
+                                    component={RecognitionScheduleApprovalSettingsPage}
                                 />
                             }
                         />

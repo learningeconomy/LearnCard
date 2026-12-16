@@ -17,10 +17,27 @@ import {
 } from './approvals';
 import { getRecognitionApprovalDelegate, isRecognitionControllerDid } from './approvalPolicy';
 import type { RecognitionBatch } from './batches';
+import { getConfiguredSessionRecognitionGrantId } from './scheduleApprovalPolicy';
 
 type RecognitionNotification =
     | { type: 'RECOGNITION_REVIEW_PENDING'; batchId: string }
+    | { type: 'RECOGNITION_AUTOMATIC_APPROVALS'; batchId: string }
     | { type: 'RECOGNITION_CLAIM_READY'; draftId: string };
+
+const notificationMessages = {
+    RECOGNITION_REVIEW_PENDING: {
+        title: 'Badge nomination ready to review',
+        body: 'Open LearnCard to review the nomination.',
+    },
+    RECOGNITION_AUTOMATIC_APPROVALS: {
+        title: 'Friday badge nominations approved automatically',
+        body: 'Open LearnCard to view the approved nominations.',
+    },
+    RECOGNITION_CLAIM_READY: {
+        title: 'Your badge is ready to claim',
+        body: 'Open LearnCard to claim your badge.',
+    },
+};
 
 const finishEnqueue = `
     if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
@@ -44,8 +61,7 @@ const queueOnce = async (
     const ttl = remainingSeconds();
     if (ttl <= 0) return false;
 
-    const isReview = event.type === 'RECOGNITION_REVIEW_PENDING';
-    const eventId = isReview ? event.batchId : event.draftId;
+    const eventId = 'batchId' in event ? event.batchId : event.draftId;
     const digest = createHash('sha256')
         .update(JSON.stringify([domain, event.type, eventId, recipientProfileId]))
         .digest('hex');
@@ -56,16 +72,12 @@ const queueOnce = async (
         type: event.type,
         to: { did: getDidWeb(domain, recipientProfileId), profileId: recipientProfileId },
         from: { did: getDidWeb(domain, issuerProfileId), profileId: issuerProfileId },
-        message: {
-            title: isReview ? 'Badge nomination ready to review' : 'Your badge is ready to claim',
-            body: isReview
-                ? 'Open LearnCard to review the nomination.'
-                : 'Open LearnCard to claim your badge.',
-        },
+        message: notificationMessages[event.type],
         data: {
-            metadata: isReview
-                ? { recognitionBatchId: event.batchId }
-                : { recognitionDraftId: event.draftId },
+            metadata:
+                'batchId' in event
+                    ? { recognitionBatchId: event.batchId }
+                    : { recognitionDraftId: event.draftId },
         },
     };
 
@@ -102,7 +114,9 @@ const queueOnce = async (
     }
 };
 
-const getNotificationPolicy = (batch: RecognitionBatch): 'tutor' | 'friday' | undefined => {
+const getNotificationPolicy = (
+    batch: RecognitionBatch
+): 'tutor' | 'friday' | 'session' | undefined => {
     const {
         RECOGNITION_NOTIFICATION_GRANT_ID: tutorGrantId,
         RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID: tutorLearnerProfileId,
@@ -126,6 +140,9 @@ const getNotificationPolicy = (batch: RecognitionBatch): 'tutor' | 'friday' | un
 
     // Only the dedicated grant identifies scheduled batches at the authenticated assembly boundary.
     if (fridayGrantId && batch.grantId === fridayGrantId) return 'friday';
+    if (batch.grantId === getConfiguredSessionRecognitionGrantId() && batch.drafts.length === 1) {
+        return 'session';
+    }
     return undefined;
 };
 
@@ -182,11 +199,56 @@ export const queueRecognitionReviewPending = async (
     }
 };
 
+/** The batch ID leads to the signed-in approval list without exposing nominees in push. */
+export const queueRecognitionAutomaticApprovalNotice = async (
+    batch: RecognitionBatch,
+    approvals: readonly RecognitionApproval[],
+    domain: string
+): Promise<boolean> => {
+    if (getNotificationPolicy(batch) !== 'friday' || !approvals.length) return true;
+
+    try {
+        const issuer = await getProfileByProfileId(batch.issuerProfileId);
+        if (
+            !issuer ||
+            !isRecognitionControllerDid(issuer.did) ||
+            !(await isAuthGrantAssociatedWithProfile(batch.grantId, issuer.profileId))
+        ) {
+            return false;
+        }
+
+        const recipients = new Map(
+            batch.drafts.map(draft => [draft.draftId, transformProfileId(draft.recipientProfileId)])
+        );
+        const hasAutomaticApproval = approvals.some(
+            approval =>
+                isIdentityBoundRecognitionApproval(approval) &&
+                approval.issuerProfileId === issuer.profileId &&
+                approval.issuerDid === issuer.did &&
+                approval.grantId === batch.grantId &&
+                approval.automaticApproval?.batchId === batch.batchId &&
+                recipients.get(approval.draftId) === approval.recipientProfileId
+        );
+        if (!hasAutomaticApproval) return false;
+
+        return await queueOnce(
+            { type: 'RECOGNITION_AUTOMATIC_APPROVALS', batchId: batch.batchId },
+            domain,
+            issuer.profileId,
+            issuer.profileId,
+            batch.expiresAt
+        );
+    } catch {
+        console.warn('Recognition automatic approval notification identity lookup failed');
+        return false;
+    }
+};
+
 export const queueRecognitionClaimReady = async (
     batch: RecognitionBatch,
     approval: RecognitionApproval,
     domain: string
-): Promise<void> => {
+): Promise<boolean> => {
     if (
         !getNotificationPolicy(batch) ||
         !isIdentityBoundRecognitionApproval(approval) ||
@@ -198,7 +260,7 @@ export const queueRecognitionClaimReady = async (
                 transformProfileId(draft.recipientProfileId) === approval.recipientProfileId
         )
     ) {
-        return;
+        return true;
     }
 
     try {
@@ -210,10 +272,10 @@ export const queueRecognitionClaimReady = async (
             issuer?.did !== approval.issuerDid ||
             !isApprovedRecognitionRecipient(approval, recipient)
         ) {
-            return;
+            return false;
         }
 
-        await queueOnce(
+        return await queueOnce(
             { type: 'RECOGNITION_CLAIM_READY', draftId: approval.draftId },
             domain,
             approval.issuerProfileId,
@@ -222,5 +284,6 @@ export const queueRecognitionClaimReady = async (
         );
     } catch {
         console.warn('Recognition claim notification identity lookup failed');
+        return false;
     }
 };

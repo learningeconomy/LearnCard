@@ -1,5 +1,21 @@
 # @learncard/app-store-demo-lore-card
 
+## 0.0.66
+
+### Patch Changes
+
+- Updated dependencies [[`c25ee4aa81793c6b623fdca4e28b913113e30ca6`](https://github.com/learningeconomy/LearnCard/commit/c25ee4aa81793c6b623fdca4e28b913113e30ca6)]:
+    - @learncard/partner-connect@1.0.6
+    - @learncard/init@5.0.2
+
+## 0.0.65
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@5.0.1
+    - @learncard/partner-connect@1.0.5
+
 ## 0.0.64
 
 ### Patch Changes

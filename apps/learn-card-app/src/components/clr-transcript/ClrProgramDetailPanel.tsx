@@ -36,7 +36,17 @@ const ClrProgramDetailPanel: React.FC<{
     adminMode?: boolean;
     issuerName?: string;
     issuerLogo?: string;
-}> = ({ program, boost, model, onSelectRecord, adminMode = false, issuerName, issuerLogo }) => {
+    endorsementSection?: React.ReactNode;
+}> = ({
+    program,
+    boost,
+    model,
+    onSelectRecord,
+    adminMode = false,
+    issuerName,
+    issuerLogo,
+    endorsementSection,
+}) => {
     const record = model.records.find(candidate => candidate.id === program.sourceCredentialId);
     const { closeModal } = useModal();
     const [resultsOpen, setResultsOpen] = useState(true);
@@ -113,6 +123,7 @@ const ClrProgramDetailPanel: React.FC<{
                 )}
 
                 <ClrRecordDetails record={record} />
+                {endorsementSection}
 
                 {relationships.length > 0 && (
                     <div className="bg-white shadow-box-bottom rounded-2xl p-4">

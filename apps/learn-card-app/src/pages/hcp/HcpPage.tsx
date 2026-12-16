@@ -29,19 +29,32 @@ const tabLabel = (tab: HcpTab): string => {
     }
 };
 
-export const HcpHeader: React.FC<{ title: string; subtitle?: string }> = ({ title, subtitle }) => {
+export const HcpHeader: React.FC<{ title: string; subtitle?: string; backLabel?: string }> = ({
+    title,
+    subtitle,
+    backLabel,
+}) => {
     const navigate = useNavigate();
     return (
         <header className="mb-5">
             <button
                 type="button"
-                aria-label={m['common.back']()}
+                aria-label={backLabel ? undefined : m['common.back']()}
                 onClick={() =>
                     window.history.length > 1 ? navigate(-1) : navigate('/privacy-and-data')
                 }
-                className="mb-3 text-grayscale-700"
+                className={
+                    backLabel
+                        ? 'mb-2 min-h-11 flex items-center gap-1 text-sm font-medium text-grayscale-600'
+                        : 'mb-3 text-grayscale-700'
+                }
             >
-                <AppIcon icon={arrowBackOutline} className="text-2xl" />
+                <AppIcon
+                    icon={arrowBackOutline}
+                    className={backLabel ? 'text-[22px]' : 'text-2xl'}
+                    aria-hidden={backLabel ? 'true' : undefined}
+                />
+                {backLabel}
             </button>
             <h1 className="text-[22px] font-semibold text-grayscale-900 mb-1">{title}</h1>
             {subtitle && <p className="text-sm text-grayscale-600">{subtitle}</p>}

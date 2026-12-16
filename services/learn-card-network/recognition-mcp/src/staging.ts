@@ -22,6 +22,7 @@ export type RecognitionStagingConfig = {
     grantId: string;
     brainToken: string;
     boostId: string;
+    sessionRecipientProfileId?: string;
 };
 
 export const readRecognitionStagingConfig = (env: NodeJS.ProcessEnv): RecognitionStagingConfig => {
@@ -65,6 +66,17 @@ export const readRecognitionStagingConfig = (env: NodeJS.ProcessEnv): Recognitio
         throw new TypeError('Set a badge template UUID in RECOGNITION_PILOT_BOOST_ID');
     }
 
+    const sessionRecipientProfileId = env.RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID;
+    if (
+        sessionRecipientProfileId !== undefined &&
+        (/\s/u.test(sessionRecipientProfileId) ||
+            !RecognitionDraftInputValidator.shape.recipientProfileId.safeParse(
+                sessionRecipientProfileId
+            ).success)
+    ) {
+        throw new TypeError('Set a profile ID in RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID');
+    }
+
     return {
         resourceUrl: resource.href,
         issuerUrl,
@@ -77,6 +89,7 @@ export const readRecognitionStagingConfig = (env: NodeJS.ProcessEnv): Recognitio
         grantId: requireValue('RECOGNITION_PILOT_GRANT_ID'),
         brainToken: requireValue('RECOGNITION_PILOT_BRAIN_TOKEN'),
         boostId,
+        ...(sessionRecipientProfileId ? { sessionRecipientProfileId } : {}),
     };
 };
 
@@ -150,6 +163,13 @@ export const createRecognitionStagingApp = (config: RecognitionStagingConfig) =>
             },
         },
         batchReview: { brain, siteOrigin: config.siteOrigin },
+        sessionAward: config.sessionRecipientProfileId
+            ? {
+                  grantId: config.grantId,
+                  boostId: config.boostId,
+                  recipientProfileId: config.sessionRecipientProfileId,
+              }
+            : undefined,
     });
 
     const app = express();

@@ -29,7 +29,9 @@ This adds source selection to the existing **LearnCard Debug sign-in/credential 
 2. In GitHub, create the `devicefarm-smoke-staging` environment and permit deployments from the `main` branch only. Set `DEVICEFARM_SMOKE_ROLE_ARN` and set `DEVICEFARM_PROJECT_ARN` if using a different project ID from the template default. Supply the existing development signing inputs used by the workflow, including the match access, Apple API key, and app and team variables. See the **Build XCUITest IPA and test runner** step for the full list.
 3. Run **Native smoke (AWS Device Farm)** from **Actions** using `main`. Review the Android, iOS, and **Smoke summary** jobs. The summary reports the pool ARN and confirms deletion when Device Farm no longer finds that pool.
 
-Scheduled runs and the default dispatch request a one-hour OIDC session. Jobs request six hours for repeated tests or when Android runs both frameworks in sequence, leaving time to delete the temporary device pool.
+Jobs request a six-hour OIDC session so one retry and temporary pool cleanup can finish even when Device Farm is slow.
+
+Each platform retries its first failed Device Farm sample once using the same build and device pool. A pass on retry is reported as flaky, with a count in the run summary and Slack; both attempts and their evidence are retained in the GitHub artifacts. A second failure remains a failure. With multiple repeats or Android frameworks, the platform has one retry total; later failures remain failures. Build, upload, device-selection, and pool-creation errors happen before a sample can be retried and remain infrastructure failures. Pool cleanup must still succeed for the job to pass. Flaky counts are recorded per workflow run in the summary and result artifact; no long-term aggregate is maintained.
 
 ## Build and cache timings
 
@@ -54,5 +56,9 @@ After the reporting change reaches `main`, verify a green combined run and a rev
 ## Recovering an interrupted run
 
 A runner can be stopped before it reaches its in-process cleanup. Use the job log to locate the scheduled run ARN and the temporary pool ARN. Pools created by the workflow are named `lc-smoke-<platform>-<github-run-id>-<attempt>`. In the pilot project, stop any still-active run for that dispatch and wait for it to finish before deleting its exact temporary pool. Confirm the pool is absent afterward.
+
+If a schedule request fails ambiguously without returning a run ARN, Device Farm may still have accepted it. The workflow retains the pool and fails rather than starting another run. Find runs associated with that exact pool and dispatch in the pilot project, confirm they are terminal (stop and wait if needed), then delete that pool and confirm deletion. If a known run cannot be confirmed stopped, follow the same recovery steps using its reported ARN.
+
+Stop confirmation allows up to five minutes for device teardown. ScheduleRun uses a single AWS CLI request so a definitive `ArgumentException` or `LimitExceededException` response can safely be treated as a rejection; other errors and missing run ARNs remain ambiguous and require the recovery procedure above.
 
 A recovery job that can reconcile abandoned pools after timeout or cancellation is a follow-on. Keep recovery scoped to the exact run and pool, so it cannot remove a pool belonging to another dispatch.

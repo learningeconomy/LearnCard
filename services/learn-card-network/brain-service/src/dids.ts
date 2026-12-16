@@ -157,21 +157,20 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
     });
 
     fastify.get('/users/:profileId/did.json', async (request, reply) => {
-        const { profileId } = request.params as { profileId: string };
+        const { profileId: requestedProfileId } = request.params as { profileId: string };
 
-        const cachedResult = await getDidDocForProfile(profileId);
-
-        if (cachedResult) return reply.send(cachedResult);
-
-        await _sodium.ready;
-        const sodium = _sodium;
-
-        const learnCard = await getEmptyLearnCard();
-
-        const profile = await getProfileByProfileId(profileId);
-
+        let profile = await getProfileByProfileId(requestedProfileId);
+        if (!profile && /%3a/i.test(requestedProfileId)) {
+            // Fastify has decoded the URL once. An escaped stored ID can still contain
+            // %3A; restore only colons before the existing lookup normalizes it. Keep
+            // the original lookup first so literal percent-containing IDs retain priority.
+            profile = await getProfileByProfileId(requestedProfileId.replace(/%3a/gi, ':'));
+        }
         if (!profile) return reply.status(404).send();
 
+        // Use the persisted ID verbatim, as the invalidation callers do. Legacy URL
+        // spellings must not select their old cache entries or bypass profile existence.
+        const profileId = profile.profileId;
         const domainName: string = request.hostname || (request as any).requestContext.domainName;
         const _domain =
             !domainName || environment.IS_OFFLINE
@@ -179,10 +178,18 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
                 : domainName.replace(/:/g, '%3A');
 
         const domain = environment.DOMAIN_NAME || _domain;
+        const did = getDidWeb(domain, profileId);
+        const cachedResult = await getDidDocForProfile(profileId);
+
+        // A legacy encoded alias can occupy a different profile's canonical key.
+        if (cachedResult?.id === did) return reply.send(cachedResult);
+
+        await _sodium.ready;
+        const sodium = _sodium;
+        const learnCard = await getEmptyLearnCard();
 
         const didDoc = await learnCard.invoke.resolveDid(profile.did);
         const key = profile.did.split(':')[2];
-        const did = getDidWeb(domain, profile.profileId);
 
         const replacedDoc = JSON.parse(
             JSON.stringify(didDoc).replaceAll(profile.did, did).replaceAll(`#${key}`, '#owner')

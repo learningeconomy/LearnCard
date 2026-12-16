@@ -65,6 +65,19 @@ export const installNetwork = async (page: Page): Promise<TrpcMock> => {
             bugReportsEnabled: true,
             isMinor: false,
         }));
+        // The Your info card (LC-2462) reads hcp.v1.entries.list on Privacy & Data, and that
+        // read can share a brain batch with contracts.getAllContractRequestsForProfile.
+        // Without a default the batch falls through to the HAR and is aborted, which
+        // leaves Pending invitations on its error state. Specs can still override it.
+        trpc.on(
+            'hcp.v1.entries.list',
+            () =>
+                ({
+                    subject: { id: 'did:key:mock-hcp-subject' },
+                    entries: [],
+                    truncated: false,
+                }) satisfies BrainOutputs['hcp']['v1']['entries']['list']
+        );
         await trpc.install();
     }
 

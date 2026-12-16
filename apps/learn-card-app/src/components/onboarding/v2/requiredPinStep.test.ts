@@ -6,6 +6,7 @@ import {
     saveRequiredPin,
     REQUIRED_PIN_SAVE_TIMEOUT_MS,
     REQUIRED_PIN_SKIP_AFTER_ERRORS,
+    shouldOfferProtectStep,
 } from './requiredPinStep';
 import { waitForEscrowEnrollment } from './waitForEscrowEnrollment';
 
@@ -127,5 +128,22 @@ describe('decideOnboardingPinStep', () => {
                     ),
             })
         ).resolves.toBe(false);
+    });
+});
+
+describe('shouldOfferProtectStep', () => {
+    const base = { recoverySupported: true, recoveryMethodCount: 0, escrowEnrolled: false };
+
+    it('asks an account with no escrow and no recovery method', () => {
+        expect(shouldOfferProtectStep(base)).toBe(true);
+    });
+
+    it.each([
+        ['escrow is enrolled', { escrowEnrolled: true }],
+        ['a recovery method exists', { recoveryMethodCount: 1 }],
+        ['the method count is still loading', { recoveryMethodCount: null }],
+        ['recovery is unsupported', { recoverySupported: false }],
+    ])('does not ask when %s', (_label, override) => {
+        expect(shouldOfferProtectStep({ ...base, ...override })).toBe(false);
     });
 });

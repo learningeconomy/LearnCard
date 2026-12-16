@@ -67,6 +67,15 @@ const IdentifierGroup = ({
         </section>
     );
 
+const InlineDetails = ({ title, children }: { title: string; children: React.ReactNode }) => (
+    <details>
+        <summary className="cursor-pointer rounded-[20px] text-sm font-semibold text-grayscale-900 focus-visible:outline-emerald-600">
+            {title}
+        </summary>
+        <div className="mt-4">{children}</div>
+    </details>
+);
+
 /** Displays supplied child-record facts without borrowing claims from its transcript publisher. */
 export const ClrRecordDetails = ({
     record,
@@ -139,6 +148,33 @@ export const ClrRecordDetails = ({
         !hasIdentifiers
     )
         return null;
+
+    const criteriaContent = hasCriteria && (
+        <div className="space-y-v3-2">
+            {criteria?.narrative?.value && (
+                <p className="whitespace-pre-wrap wrap-break-word text-sm leading-relaxed text-grayscale-700">
+                    {criteria.narrative.value}
+                </p>
+            )}
+            {criteriaUrl ? (
+                <a
+                    href={criteriaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-sm text-grayscale-700 underline underline-offset-2 focus-visible:outline-emerald-600"
+                >
+                    {m['clrTranscript.details.viewCriteria']()}
+                </a>
+            ) : criteria?.id?.value ? (
+                <dl>
+                    <DetailRow label={m['clrTranscript.details.criteriaReference']()}>
+                        {criteria.id.value}
+                    </DetailRow>
+                </dl>
+            ) : null}
+        </div>
+    );
+    const AdditionalDetails = drawer ? ClrRecordDrawerSection : InlineDetails;
 
     return (
         <div
@@ -228,40 +264,25 @@ export const ClrRecordDetails = ({
                     </div>
                 </ClrRecordDrawerSection>
             )}
-            {hasCriteria && (
-                <section className="space-y-v3-2">
-                    <h3 className="text-base font-semibold text-grayscale-900">
-                        {m['clrTranscript.details.criteria']()}
-                    </h3>
-                    {criteria?.narrative?.value && (
-                        <p className="whitespace-pre-wrap wrap-break-word text-sm leading-relaxed text-grayscale-600">
-                            {criteria.narrative.value}
-                        </p>
-                    )}
-                    {criteriaUrl ? (
-                        <a
-                            href={criteriaUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-sm text-grayscale-700 underline underline-offset-2 focus-visible:outline-emerald-600"
-                        >
-                            {m['clrTranscript.details.viewCriteria']()}
-                        </a>
-                    ) : criteria?.id?.value ? (
-                        <dl>
-                            <DetailRow label={m['clrTranscript.details.criteriaReference']()}>
-                                {criteria.id.value}
-                            </DetailRow>
-                        </dl>
-                    ) : null}
-                </section>
-            )}
+            {hasCriteria &&
+                (drawer ? (
+                    <ClrRecordDrawerSection title={m['clrTranscript.details.criteria']()}>
+                        {criteriaContent}
+                    </ClrRecordDrawerSection>
+                ) : (
+                    <section className="space-y-v3-2">
+                        <h3 className="text-base font-semibold text-grayscale-900">
+                            {m['clrTranscript.details.criteria']()}
+                        </h3>
+                        {criteriaContent}
+                    </section>
+                ))}
             {hasAdditional && (
-                <details className="group">
-                    <summary className="cursor-pointer rounded-[20px] text-sm font-semibold text-grayscale-900 focus-visible:outline-emerald-600">
-                        {m['clrTranscript.details.additionalDetails']()}
-                    </summary>
-                    <div className="mt-4 space-y-v3-4">
+                <AdditionalDetails
+                    title={m['clrTranscript.details.additionalDetails']()}
+                    defaultOpen={false}
+                >
+                    <div className="space-y-v3-4">
                         <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             {metadata.map(({ label, field }) => (
                                 <DetailRow key={label} label={label}>
@@ -304,7 +325,7 @@ export const ClrRecordDetails = ({
                             />
                         )}
                     </div>
-                </details>
+                </AdditionalDetails>
             )}
         </div>
     );

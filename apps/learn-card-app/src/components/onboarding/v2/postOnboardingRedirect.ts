@@ -20,3 +20,16 @@ export const resolvePostOnboardingRedirect = (pendingRedirect: unknown): string 
 
     return trimmed;
 };
+
+export const resolveRecognitionConsentAfterOnboarding = (
+    pathname: string,
+    search: string
+): string | null => {
+    if (pathname !== '/login') return null;
+
+    const destinations = new URLSearchParams(search).getAll('redirectTo');
+    if (destinations.length !== 1) return null;
+
+    const path = resolvePostOnboardingRedirect(destinations[0]);
+    return path && /^\/recognition\/connect\?request=[A-Za-z0-9_-]{43}$/u.test(path) ? path : null;
+};

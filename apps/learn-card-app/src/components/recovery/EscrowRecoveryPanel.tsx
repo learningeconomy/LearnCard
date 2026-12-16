@@ -8,7 +8,7 @@ import {
     shieldCheckmarkOutline,
     mailOutline,
 } from 'learn-card-base/icons/ionicons';
-import type { KeyDerivationStrategy } from '@learncard/types';
+import { EscrowSharedContactError, type KeyDerivationStrategy } from '@learncard/types';
 import {
     EscrowHoldRestartThrottledError,
     type EscrowRecoveryExpectations,
@@ -169,6 +169,9 @@ export const EscrowRecoveryPanel = ({
     const [loading, setLoading] = useState(false);
     const [finishing, setFinishing] = useState(false);
     const [error, setError] = useState('');
+    // LC-2485: the reset was refused because the school address is now shared; the 7-day
+    // option cannot work for this account, so it is hidden.
+    const [sharedContact, setSharedContact] = useState(false);
     const [notice, setNotice] = useState('');
     const [now, setNow] = useState(Date.now());
     const storageAvailable = isEscrowRecoveryStorageAvailable();
@@ -393,6 +396,10 @@ export const EscrowRecoveryPanel = ({
         try {
             await action();
         } catch (cause) {
+            if (cause instanceof EscrowSharedContactError) {
+                setSharedContact(true);
+                return;
+            }
             logRecoveryError('recovery.action.failed', cause);
             const message = cause instanceof Error ? cause.message.toLowerCase() : '';
             setError(
@@ -667,336 +674,350 @@ export const EscrowRecoveryPanel = ({
                     Try Again
                 </button>
             )}
-            {pending
-                ? (() => {
-                      if (
-                          statusFailed ||
-                          ((pending.requiresConfirmation || loading) &&
-                              verifiedHoldId !== pending.holdId)
-                      ) {
-                          return (
-                              <button
-                                  className={button}
-                                  disabled={!statusFailed || loading}
-                                  onClick={() => {
-                                      setVerifiedHoldId(undefined);
-                                      void run(async () => {
-                                          await checkStatus();
-                                      });
-                                  }}
-                              >
-                                  {!statusFailed || loading ? spinner('Checking...') : 'Try Again'}
-                              </button>
-                          );
-                      }
-                      if (pending.requiresConfirmation && !confirmed) {
-                          return (
-                              <div className="space-y-v3-5 animate-fade-in-up">
-                                  <div className="rounded-2xl border border-grayscale-200 bg-white p-5 space-y-v3-5">
-                                      <div className="flex items-center gap-3">
-                                          <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-amber-50 text-amber-600">
-                                              <AppIcon icon={mailOutline} className="text-xl" />
-                                          </div>
-                                          <div>
-                                              <h3 className="text-base font-semibold text-grayscale-900">
-                                                  {m['recovery.confirmCode.title']()}
-                                              </h3>
-                                              <p className="text-sm text-grayscale-600">
-                                                  {m['recovery.confirmCode.description']()}
-                                              </p>
-                                          </div>
-                                      </div>
+            {pending ? (
+                (() => {
+                    if (
+                        statusFailed ||
+                        ((pending.requiresConfirmation || loading) &&
+                            verifiedHoldId !== pending.holdId)
+                    ) {
+                        return (
+                            <button
+                                className={button}
+                                disabled={!statusFailed || loading}
+                                onClick={() => {
+                                    setVerifiedHoldId(undefined);
+                                    void run(async () => {
+                                        await checkStatus();
+                                    });
+                                }}
+                            >
+                                {!statusFailed || loading ? spinner('Checking...') : 'Try Again'}
+                            </button>
+                        );
+                    }
+                    if (pending.requiresConfirmation && !confirmed) {
+                        return (
+                            <div className="space-y-v3-5 animate-fade-in-up">
+                                <div className="rounded-2xl border border-grayscale-200 bg-white p-5 space-y-v3-5">
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-amber-50 text-amber-600">
+                                            <AppIcon icon={mailOutline} className="text-xl" />
+                                        </div>
+                                        <div>
+                                            <h3 className="text-base font-semibold text-grayscale-900">
+                                                {m['recovery.confirmCode.title']()}
+                                            </h3>
+                                            <p className="text-sm text-grayscale-600">
+                                                {m['recovery.confirmCode.description']()}
+                                            </p>
+                                        </div>
+                                    </div>
 
-                                      {emailSenderNote('code')}
+                                    {emailSenderNote('code')}
 
-                                      <div className="flex justify-center py-2">
-                                          <RecoveryPinInput
-                                              length={8}
-                                              variant="code"
-                                              value={codeInput}
-                                              onChange={val => {
-                                                  setCodeInput(val);
-                                                  setCodeError('');
-                                              }}
-                                              onComplete={code => void handleConfirmCode(code)}
-                                              disabled={confirming}
-                                              error={!!codeError}
-                                          />
-                                      </div>
+                                    <div className="flex justify-center py-2">
+                                        <RecoveryPinInput
+                                            length={8}
+                                            variant="code"
+                                            value={codeInput}
+                                            onChange={val => {
+                                                setCodeInput(val);
+                                                setCodeError('');
+                                            }}
+                                            onComplete={code => void handleConfirmCode(code)}
+                                            disabled={confirming}
+                                            error={!!codeError}
+                                        />
+                                    </div>
 
-                                      {codeError && (
-                                          <p className="text-sm text-red-600 text-center">
-                                              {codeError}
-                                          </p>
-                                      )}
-                                      {confirming && (
-                                          <div className="flex justify-center">
-                                              {spinner(m['recovery.confirmCode.confirming']())}
-                                          </div>
-                                      )}
-                                      {resendNotice && !codeError && (
-                                          <p className="text-sm text-emerald-600 text-center">
-                                              {resendNotice}
-                                          </p>
-                                      )}
+                                    {codeError && (
+                                        <p className="text-sm text-red-600 text-center">
+                                            {codeError}
+                                        </p>
+                                    )}
+                                    {confirming && (
+                                        <div className="flex justify-center">
+                                            {spinner(m['recovery.confirmCode.confirming']())}
+                                        </div>
+                                    )}
+                                    {resendNotice && !codeError && (
+                                        <p className="text-sm text-emerald-600 text-center">
+                                            {resendNotice}
+                                        </p>
+                                    )}
 
-                                      <button
-                                          onClick={() => void handleResendCode()}
-                                          disabled={resending || confirming}
-                                          className="w-full py-2.5 text-sm text-grayscale-600 hover:text-grayscale-900 transition-colors disabled:opacity-40"
-                                      >
-                                          {resending
-                                              ? m['recovery.confirmCode.resending']()
-                                              : m['recovery.confirmCode.resend']()}
-                                      </button>
-                                  </div>
-                              </div>
-                          );
-                      }
-                      const releaseTime = Date.parse(pending.releaseAfter);
-                      const isReady = now >= releaseTime;
-                      const timeRemaining = Math.max(0, releaseTime - now);
+                                    <button
+                                        onClick={() => void handleResendCode()}
+                                        disabled={resending || confirming}
+                                        className="w-full py-2.5 text-sm text-grayscale-600 hover:text-grayscale-900 transition-colors disabled:opacity-40"
+                                    >
+                                        {resending
+                                            ? m['recovery.confirmCode.resending']()
+                                            : m['recovery.confirmCode.resend']()}
+                                    </button>
+                                </div>
+                            </div>
+                        );
+                    }
+                    const releaseTime = Date.parse(pending.releaseAfter);
+                    const isReady = now >= releaseTime;
+                    const timeRemaining = Math.max(0, releaseTime - now);
 
-                      let progressPercent = 0;
-                      let showProgress = false;
-                      if (pending.requestedAt) {
-                          const requestedTime = Date.parse(pending.requestedAt);
-                          const totalDuration = releaseTime - requestedTime;
-                          if (totalDuration > 0) {
-                              showProgress = true;
-                              const elapsed = now - requestedTime;
-                              progressPercent = Math.min(
-                                  100,
-                                  Math.max(0, (elapsed / totalDuration) * 100)
-                              );
-                          }
-                      }
+                    let progressPercent = 0;
+                    let showProgress = false;
+                    if (pending.requestedAt) {
+                        const requestedTime = Date.parse(pending.requestedAt);
+                        const totalDuration = releaseTime - requestedTime;
+                        if (totalDuration > 0) {
+                            showProgress = true;
+                            const elapsed = now - requestedTime;
+                            progressPercent = Math.min(
+                                100,
+                                Math.max(0, (elapsed / totalDuration) * 100)
+                            );
+                        }
+                    }
 
-                      return (
-                          <div className="space-y-v3-5 animate-fade-in-up">
-                              <div className="rounded-2xl border border-grayscale-200 bg-white p-5 space-y-v3-5">
-                                  <div className="flex items-center gap-3">
-                                      <div
-                                          className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${isReady ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'}`}
-                                      >
-                                          <AppIcon
-                                              icon={isReady ? checkmarkCircleOutline : timeOutline}
-                                              className="text-xl"
-                                          />
-                                      </div>
-                                      <div>
-                                          <h3 className="text-base font-semibold text-grayscale-900">
-                                              {isReady
-                                                  ? 'Ready to restore'
-                                                  : 'Recovery in progress'}
-                                          </h3>
-                                          <p className="text-sm text-grayscale-600">
-                                              {isReady
-                                                  ? 'Your account is ready to be recovered.'
-                                                  : 'Your request is on track.'}
-                                          </p>
-                                      </div>
-                                  </div>
+                    return (
+                        <div className="space-y-v3-5 animate-fade-in-up">
+                            <div className="rounded-2xl border border-grayscale-200 bg-white p-5 space-y-v3-5">
+                                <div className="flex items-center gap-3">
+                                    <div
+                                        className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${isReady ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'}`}
+                                    >
+                                        <AppIcon
+                                            icon={isReady ? checkmarkCircleOutline : timeOutline}
+                                            className="text-xl"
+                                        />
+                                    </div>
+                                    <div>
+                                        <h3 className="text-base font-semibold text-grayscale-900">
+                                            {isReady ? 'Ready to restore' : 'Recovery in progress'}
+                                        </h3>
+                                        <p className="text-sm text-grayscale-600">
+                                            {isReady
+                                                ? 'Your account is ready to be recovered.'
+                                                : 'Your request is on track.'}
+                                        </p>
+                                    </div>
+                                </div>
 
-                                  {!isReady && (
-                                      <div className="space-y-v3-2" aria-live="polite">
-                                          <p className="text-lg font-medium text-grayscale-900">
-                                              {formatTimeRemaining(timeRemaining)}
-                                          </p>
-                                          <p className="text-sm text-grayscale-500">
-                                              {new Intl.DateTimeFormat(undefined, {
-                                                  dateStyle: 'medium',
-                                                  timeStyle: 'short',
-                                              }).format(new Date(pending.releaseAfter))}
-                                          </p>
-                                          {showProgress && (
-                                              <div className="h-1.5 w-full rounded-full bg-grayscale-100 overflow-hidden mt-3">
-                                                  <div
-                                                      className="h-full bg-emerald-500 transition-[width] duration-1000 ease-linear"
-                                                      style={{ width: `${progressPercent}%` }}
-                                                  />
-                                              </div>
-                                          )}
-                                      </div>
-                                  )}
+                                {!isReady && (
+                                    <div className="space-y-v3-2" aria-live="polite">
+                                        <p className="text-lg font-medium text-grayscale-900">
+                                            {formatTimeRemaining(timeRemaining)}
+                                        </p>
+                                        <p className="text-sm text-grayscale-500">
+                                            {new Intl.DateTimeFormat(undefined, {
+                                                dateStyle: 'medium',
+                                                timeStyle: 'short',
+                                            }).format(new Date(pending.releaseAfter))}
+                                        </p>
+                                        {showProgress && (
+                                            <div className="h-1.5 w-full rounded-full bg-grayscale-100 overflow-hidden mt-3">
+                                                <div
+                                                    className="h-full bg-emerald-500 transition-[width] duration-1000 ease-linear"
+                                                    style={{ width: `${progressPercent}%` }}
+                                                />
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
 
-                                  {notice && (
-                                      <div className="p-3 bg-emerald-50 border border-emerald-100 rounded-2xl flex items-start gap-2.5">
-                                          <AppIcon
-                                              icon={checkmarkCircleOutline}
-                                              className="text-emerald-500 text-lg mt-0.5 shrink-0"
-                                          />
-                                          <span className="text-sm text-emerald-700 leading-relaxed">
-                                              {notice}
-                                          </span>
-                                      </div>
-                                  )}
+                                {notice && (
+                                    <div className="p-3 bg-emerald-50 border border-emerald-100 rounded-2xl flex items-start gap-2.5">
+                                        <AppIcon
+                                            icon={checkmarkCircleOutline}
+                                            className="text-emerald-500 text-lg mt-0.5 shrink-0"
+                                        />
+                                        <span className="text-sm text-emerald-700 leading-relaxed">
+                                            {notice}
+                                        </span>
+                                    </div>
+                                )}
 
-                                  {!saved && (
-                                      <div className="p-4 bg-amber-50 border border-amber-100 rounded-2xl space-y-v3-3">
-                                          <div className="flex items-start gap-2.5">
-                                              <AppIcon
-                                                  icon={alertCircleOutline}
-                                                  className="text-amber-500 text-lg mt-0.5 shrink-0"
-                                              />
-                                              <span className="text-sm text-amber-800 leading-relaxed">
-                                                  Your request has not been saved. Keep this page
-                                                  open and try saving again.
-                                              </span>
-                                          </div>
-                                          <button
-                                              className={button}
-                                              disabled={loading}
-                                              onClick={() =>
-                                                  void run(async () => {
-                                                      await savePendingEscrowRecovery(
-                                                          pending,
-                                                          scope
-                                                      );
-                                                      setSaved(true);
-                                                  })
-                                              }
-                                          >
-                                              {loading
-                                                  ? spinner('Saving...')
-                                                  : 'Save recovery request'}
-                                          </button>
-                                      </div>
-                                  )}
+                                {!saved && (
+                                    <div className="p-4 bg-amber-50 border border-amber-100 rounded-2xl space-y-v3-3">
+                                        <div className="flex items-start gap-2.5">
+                                            <AppIcon
+                                                icon={alertCircleOutline}
+                                                className="text-amber-500 text-lg mt-0.5 shrink-0"
+                                            />
+                                            <span className="text-sm text-amber-800 leading-relaxed">
+                                                Your request has not been saved. Keep this page open
+                                                and try saving again.
+                                            </span>
+                                        </div>
+                                        <button
+                                            className={button}
+                                            disabled={loading}
+                                            onClick={() =>
+                                                void run(async () => {
+                                                    await savePendingEscrowRecovery(pending, scope);
+                                                    setSaved(true);
+                                                })
+                                            }
+                                        >
+                                            {loading
+                                                ? spinner('Saving...')
+                                                : 'Save recovery request'}
+                                        </button>
+                                    </div>
+                                )}
 
-                                  {isReady && (
-                                      <div className="pt-2">
-                                          <button
-                                              className={button}
-                                              disabled={loading}
-                                              onClick={() =>
-                                                  void run(async () => {
-                                                      // [P2] Gate on the freshly refreshed
-                                                      // availability, not the pre-click one:
-                                                      // confirmation or a release-warning send
-                                                      // can push releaseAfter into the future
-                                                      // between render and this click.
-                                                      const { ok, ready } = await checkStatus();
-                                                      if (!ok || !ready) return;
-                                                      setFinishing(true);
-                                                      try {
-                                                          await onRecover({
-                                                              method: 'escrow',
-                                                              holdId: pending.holdId,
-                                                              resumeToken: pending.resumeToken,
-                                                              clientEphemeralPrivateKey:
-                                                                  pending.clientEphemeralPrivateKey,
-                                                              expectations: pending.expectations,
-                                                          });
-                                                      } finally {
-                                                          setFinishing(false);
-                                                      }
-                                                      await clearPendingEscrowRecovery(
-                                                          pending.holdId,
-                                                          scope
-                                                      );
-                                                      setPending(undefined);
-                                                  })
-                                              }
-                                          >
-                                              {loading
-                                                  ? spinner('Restoring...')
-                                                  : 'Restore my account'}
-                                          </button>
-                                          {finishing && (
-                                              <p
-                                                  role="status"
-                                                  className="text-xs text-grayscale-500 leading-relaxed text-center mt-3"
-                                              >
-                                                  Keep this page open until your account is
-                                                  restored.
-                                              </p>
-                                          )}
-                                      </div>
-                                  )}
-                              </div>
+                                {isReady && (
+                                    <div className="pt-2">
+                                        <button
+                                            className={button}
+                                            disabled={loading}
+                                            onClick={() =>
+                                                void run(async () => {
+                                                    // [P2] Gate on the freshly refreshed
+                                                    // availability, not the pre-click one:
+                                                    // confirmation or a release-warning send
+                                                    // can push releaseAfter into the future
+                                                    // between render and this click.
+                                                    const { ok, ready } = await checkStatus();
+                                                    if (!ok || !ready) return;
+                                                    setFinishing(true);
+                                                    try {
+                                                        await onRecover({
+                                                            method: 'escrow',
+                                                            holdId: pending.holdId,
+                                                            resumeToken: pending.resumeToken,
+                                                            clientEphemeralPrivateKey:
+                                                                pending.clientEphemeralPrivateKey,
+                                                            expectations: pending.expectations,
+                                                        });
+                                                    } finally {
+                                                        setFinishing(false);
+                                                    }
+                                                    await clearPendingEscrowRecovery(
+                                                        pending.holdId,
+                                                        scope
+                                                    );
+                                                    setPending(undefined);
+                                                })
+                                            }
+                                        >
+                                            {loading
+                                                ? spinner('Restoring...')
+                                                : 'Restore my account'}
+                                        </button>
+                                        {finishing && (
+                                            <p
+                                                role="status"
+                                                className="text-xs text-grayscale-500 leading-relaxed text-center mt-3"
+                                            >
+                                                Keep this page open until your account is restored.
+                                            </p>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
 
-                              <div className="flex items-center justify-center gap-6">
-                                  <button
-                                      className="text-sm font-medium text-grayscale-700 hover:text-grayscale-900 transition-colors flex items-center gap-2 disabled:opacity-50"
-                                      disabled={loading}
-                                      onClick={() =>
-                                          void run(async () => {
-                                              const { ok } = await checkStatus();
-                                              if (ok) setNotice('Your request is on track.');
-                                          })
-                                      }
-                                  >
-                                      {loading && (
-                                          <span className="w-3 h-3 border-2 border-grayscale-300 border-t-grayscale-700 rounded-full animate-spin" />
-                                      )}
-                                      Check status
-                                  </button>
-                                  <button
-                                      className="text-sm text-grayscale-500 hover:text-grayscale-700 transition-colors disabled:opacity-50"
-                                      disabled={loading}
-                                      onClick={() =>
-                                          setNotice(
-                                              'Open your account on a signed-in device and choose Cancel recovery request.'
-                                          )
-                                      }
-                                  >
-                                      Cancel request
-                                  </button>
-                              </div>
+                            <div className="flex items-center justify-center gap-6">
+                                <button
+                                    className="text-sm font-medium text-grayscale-700 hover:text-grayscale-900 transition-colors flex items-center gap-2 disabled:opacity-50"
+                                    disabled={loading}
+                                    onClick={() =>
+                                        void run(async () => {
+                                            const { ok } = await checkStatus();
+                                            if (ok) setNotice('Your request is on track.');
+                                        })
+                                    }
+                                >
+                                    {loading && (
+                                        <span className="w-3 h-3 border-2 border-grayscale-300 border-t-grayscale-700 rounded-full animate-spin" />
+                                    )}
+                                    Check status
+                                </button>
+                                <button
+                                    className="text-sm text-grayscale-500 hover:text-grayscale-700 transition-colors disabled:opacity-50"
+                                    disabled={loading}
+                                    onClick={() =>
+                                        setNotice(
+                                            'Open your account on a signed-in device and choose Cancel recovery request.'
+                                        )
+                                    }
+                                >
+                                    Cancel request
+                                </button>
+                            </div>
 
-                              <p className="text-xs text-grayscale-500 leading-relaxed text-center px-4">
-                                  Come back to this browser to finish. To cancel, use a device where
-                                  you're already signed in.
-                              </p>
-                              {emailSender && (
-                                  <div className="text-center px-4">
-                                      {emailSenderNote('updates')}
-                                  </div>
-                              )}
-                          </div>
-                      );
-                  })()
-                : available &&
-                  !existingHold &&
-                  view === 'start' && (
-                      <>
-                          <div className="p-4 bg-grayscale-10 border border-grayscale-200 rounded-2xl flex items-start gap-3 mb-5">
-                              <AppIcon
-                                  icon={shieldCheckmarkOutline}
-                                  className="text-grayscale-900 text-xl mt-0.5 shrink-0"
-                              />
-                              <div className="space-y-v3-2">
-                                  <p className="text-sm text-grayscale-700 leading-relaxed">
-                                      Wait 7 days, then return to this browser to restore your
-                                      account.
-                                  </p>
-                                  {emailSenderNote('code')}
-                              </div>
-                          </div>
-                          <button
-                              className={button}
-                              disabled={!loaded || loading || !storageAvailable}
-                              onClick={() =>
-                                  void run(async () => {
-                                      const result = await onStart();
-                                      await handleStarted(result);
-                                  })
-                              }
-                          >
-                              {loading ? spinner('Starting recovery...') : 'Start a 7-day recovery'}
-                          </button>
-                          {onUsePin && (
-                              <button
-                                  onClick={onUsePin}
-                                  disabled={loading}
-                                  className="w-full mt-1 py-2.5 min-h-[44px] text-sm text-grayscale-600 hover:text-grayscale-900 transition-colors disabled:opacity-40"
-                              >
-                                  {m['recovery.pin.useInstead']()}
-                              </button>
-                          )}
-                      </>
-                  )}
+                            <p className="text-xs text-grayscale-500 leading-relaxed text-center px-4">
+                                Come back to this browser to finish. To cancel, use a device where
+                                you're already signed in.
+                            </p>
+                            {emailSender && (
+                                <div className="text-center px-4">{emailSenderNote('updates')}</div>
+                            )}
+                        </div>
+                    );
+                })()
+            ) : sharedContact && view === 'start' ? (
+                <>
+                    <div
+                        role="alert"
+                        className="p-3 bg-amber-50 border border-amber-100 rounded-2xl flex items-start gap-2.5 mb-5"
+                    >
+                        <AppIcon
+                            icon={alertCircleOutline}
+                            className="text-amber-500 text-lg mt-0.5 shrink-0"
+                        />
+                        <span className="text-sm text-amber-800 leading-relaxed">
+                            {m['recovery.escrowHold.sharedSchoolContact']()}
+                        </span>
+                    </div>
+                    {onUsePin && (
+                        <button onClick={onUsePin} className={button}>
+                            {m['recovery.pin.useInstead']()}
+                        </button>
+                    )}
+                </>
+            ) : (
+                available &&
+                !existingHold &&
+                view === 'start' && (
+                    <>
+                        <div className="p-4 bg-grayscale-10 border border-grayscale-200 rounded-2xl flex items-start gap-3 mb-5">
+                            <AppIcon
+                                icon={shieldCheckmarkOutline}
+                                className="text-grayscale-900 text-xl mt-0.5 shrink-0"
+                            />
+                            <div className="space-y-v3-2">
+                                <p className="text-sm text-grayscale-700 leading-relaxed">
+                                    Wait 7 days, then return to this browser to restore your
+                                    account.
+                                </p>
+                                {emailSenderNote('code')}
+                            </div>
+                        </div>
+                        <button
+                            className={button}
+                            disabled={!loaded || loading || !storageAvailable}
+                            onClick={() =>
+                                void run(async () => {
+                                    const result = await onStart();
+                                    await handleStarted(result);
+                                })
+                            }
+                        >
+                            {loading ? spinner('Starting recovery...') : 'Start a 7-day recovery'}
+                        </button>
+                        {onUsePin && (
+                            <button
+                                onClick={onUsePin}
+                                disabled={loading}
+                                className="w-full mt-1 py-2.5 min-h-[44px] text-sm text-grayscale-600 hover:text-grayscale-900 transition-colors disabled:opacity-40"
+                            >
+                                {m['recovery.pin.useInstead']()}
+                            </button>
+                        )}
+                    </>
+                )
+            )}
         </section>
     );
 };
