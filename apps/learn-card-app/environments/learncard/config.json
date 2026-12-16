@@ -83,6 +83,7 @@
         "aiFeatures": true,
         "classlinkSso": true,
         "classlinkTranscriptOptIn": true,
+        "schoolConnect": true,
         "classlinkPersonalEmail": true,
         "classlinkKeepAccount": true,
         "appStore": true,
