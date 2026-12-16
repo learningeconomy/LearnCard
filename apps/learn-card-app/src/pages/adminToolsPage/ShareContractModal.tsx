@@ -77,16 +77,19 @@ const ShareContractModal: React.FC<ShareContractModalProps> = ({ contract }) => 
             </div>
 
             <AppRow className="flex items-center justify-center w-full bg-grayscale-100 rounded-[15px] max-w-[400px]">
-                <AppCol className="w-full flex items-center justify-between px-4 rounded-2xl">
-                    <div className="w-[80%] flex flex-col justify-center items-start text-left">
+                <AppCol className="w-full min-w-0 flex items-center gap-3 px-4 rounded-2xl">
+                    <div className="min-w-0 flex-1 text-start">
                         <p className="text-grayscale-500 font-medium text-sm">Share URL</p>
-                        <p className="w-full text-grayscale-900 line-clamp-1 tracking-widest">
+                        <p
+                            dir="ltr"
+                            className="truncate text-left text-grayscale-900 rtl:text-right"
+                        >
                             {shareUrl}
                         </p>
                     </div>
                     <div
                         onClick={copyContractLinkToClipboard}
-                        className="w-[20%] flex items-center justify-end"
+                        className="flex shrink-0 items-center"
                     >
                         <CopyStack className="w-[32px] h-[32px] text-grayscale-900" />
                     </div>
@@ -94,16 +97,19 @@ const ShareContractModal: React.FC<ShareContractModalProps> = ({ contract }) => 
             </AppRow>
 
             <AppRow className="flex items-center justify-center w-full bg-grayscale-100 rounded-[15px] max-w-[400px]">
-                <AppCol className="w-full flex items-center justify-between px-4 rounded-2xl">
-                    <div className="w-[80%] flex flex-col justify-center items-start text-left">
+                <AppCol className="w-full min-w-0 flex items-center gap-3 px-4 rounded-2xl">
+                    <div className="min-w-0 flex-1 text-start">
                         <p className="text-grayscale-500 font-medium text-sm">Contract URI</p>
-                        <p className="w-full text-grayscale-900 line-clamp-1 tracking-widest">
+                        <p
+                            dir="ltr"
+                            className="truncate text-left text-grayscale-900 rtl:text-right"
+                        >
                             {uri}
                         </p>
                     </div>
                     <div
                         onClick={copyContractUriToClipboard}
-                        className="w-[20%] flex items-center justify-end"
+                        className="flex shrink-0 items-center"
                     >
                         <CopyStack className="w-[32px] h-[32px] text-grayscale-900" />
                     </div>
