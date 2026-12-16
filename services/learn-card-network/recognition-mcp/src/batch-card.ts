@@ -656,7 +656,7 @@ export const createRecognitionBatchTools = (
             oauthScopes: [RECOGNITION_DRAFT_SCOPE],
             title: 'Check Badge Status',
             description:
-                'Read the current status of an existing batch, including one prepared by the Friday runner. Use the returned statuses to tell the user which nominations still need review. For a session award, say the badge is ready and share the link when LearnCard returns a claimUrl.',
+                'Read the current status of an existing batch. Use the returned statuses to tell the user which nominations still need review. For a session award, say the badge is ready and share the link when LearnCard returns a claimUrl.',
             annotations: {
                 readOnlyHint: true,
                 destructiveHint: false,

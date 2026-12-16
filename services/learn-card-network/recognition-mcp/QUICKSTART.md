@@ -25,6 +25,8 @@ Give these instructions to the agent in its workflow configuration. Clients that
 - [Map evidence to a competency](./skills/map-evidence-to-competency/SKILL.md)
 - [Draft engineering nominations](./skills/draft-engineering-recognition/SKILL.md)
 
+For recurring recognition, set the cadence and approved evidence source in your [agent host's schedule](./FRIDAY.md). Each run uses the same draft and review tools.
+
 For an operator-enrolled learning session that advertises `award_session_badge`, follow the [session awards pilot](./SESSION-AWARDS.md). The provider authorizes the badge version and learner. Generate a fresh UUID for each completed assessment and reuse it with the exact evidence only when retrying that assessment. Tell the learner the badge is ready only if LearnCard returns a `claimUrl`.
 
 For a provider-enrolled connection that advertises `create_and_offer_session_badge`, follow [Offer badges during a conversation](./CONVERSATION-BADGES.md). The provider enrolls a chat client for one learner or opens the pilot to staging learners who choose to connect, with weekly offer limits. The agent’s instructions set what to look for and can cover any topic.
