@@ -21,7 +21,7 @@ import {
     issueKeyedInboxCredential,
     type PersonalEmailInboxBinding,
 } from '@helpers/inbox-queue.helpers';
-import { enforceRateLimits } from '@helpers/rateLimit.helpers';
+import { enforceRateLimitOnce, enforceRateLimits } from '@helpers/rateLimit.helpers';
 import { profileRouteWithoutInputCapture, t } from '@routes';
 import { getClaimableRecognitionTemplate } from '@routes/recognition';
 import { makeBadgeTemplate } from './recognition-authoring';
@@ -374,14 +374,6 @@ export const recognitionOAuthRouter = t.router({
             const sender = ctx.user.profile;
             const proposal = await readPersonalEmailProposal(input.envelope, sender, ctx.user.did);
             const binding = await requireEmailConfirmationBinding(sender, proposal);
-            await enforceRateLimits([
-                {
-                    key: `recognitionPersonalEmailSend|${sender.profileId}`,
-                    limit: 10,
-                    windowSeconds: 24 * 60 * 60,
-                    description: 'personal badge emails for this account',
-                },
-            ]);
             const issuer = getDidWeb(ctx.domain, sender.profileId);
             const badge = makeBadgeTemplate(
                 {
@@ -415,7 +407,21 @@ export const recognitionOAuthRouter = t.router({
                     },
                 },
                 ctx,
-                binding
+                binding,
+                async () => {
+                    const remaining = proposal.expiresAt - Math.floor(Date.now() / 1000);
+                    if (remaining <= 0) throw unavailableRequest();
+                    await enforceRateLimitOnce(
+                        {
+                            key: `recognitionPersonalEmailSend|${sender.profileId}`,
+                            limit: 10,
+                            windowSeconds: 24 * 60 * 60,
+                            description: 'personal badge emails for this account',
+                        },
+                        proposal.proposalId,
+                        remaining
+                    );
+                }
             );
             if (result.status === 'ISSUED' || result.status === 'CLAIMED')
                 return { status: 'sent' };

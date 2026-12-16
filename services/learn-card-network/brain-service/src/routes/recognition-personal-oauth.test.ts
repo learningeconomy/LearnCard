@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
     getRecognitionOAuthKv: vi.fn(),
     createPersonalEmailInboxBinding: vi.fn(),
     issueKeyedInboxCredential: vi.fn(),
+    enforceRateLimitOnce: vi.fn(),
 }));
 
 vi.mock('@accesslayer/profile/read', async importOriginal => ({
@@ -30,7 +31,10 @@ vi.mock('@accesslayer/profile/relationships/read', async importOriginal => ({
     ...(await importOriginal<typeof import('@accesslayer/profile/relationships/read')>()),
     getManagedServiceProfiles: mocks.getManagedServiceProfiles,
 }));
-vi.mock('@helpers/rateLimit.helpers', () => ({ enforceRateLimits: vi.fn() }));
+vi.mock('@helpers/rateLimit.helpers', () => ({
+    enforceRateLimits: vi.fn(),
+    enforceRateLimitOnce: mocks.enforceRateLimitOnce,
+}));
 vi.mock('@helpers/inbox.helpers', async importOriginal => ({
     ...(await importOriginal<typeof import('@helpers/inbox.helpers')>()),
     createPersonalEmailInboxBinding: mocks.createPersonalEmailInboxBinding,
@@ -210,10 +214,13 @@ describe('Recognition personal email proposal', () => {
             recipient: { type: 'claimEmail' },
         };
         mocks.createPersonalEmailInboxBinding.mockResolvedValue(destination);
-        mocks.issueKeyedInboxCredential.mockResolvedValue({
-            status: 'PENDING',
-            claimUrl: 'https://example.test/private-claim',
-        });
+        const inboxReceipt = { status: 'PENDING', claimUrl: 'https://example.test/private-claim' };
+        mocks.issueKeyedInboxCredential
+            .mockImplementationOnce(async (_profile, _input, _ctx, _binding, takeQuota) => {
+                await takeQuota();
+                return inboxReceipt;
+            })
+            .mockResolvedValueOnce(inboxReceipt);
         const envelope = await sealEmailProposal({ recipientEmail: 'RECIPIENT@example.test' });
         const client = caller();
 
@@ -245,7 +252,16 @@ describe('Recognition personal email proposal', () => {
                 idempotencyKey: `recognition-personal-email:${proposal.proposalId}`,
             }),
             expect.anything(),
-            destination
+            destination,
+            expect.any(Function)
+        );
+        expect(mocks.enforceRateLimitOnce).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                key: `recognitionPersonalEmailSend|${person.profileId}`,
+                limit: 10,
+            }),
+            proposal.proposalId,
+            expect.any(Number)
         );
     });
 

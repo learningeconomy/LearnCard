@@ -344,7 +344,8 @@ export const issueKeyedInboxCredential = async (
     profile: ProfileType,
     input: IssueInboxCredentialType,
     ctx: Context,
-    personalEmailBinding?: PersonalEmailInboxBinding
+    personalEmailBinding?: PersonalEmailInboxBinding,
+    beforeAdmission?: () => Promise<void>
 ): Promise<ReturnType<typeof IssueInboxCredentialResponseValidator.parse>> => {
     if (!input.idempotencyKey || input.refresh) {
         throw new TRPCError({
@@ -463,6 +464,9 @@ export const issueKeyedInboxCredential = async (
     // or is rejected would outlive the answer and could be issued by a later worker.
     const known = await readBatchReplay(replayKey);
     if (known !== null) return replay(known);
+
+    if (beforeAdmission) await beforeAdmission();
+
     // The request id is derived from the key, so a job holding another payload under it
     // means the key was reused. This caller never sent a requestId: answer about its key.
     // The admission lookup forgets a job after a day, so this can be a newer job for a request
