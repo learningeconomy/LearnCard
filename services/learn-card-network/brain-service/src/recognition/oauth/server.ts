@@ -387,7 +387,8 @@ export const createRecognitionOAuthServer = (
         res: Response,
         clientId: string,
         approval: RecognitionOAuthApproval,
-        grant?: RecognitionPersonalSendGrant
+        grant?: RecognitionPersonalSendGrant,
+        rotatedFingerprint?: string
     ): Promise<unknown> => {
         const issuedAt = nowSeconds();
         const expiresAt = Math.min(issuedAt + ACCESS_TTL_SECONDS, grant?.expiresAt ?? Infinity);
@@ -423,6 +424,20 @@ export const createRecognitionOAuthServer = (
             const refreshKey = storeKey('refresh', refreshFingerprint(clientId, refreshToken));
             if (!(await kv.setIfAbsent(refreshKey, grant.grantId, remaining))) {
                 throw new Error('Recognition OAuth refresh token already exists');
+            }
+
+            // Sign and store the replacement before committing rotation. Only the
+            // request that marks the old token spent may return a token response.
+            if (
+                rotatedFingerprint &&
+                !(await kv.setIfAbsent(
+                    storeKey('spent-refresh', rotatedFingerprint),
+                    '1',
+                    remaining
+                ))
+            ) {
+                await revokePersonalSendGrant(kv, grant.grantId);
+                return res.status(400).json({ error: 'invalid_grant' });
             }
         }
 
@@ -463,7 +478,7 @@ export const createRecognitionOAuthServer = (
         if (!grant || remaining <= 0) return res.status(400).json({ error: 'invalid_grant' });
 
         // Keep the original hash linked to the grant so replay closes the entire token family.
-        if (!(await kv.setIfAbsent(storeKey('spent-refresh', fingerprint), '1', remaining))) {
+        if (await kv.get(storeKey('spent-refresh', fingerprint))) {
             await revokePersonalSendGrant(kv, grant.grantId);
             return res.status(400).json({ error: 'invalid_grant' });
         }
@@ -476,7 +491,8 @@ export const createRecognitionOAuthServer = (
                 personalProfileId: grant.profileId,
                 personalSendInChat: true,
             },
-            grant
+            grant,
+            fingerprint
         );
     };
 

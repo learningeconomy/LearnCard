@@ -16,7 +16,7 @@ import { isRelationshipBlocked } from '@helpers/connection.helpers';
 import { setCredentialSubjectIds } from '@helpers/credentialSubject.helpers';
 import { getDidWeb } from '@helpers/did.helpers';
 import { issueKeyedInboxCredential } from '@helpers/inbox-queue.helpers';
-import { enforceRateLimits } from '@helpers/rateLimit.helpers';
+import { enforceRateLimitOnce, enforceRateLimits } from '@helpers/rateLimit.helpers';
 import { issueCredentialWithSigningAuthority } from '@helpers/signingAuthority.helpers';
 import { openRouteWithoutInputCapture, t, type Context } from '@routes';
 import { BoostStatus } from 'types/boost';
@@ -273,98 +273,108 @@ export const recognitionPersonalSendRouter = t.router({
                 if (completed && matches(completed)) return completed.receipt;
                 throw unknownResult();
             }
+            let deliveryStarted = false;
+            let status: z.infer<typeof receipt>['status'] = 'sent';
             try {
                 if (!(await kv.get(proposalKey(proposalId)))) throw unavailable();
-                await enforceRateLimits([
+                await enforceRateLimitOnce(
                     {
                         key: `recognitionPersonalSend|${sender.profileId}`,
                         limit: 10,
                         windowSeconds: 24 * 60 * 60,
                         description: 'personal badge sends for this account',
                     },
-                ]);
+                    proposalId,
+                    RECEIPT_TTL_SECONDS
+                );
+                const issuer = getDidWeb(ctx.domain, sender.profileId);
+                const badge = makeBadgeTemplate(
+                    { name, description, criteria: { narrative: description } },
+                    issuer
+                );
+                const { credentialSubject } = badge;
+                if (!Array.isArray(credentialSubject) && credentialSubject.achievement) {
+                    credentialSubject.achievement.achievementType = 'Badge';
+                }
+                if ('email' in recipient) {
+                    const { sender: currentSender } = await requirePersonalSend(ctx);
+                    if (
+                        currentSender.did !== sender.did ||
+                        currentSender.profileId !== sender.profileId
+                    )
+                        throw unavailable();
+                    deliveryStarted = true;
+                    const inbox = await issueKeyedInboxCredential(
+                        currentSender,
+                        {
+                            recipient: { type: 'email', value: recipient.email },
+                            credential: badge,
+                            idempotencyKey: `recognition-personal:${proposalId}`,
+                        },
+                        ctx,
+                        {
+                            senderDid: sender.did,
+                            recipientEmail: recipient.email,
+                            recipient: recipient.did
+                                ? { type: 'verifiedWallet', did: recipient.did }
+                                : { type: 'claimEmail' },
+                        }
+                    );
+                    if (inbox.status === 'PENDING' || inbox.status === 'DELIVERED') {
+                        status = 'emailPending';
+                    } else if (inbox.status !== 'ISSUED' && inbox.status !== 'CLAIMED') {
+                        throw unknownResult();
+                    }
+                } else {
+                    // The reviewed handle is mutable. Bind the encrypted badge to the resolved wallet.
+                    const recipientBadge = structuredClone(badge);
+                    setCredentialSubjectIds(recipientBadge, recipient.did);
+                    const credential = await issueCredentialWithSigningAuthority(
+                        { type: 'profile', profile: sender },
+                        recipientBadge,
+                        signer,
+                        ctx.domain
+                    );
+                    const boost = await createBoost(
+                        badge,
+                        sender,
+                        {
+                            name,
+                            category: 'Social Badge',
+                            type: 'Badge',
+                            status: BoostStatus.enum.LIVE,
+                        },
+                        ctx.domain
+                    );
+                    const currentTarget = await resolveHandleRecipient(
+                        recipient.handle,
+                        recipient.did
+                    );
+                    await requireEligibleRecipient(sender, currentTarget);
+                    // Signing may take time. Recheck the live personal grant and pilot at delivery.
+                    const { sender: currentSender } = await requirePersonalSend(ctx);
+                    if (
+                        currentSender.did !== sender.did ||
+                        currentSender.profileId !== sender.profileId
+                    )
+                        throw unavailable();
+                    deliveryStarted = true;
+                    await sendBoost({
+                        from: { type: 'profile', profile: currentSender },
+                        to: currentTarget,
+                        boost,
+                        credential,
+                        domain: ctx.domain,
+                    });
+                }
             } catch (error) {
-                // Delivery has not started. Once it starts, keep the attempt even if the
-                // result is uncertain so a retry cannot deliver a second badge.
-                await kv.delete(attemptKey(proposalId));
+                // The quota admission is recorded separately. A fresh attempt can
+                // retry preparation without another charge. Once delivery starts,
+                // retain the attempt through any uncertain result.
+                if (!deliveryStarted) await kv.delete(attemptKey(proposalId));
                 throw error;
             }
 
-            const issuer = getDidWeb(ctx.domain, sender.profileId);
-            const badge = makeBadgeTemplate(
-                { name, description, criteria: { narrative: description } },
-                issuer
-            );
-            const { credentialSubject } = badge;
-            if (!Array.isArray(credentialSubject) && credentialSubject.achievement) {
-                credentialSubject.achievement.achievementType = 'Badge';
-            }
-            let status: z.infer<typeof receipt>['status'] = 'sent';
-            if ('email' in recipient) {
-                const { sender: currentSender } = await requirePersonalSend(ctx);
-                if (
-                    currentSender.did !== sender.did ||
-                    currentSender.profileId !== sender.profileId
-                )
-                    throw unavailable();
-                const inbox = await issueKeyedInboxCredential(
-                    currentSender,
-                    {
-                        recipient: { type: 'email', value: recipient.email },
-                        credential: badge,
-                        idempotencyKey: `recognition-personal:${proposalId}`,
-                    },
-                    ctx,
-                    {
-                        senderDid: sender.did,
-                        recipientEmail: recipient.email,
-                        recipient: recipient.did
-                            ? { type: 'verifiedWallet', did: recipient.did }
-                            : { type: 'claimEmail' },
-                    }
-                );
-                if (inbox.status === 'PENDING' || inbox.status === 'DELIVERED') {
-                    status = 'emailPending';
-                } else if (inbox.status !== 'ISSUED' && inbox.status !== 'CLAIMED') {
-                    throw unknownResult();
-                }
-            } else {
-                const boost = await createBoost(
-                    badge,
-                    sender,
-                    {
-                        name,
-                        category: 'Social Badge',
-                        type: 'Badge',
-                        status: BoostStatus.enum.LIVE,
-                    },
-                    ctx.domain
-                );
-                // The reviewed handle is mutable. Bind the encrypted badge to the resolved wallet.
-                setCredentialSubjectIds(badge, recipient.did);
-                const credential = await issueCredentialWithSigningAuthority(
-                    { type: 'profile', profile: sender },
-                    badge,
-                    signer,
-                    ctx.domain
-                );
-                const currentTarget = await resolveHandleRecipient(recipient.handle, recipient.did);
-                await requireEligibleRecipient(sender, currentTarget);
-                // Signing may take time. Recheck the live personal grant and pilot at delivery.
-                const { sender: currentSender } = await requirePersonalSend(ctx);
-                if (
-                    currentSender.did !== sender.did ||
-                    currentSender.profileId !== sender.profileId
-                )
-                    throw unavailable();
-                await sendBoost({
-                    from: { type: 'profile', profile: currentSender },
-                    to: currentTarget,
-                    boost,
-                    credential,
-                    domain: ctx.domain,
-                });
-            }
             const result = { status, receiptId: proposalId };
             await kv.set(
                 receiptKey(proposalId),

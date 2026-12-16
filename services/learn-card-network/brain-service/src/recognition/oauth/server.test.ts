@@ -47,6 +47,7 @@ describe('Recognition CIMD OAuth server', () => {
     let origin: string;
     let issuer: RecognitionOAuthServer;
     let kv: OAuthKv;
+    let signer: ReturnType<typeof createRecognitionSigner>;
     let now: number;
     const privateKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
         format: 'pem',
@@ -61,11 +62,12 @@ describe('Recognition CIMD OAuth server', () => {
     const startIssuer = async (
         allowPersonalSendInChat?: RecognitionOAuthServerOptions['allowPersonalSendInChat']
     ) => {
+        signer = createRecognitionSigner(privateKey.toString());
         issuer = createRecognitionOAuthServer({
             issuerUrl,
             resourceUrl,
             consentUrl,
-            signer: createRecognitionSigner(privateKey.toString()),
+            signer,
             kv,
             cimd: { resolve },
             now: () => new Date(now),
@@ -239,6 +241,46 @@ describe('Recognition CIMD OAuth server', () => {
         await expect(readPersonalSendGrant(kv, initial.grantId)).resolves.toBeUndefined();
         const afterReplay = await refreshAccess(tokens.refresh_token);
         expect(await afterReplay.json()).toEqual({ error: 'invalid_grant' });
+    });
+
+    it.each(['signing', 'replacement storage'] as const)(
+        'keeps the current refresh token usable after %s fails',
+        async failure => {
+            const initial = await openChatGrant();
+            if (failure === 'signing') {
+                vi.spyOn(signer, 'signJwt').mockRejectedValueOnce(new Error('Signing unavailable'));
+            } else {
+                const setIfAbsent = kv.setIfAbsent.bind(kv);
+                let failReplacement = true;
+                vi.spyOn(kv, 'setIfAbsent').mockImplementation(async (key, value, ttl) => {
+                    if (
+                        failReplacement &&
+                        key.startsWith('recognition-oauth:' + issuerUrl + ':refresh:')
+                    ) {
+                        failReplacement = false;
+                        throw new Error('Replacement storage unavailable');
+                    }
+                    return setIfAbsent(key, value, ttl);
+                });
+            }
+
+            const unavailable = await refreshAccess(initial.refresh_token);
+            expect(unavailable.status).toBe(503);
+            await expect(readPersonalSendGrant(kv, initial.grantId)).resolves.toBeDefined();
+            const retry = await refreshAccess(initial.refresh_token);
+            expect(retry.status).toBe(200);
+            expect(await retry.json()).toMatchObject({ refresh_token: expect.any(String) });
+        }
+    );
+
+    it('commits at most one rotation when refreshes overlap', async () => {
+        const initial = await openChatGrant();
+        const responses = await Promise.all([
+            refreshAccess(initial.refresh_token),
+            refreshAccess(initial.refresh_token),
+        ]);
+        expect(responses.map(response => response.status).sort()).toEqual([200, 400]);
+        await expect(readPersonalSendGrant(kv, initial.grantId)).resolves.toBeUndefined();
     });
 
     it('caps access and refresh at the consent expiry', async () => {

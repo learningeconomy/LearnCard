@@ -55,7 +55,9 @@ it('sends a short-lived broker assertion to the configured Brain endpoint', asyn
             caller.subject,
         ]);
         expect(expiry).toBeGreaterThan(Math.floor(Date.now() / 1000));
-        expect(expiry).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 60);
+        // Brain may be five seconds behind the signing host.
+        const brainNow = Math.floor(Date.now() / 1000) - 5;
+        expect(expiry).toBeLessThanOrEqual(brainNow + 60);
     } finally {
         vi.unstubAllGlobals();
     }

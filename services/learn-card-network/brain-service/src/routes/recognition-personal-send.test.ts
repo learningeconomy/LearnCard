@@ -17,6 +17,7 @@ const deps = vi.hoisted(() => ({
     sendBoost: vi.fn(),
     issueKeyedInboxCredential: vi.fn(),
     enforceRateLimits: vi.fn(),
+    enforceRateLimitOnce: vi.fn(),
     issueCredentialWithSigningAuthority: vi.fn(),
     readPersonalSendGrant: vi.fn(),
     isPersonalChatPilot: vi.fn(),
@@ -63,6 +64,7 @@ vi.mock('@helpers/signingAuthority.helpers', async importOriginal => ({
 vi.mock('@helpers/rateLimit.helpers', async importOriginal => ({
     ...(await importOriginal<typeof import('@helpers/rateLimit.helpers')>()),
     enforceRateLimits: deps.enforceRateLimits,
+    enforceRateLimitOnce: deps.enforceRateLimitOnce,
 }));
 vi.mock('../recognition/oauth/personalSendGrant', async importOriginal => ({
     ...(await importOriginal<typeof import('../recognition/oauth/personalSendGrant')>()),
@@ -170,7 +172,6 @@ describe('confirmed personal badge delivery', () => {
     it('charges one quota slot across concurrent confirmations and a lost reply', async () => {
         const api = caller();
         const request = confirmation(await api.prepare(input));
-        deps.enforceRateLimits.mockClear();
 
         let finishDelivery: (() => void) | undefined;
         const deliveryStarted = new Promise<void>(started => {
@@ -192,16 +193,20 @@ describe('confirmed personal badge delivery', () => {
         }
         const sent = await sending;
         await expect(api.confirm(request)).resolves.toEqual(sent);
-        expect(deps.enforceRateLimits).toHaveBeenCalledExactlyOnceWith([
+        expect(deps.enforceRateLimitOnce).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({ key: 'recognitionPersonalSend|alice', limit: 10 }),
-        ]);
+            request.proposalId,
+            24 * 60 * 60
+        );
         expect(deps.sendBoost).toHaveBeenCalledTimes(1);
     });
 
     it('lets the sender retry when the quota check stopped delivery before it started', async () => {
         const api = caller();
         const request = confirmation(await api.prepare(input));
-        deps.enforceRateLimits.mockRejectedValueOnce(new TRPCError({ code: 'TOO_MANY_REQUESTS' }));
+        deps.enforceRateLimitOnce.mockRejectedValueOnce(
+            new TRPCError({ code: 'TOO_MANY_REQUESTS' })
+        );
 
         await expect(api.confirm(request)).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
         expect(deps.createBoost).not.toHaveBeenCalled();
@@ -210,6 +215,27 @@ describe('confirmed personal badge delivery', () => {
             status: 'sent',
             receiptId: request.proposalId,
         });
+        expect(deps.sendBoost).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries preparation with the same quota admission and delivers only once', async () => {
+        const api = caller();
+        const request = confirmation(await api.prepare(input));
+        deps.issueCredentialWithSigningAuthority.mockRejectedValueOnce(new Error('Signer offline'));
+
+        await expect(api.confirm(request)).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+        expect(deps.createBoost).not.toHaveBeenCalled();
+        expect(deps.sendBoost).not.toHaveBeenCalled();
+
+        await expect(api.confirm(request)).resolves.toEqual({
+            status: 'sent',
+            receiptId: request.proposalId,
+        });
+        expect(deps.enforceRateLimitOnce).toHaveBeenCalledTimes(2);
+        expect(deps.enforceRateLimitOnce.mock.calls[0]).toEqual(
+            deps.enforceRateLimitOnce.mock.calls[1]
+        );
+        expect(deps.enforceRateLimitOnce.mock.calls[1]?.[1]).toBe(request.proposalId);
         expect(deps.sendBoost).toHaveBeenCalledTimes(1);
     });
 

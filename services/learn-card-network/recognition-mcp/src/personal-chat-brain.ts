@@ -14,7 +14,8 @@ import { fetchRecognitionEndpoint, parseRecognitionEndpoint } from './endpoint';
 
 const PERSONAL_CHAT_BROKER_PREFIX = 'lc-recognition-personal-v1.';
 const PERSONAL_CHAT_BROKER_HEADER = 'x-learncard-recognition-personal-send';
-const PERSONAL_CHAT_BROKER_TTL_SECONDS = 60;
+// Leave five seconds of clock skew under Brain's 60-second acceptance bound.
+const PERSONAL_CHAT_BROKER_TTL_SECONDS = 55;
 const badgeFields = RecognitionPersonalBadgeProposalValidator.shape;
 
 export const personalChatConfirmation = z.strictObject({
