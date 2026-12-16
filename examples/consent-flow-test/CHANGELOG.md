@@ -1,5 +1,13 @@
 # consent-flow-test
 
+## 1.0.56
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@5.0.2
+    - @learncard/network-brain-client@3.2.1
+
 ## 1.0.55
 
 ### Patch Changes
