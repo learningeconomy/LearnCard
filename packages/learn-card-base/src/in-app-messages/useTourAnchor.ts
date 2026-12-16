@@ -10,6 +10,9 @@ const inViewport = (rect: TourRect): boolean =>
     rect.bottom > 0 &&
     rect.top < window.innerHeight;
 
+const MISSING_ANCHOR_TIMEOUT_MS = 3_000;
+const INITIAL_OR_NAVIGATION_TIMEOUT_MS = 20_000;
+
 const findTourAnchor = (id: string): HTMLElement | undefined => {
     // The same control can exist in cached Ionic pages and responsive navigation.
     const matches = Array.from(
@@ -63,6 +66,8 @@ export const useTourAnchor = (
         }
         let element: HTMLElement | undefined;
         let missingSince = Date.now();
+        const initialDeadline = missingSince + INITIAL_OR_NAVIGATION_TIMEOUT_MS;
+        let hasResolved = false;
         let timer: ReturnType<typeof setTimeout>;
         let frame = 0;
         let viewportResized = false;
@@ -107,6 +112,7 @@ export const useTourAnchor = (
             }
             const rect = found?.getBoundingClientRect();
             if (found && rect && inViewport(rect)) {
+                hasResolved = true;
                 missingSince = Date.now();
                 setTarget(prev =>
                     prev?.index === index &&
@@ -120,7 +126,13 @@ export const useTourAnchor = (
                 );
             } else {
                 setTarget(null);
-                if (Date.now() - missingSince >= 3000) {
+                // The current route can commit before lazy content renders. Bound the
+                // first target and navigation waits without delaying later missing targets.
+                const timedOut =
+                    (index === 0 || shouldNavigate) && !hasResolved
+                        ? Date.now() >= initialDeadline
+                        : Date.now() - missingSince >= MISSING_ANCHOR_TIMEOUT_MS;
+                if (timedOut) {
                     callbacks.current.onMissing();
                     return;
                 }
