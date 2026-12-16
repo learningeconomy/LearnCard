@@ -5,7 +5,7 @@
  * "relinquish own grant" (§5.2.7).
  */
 import { requireSubject, settleGrantExpiry } from '../auth';
-import type { StoredGrant } from '../store/port';
+import type { StoredEvent, StoredGrant } from '../store/port';
 import { scopesForAccess } from '../scopes';
 import {
     orderCategories,
@@ -20,8 +20,12 @@ import {
 import {
     contractAccess,
     DURATION_MS,
+    durationsUpTo,
+    contractLimit,
     earlier,
     effectiveGrant,
+    isOAuthClientContract,
+    OAUTH_SIGN_IN_DEFAULT_DURATION,
     liveTerms,
     namesContract,
     narrow,
@@ -98,8 +102,11 @@ const directTerms = (input: DirectGrantInput, now: Date): GrantTerms => ({
 const NO_HCP_OFFER = 'The contract does not offer HCP access.';
 
 /**
- * LC-2421: the grant a contract's HCP section gives the named client. Duration and the
- * client's name come from the contract, never from the request. The request says which
+ * LC-2421: the grant a contract's HCP section gives the named client. The client's name
+ * comes from the contract, never from the request. The duration is the person's pick
+ * (LC-2462), at most the contract's; without one, the contract's own (1 hour for an OAuth
+ * client's sign-in, OAUTH_SIGN_IN_DEFAULT_DURATION), and never longer than the grant it
+ * replaces when re-issued without a pick. The request says which
  * agent and which version the person reviewed, optionally which of the offered access
  * they selected (intersected with the contract's section, never wider), and optionally
  * the person's live terms for the contract, which the grant then depends on. When those
@@ -110,7 +117,7 @@ const contractTerms = async (
     subjectDid: string,
     input: ContractGrantInput,
     now: Date
-): Promise<GrantTerms> => {
+): Promise<GrantTerms & { reissueOf?: string }> => {
     const contract = usableContract(await deps.contracts.current(input.source.contractUri), now);
     const access = contract && contractAccess(contract.hcp);
     if (!contract || !access) throw malformed(NO_HCP_OFFER);
@@ -130,43 +137,111 @@ const contractTerms = async (
         )
             throw malformed("termsUri does not name this person's live terms for this contract.");
         if (terms.hcpCategories !== null) {
-            granted = onlyCategories(granted, terms.hcpCategories);
-            if (granted.length === 0)
+            const chosen = onlyCategories(granted, terms.hcpCategories);
+            if (chosen.length === 0)
                 throw malformed('The terms select no HCP access from this contract.');
+            // LC-2461: an OAuth client's grant pins everything it asked for. The person's
+            // choice is applied on every use (effectiveGrant), so turning on a category
+            // they left off at sign-in widens the grant in place and the host's token
+            // keeps working. Never past what the client asked for: that is this offer.
+            if (!isOAuthClientContract(contract)) granted = chosen;
         }
     }
     if (input.access) granted = narrow(normalizeAccess(input.access), granted);
     if (granted.length === 0)
         throw malformed('The selected access is not offered by the contract.');
 
-    const ms = DURATION_MS[contract.hcp.duration];
+    const duration =
+        input.duration ??
+        (isOAuthClientContract(contract) ? OAUTH_SIGN_IN_DEFAULT_DURATION : contract.hcp.duration);
+    if (!durationsUpTo(contract.hcp.duration).includes(duration))
+        throw malformed('The contract does not offer access for that long.');
+    const ms = DURATION_MS[duration];
+    const picked = ms === null ? null : new Date(now.getTime() + ms).toISOString();
+    // Re-issued with no pick, as a terms edit does (LC-2462): never outlast the grant it
+    // replaces, so a 1 hour grant stays 1 hour and never becomes the contract's default.
+    const replaced =
+        (input.reissue || input.duration === undefined) && !isOAuthClientContract(contract)
+            ? await grantItReplaces(deps, subjectDid, input.client.id, contract.uri, now)
+            : undefined;
+    // A re-issue is a terms edit, not fresh consent: with no live grant left to replace (it
+    // lapsed between the app's check and this write), refuse rather than start a new one.
+    if (input.reissue && !replaced)
+        throw malformed('This app no longer holds access under this contract to re-issue.');
+    // The predecessor as it stands now: its linked consent may have expired, or the
+    // contract's duration may have shortened since it was issued. A re-issue of a grant
+    // that gives nothing any more is refused.
+    const standing = input.reissue && replaced ? await effectiveGrant(deps, replaced) : undefined;
+    if (standing && standing.access.length === 0)
+        throw malformed('This app no longer holds access under this contract to re-issue.');
+    const lasts = replaced
+        ? input.reissue
+            ? standing && standing.grantType === 'temporary'
+                ? standing.expiresAt
+                : replaced.expiresAt
+            : earlier(replaced.expiresAt, picked)
+        : picked;
+    // A persistent predecessor ends when the contract's duration or expiry, counted from
+    // its own issue, passes. The replacement is issued now, so pin that end on it rather
+    // than letting the contract's clock restart.
+    const pinnedEnd =
+        input.reissue && replaced && standing?.grantType === 'persistent'
+            ? contractLimit(contract, replaced.issuedAt)
+            : null;
+    // A re-issue stays tied to the consent its predecessor depended on when the request
+    // names none, so it cannot drop an expiring consent.
+    const linkedTerms =
+        termsUri ??
+        (input.reissue && replaced?.source.type === 'consentflow'
+            ? replaced.source.termsUri
+            : undefined);
     return {
         client: { id: input.client.id, name: contract.name },
         access: normalizeAccess(granted),
-        grantType: ms === null ? 'persistent' : 'temporary',
+        grantType: pinnedEnd !== null || lasts !== null ? 'temporary' : 'persistent',
         // Capped by the contract's expiry. A persistent grant has none (Draft 3 §6.1.5);
         // the contract's expiry still ends its access when it passes.
         expiresAt:
-            ms === null
-                ? null
-                : earlier(new Date(now.getTime() + ms).toISOString(), contract.expiresAt),
+            pinnedEnd !== null
+                ? pinnedEnd
+                : lasts === null
+                  ? null
+                  : earlier(lasts, contract.expiresAt),
         source: {
             type: 'consentflow',
             contractUri: contract.uri,
             contractVersion: contract.version,
-            ...(termsUri !== undefined ? { termsUri } : {}),
+            ...(linkedTerms !== undefined ? { termsUri: linkedTerms } : {}),
         },
-        // Contract HCP sections are read-only (LC-2421), so contract grants never write.
+        // A contract grant never writes directly: a client with write only suggests (LC-2423).
         canWrite: false,
+        // Not stored: the grant a re-issue replaces, committed together with the replacement.
+        ...(input.reissue && replaced ? { reissueOf: replaced.grantId } : {}),
     };
 };
+
+/** The subject's live grant to this client under this contract, which a new one replaces. */
+const grantItReplaces = async (
+    deps: HcpV1Deps,
+    subjectDid: string,
+    clientId: string,
+    contractUri: string,
+    now: Date
+): Promise<StoredGrant | undefined> =>
+    (await deps.store.listGrants(subjectDid, 'active')).find(
+        grant =>
+            grant.client.id === clientId &&
+            grant.source.type === 'consentflow' &&
+            grant.source.contractUri === contractUri &&
+            (grant.expiresAt === null || Date.parse(grant.expiresAt) > now.getTime())
+    );
 
 const termsFor = async (
     deps: HcpV1Deps,
     subjectDid: string,
     input: CreateGrantInput,
     now: Date
-): Promise<GrantTerms> => {
+): Promise<GrantTerms & { reissueOf?: string }> => {
     const { source, client, access } = input;
     if (source.type === 'consentflow')
         return contractTerms(deps, subjectDid, { ...input, source }, now);
@@ -178,6 +253,27 @@ const termsFor = async (
     );
 };
 
+/** The audit event for an earlier grant that the replacement supersedes. */
+const supersededEvent = (
+    deps: HcpV1Deps,
+    caller: HcpV1Caller,
+    grant: StoredGrant,
+    replacement: StoredGrant,
+    at: string
+): StoredEvent => ({
+    eventId: urn(deps.newId()),
+    eventType: 'grant.revoked',
+    timestamp: at,
+    subjectDid: grant.subjectDid,
+    providerId: deps.providerId,
+    initiator: { role: 'management-client', id: caller.did },
+    entryId: null,
+    categories: [],
+    purpose: null,
+    grantId: grant.grantId,
+    data: { reason: 'superseded', supersededBy: replacement.grantId },
+});
+
 export const createGrant = async (
     deps: HcpV1Deps,
     caller: HcpV1Caller,
@@ -185,7 +281,7 @@ export const createGrant = async (
 ): Promise<Grant> => {
     const subjectDid = requireSubject(caller);
     const now = deps.now();
-    const terms = await termsFor(deps, subjectDid, input, now);
+    const { reissueOf, ...terms } = await termsFor(deps, subjectDid, input, now);
 
     const issuedAt = now.toISOString();
     const grant: StoredGrant = {
@@ -197,7 +293,7 @@ export const createGrant = async (
         statusChangedAt: null,
     };
 
-    await deps.store.insertGrant(grant, {
+    const issued: StoredEvent = {
         eventId: urn(deps.newId()),
         eventType: 'grant.issued',
         timestamp: issuedAt,
@@ -217,7 +313,23 @@ export const createGrant = async (
             source: grant.source,
             canWrite: grant.canWrite === true,
         },
-    });
+    };
+    if (reissueOf !== undefined) {
+        // One conditional write: the replacement is stored and the predecessor superseded
+        // only if the predecessor is still active, so a revoke that lands after the lookup
+        // leaves no live replacement.
+        const committed = await deps.store.commitReissue(
+            grant,
+            issued,
+            reissueOf,
+            issuedAt,
+            replaced => supersededEvent(deps, caller, replaced, grant, issuedAt)
+        );
+        if (!committed)
+            throw malformed('This app no longer holds access under this contract to re-issue.');
+        return toGrant(grant);
+    }
+    await deps.store.insertGrant(grant, issued);
     if (grant.source.type === 'consentflow') await supersede(deps, caller, grant);
     return toGrant(grant);
 };
@@ -225,6 +337,11 @@ export const createGrant = async (
 /**
  * Allowing a contract again replaces the subject's earlier grants to the same client
  * under the same contract: they are revoked, naming the grant that replaced them.
+ *
+ * Not for an OAuth client's sign-in contract (LC-2461): there the earlier grant is the
+ * one a working host holds a token for, and a sign-in that is abandoned or fails must not
+ * cut it off. The AS supersedes it after the new code is exchanged
+ * (`supersedeEarlierOAuthGrants`).
  */
 const supersede = async (
     deps: HcpV1Deps,
@@ -233,6 +350,8 @@ const supersede = async (
 ): Promise<void> => {
     const { source } = replacement;
     if (source.type !== 'consentflow') return;
+    const contract = await deps.contracts.current(source.contractUri);
+    if (contract && isOAuthClientContract(contract)) return;
     const earlierGrants = (await deps.store.listGrants(replacement.subjectDid, 'active')).filter(
         grant =>
             grant.grantId !== replacement.grantId &&

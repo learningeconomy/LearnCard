@@ -2568,6 +2568,7 @@
         "aiLearningData": "Données d'apprentissage IA",
         "privacyData": {
             "shareData": "Partagez vos données {{brand}}",
+            "hcpReconnect": "{{app}} ne peut pas encore utiliser {{categories}}. Reconnectez-vous à {{app}} pour l'ajouter.",
             "cannotRead": "Cette application ne peut lire aucun justificatif de votre {{brand}}.",
             "liveSyncDescription": "L'activation de la <0>synchronisation en direct</0> partagera automatiquement tous les justificatifs au fur et à mesure que vous les recevez. Si elle est désactivée, vous pouvez partager de façon sélective des catégories et des justificatifs spécifiques du portefeuille à tout moment",
             "sharePersonalData": "Partagez vos données personnelles",
@@ -2582,6 +2583,8 @@
             "notRequesting": "ne demande à lire ni à écrire quoi que ce soit dans votre {{brand}}",
             "viewPersonal": "voir votre {{fields}}",
             "viewCredentials": "<0>voir et accéder aux justificatifs</0> que vous choisissez de partager",
+            "viewHcp": "voir vos informations : {{categories}}",
+            "suggestHcp": "suggérer des ajouts à vos informations : {{categories}}",
             "sendCredentials": "vous envoyer des justificatifs",
             "developerPrivacyPolicy": "Politique de confidentialité du développeur"
         },
@@ -11462,15 +11465,12 @@
             "badBody": "Demandez un nouveau lien à l'appli et réessayez.",
             "unverified": "N'autorisez que les applis en qui vous avez confiance. LearnCard ne peut pas confirmer qui a créé ce lien.",
             "offeredBy": "Proposé par le compte LearnCard de {{owner}}.",
-            "appIdLabel": "ID de l'app",
-            "scopesLabel": "Accès demandé",
             "oauthPurpose": "Utiliser vos infos dans {{app}}",
-            "clientHostLabel": "Site de l'app",
             "nameLabel": "Se présente comme",
+            "clientHostLabel": "Site de l'app",
             "redirectHostLabel": "Vous renvoie vers",
             "localhostWarning": "Cette app s'exécute sur cet appareil. Autorisez-la seulement si vous avez lancé cette connexion vous-même.",
-            "ongoingOptIn": "Garder l'accès jusqu'à ce que je l'arrête",
-            "ongoingNote": "{{app}} garde l'accès jusqu'à ce que vous l'arrêtiez dans Apps avec accès."
+            "selfAsserted": "N'importe qui peut choisir ce nom, et LearnCard ne l'a pas vérifié."
         },
         "error": {
             "title": "Un problème est survenu",

@@ -90,11 +90,23 @@ export type CreateEntryToolArgs = {
     permittedPurposes?: string[];
 };
 
+/**
+ * A model-inferred entry names who asserted it. When the agent leaves that out, it is the
+ * client itself, the DID that authenticated the request (LC-2461).
+ */
+const assertedByFor = (
+    args: { declarationType?: string; assertedBy?: string },
+    clientDid: string | undefined
+): string | undefined =>
+    args.assertedBy ?? (args.declarationType === 'model-inferred' ? clientDid : undefined);
+
 export const toCreateEntryInput = (
     args: CreateEntryToolArgs,
     grantId: string,
-    subjectDid: string
+    subjectDid: string,
+    clientDid?: string
 ): CreateEntryInput => {
+    const assertedBy = assertedByFor(args, clientDid);
     const confidence =
         args.declarationType === 'model-inferred'
             ? (args.confidence ?? undefined)
@@ -120,7 +132,7 @@ export const toCreateEntryInput = (
         record: {
             provenance: {
                 source: args.sourceContext,
-                ...(args.assertedBy ? { assertedBy: { id: args.assertedBy } } : {}),
+                ...(assertedBy ? { assertedBy: { id: assertedBy } } : {}),
             },
         },
     };
@@ -139,7 +151,8 @@ export type ReviseEntryToolArgs = {
 
 export const toReviseEntryInput = (
     args: ReviseEntryToolArgs,
-    grantId: string
+    grantId: string,
+    clientDid?: string
 ): ReviseEntryInput => ({
     grantId,
     ref: args.ref,
@@ -159,7 +172,9 @@ export const toReviseEntryInput = (
     record: {
         provenance: {
             source: args.sourceContext ?? 'mcp-revise',
-            ...(args.assertedBy ? { assertedBy: { id: args.assertedBy } } : {}),
+            ...(assertedByFor(args, clientDid)
+                ? { assertedBy: { id: assertedByFor(args, clientDid)! } }
+                : {}),
         },
     },
 });

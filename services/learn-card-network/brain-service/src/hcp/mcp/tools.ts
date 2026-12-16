@@ -18,6 +18,8 @@ import { OAUTH_GRANT_PURPOSE_CODE } from '../v1/service/oauth-consent';
 import {
     createEntry,
     getEntry,
+    ownPendingSuggestion,
+    PENDING_SUGGESTION_NOTE,
     queryEntries,
     reviseEntry,
     withdrawEntry,
@@ -67,6 +69,15 @@ const run = async (
     }
 };
 
+/**
+ * LC-2461: a write the person has not reviewed yet says so, in one word an agent can act
+ * on, instead of leaving it to infer that from `suggested: true`.
+ */
+const withSuggestionStatus = <T extends object>(result: T): T | (T & Record<string, unknown>) =>
+    'suggested' in result && result.suggested === true
+        ? { ...result, status: 'pending_suggestion', note: PENDING_SUGGESTION_NOTE }
+        : result;
+
 /** The grant resource (grant-resource.ts) names the caller's exact purposes and categories. */
 const purposeInput = z
     .string()
@@ -103,7 +114,13 @@ const createEntryInputSchema = {
     sourceContext: z.string().min(1).max(512),
     dimension: z.string().min(1).max(512).nullable().optional(),
     confidence: z.enum(['high', 'medium', 'low']).nullable().optional(),
-    assertedBy: z.string().min(1).optional(),
+    assertedBy: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+            "Who asserted a model-inferred entry. Defaults to this client's DID, so leave it out unless another party made the claim."
+        ),
     basis: z
         .object({
             drawnFrom: z
@@ -176,19 +193,22 @@ export const createHcpMcpTools = (deps: HcpMcpToolDeps): McpToolDefinition[] => 
         },
         inputSchema: getEntryInputSchema,
         handler: async (args, context) =>
-            run(deps, context.authInfo, (scoped, auth) =>
-                getEntry(
-                    scoped,
-                    clientCaller(auth.did),
-                    toGetEntryInput(args as GetEntryToolArgs, auth.grantId)
-                )
-            ),
+            run(deps, context.authInfo, async (scoped, auth) => {
+                const input = toGetEntryInput(args as GetEntryToolArgs, auth.grantId);
+                // A suggestion of its own that the person has not reviewed is not a denial.
+                const pending = await ownPendingSuggestion(scoped, clientCaller(auth.did), {
+                    grantId: auth.grantId,
+                    ref: input.ref!,
+                });
+                return pending ?? getEntry(scoped, clientCaller(auth.did), input);
+            }),
     });
 
     const hcp_createEntry = defineMcpTool({
         name: 'hcp_createEntry',
         title: 'Create HCP entry',
-        description: "Add a new entry to the person's HCP instance.",
+        description:
+            'Add a new entry to the person\'s HCP instance. The hcp://grant resource lists each category as access "read", "suggest" or "write". On a "suggest" category this creates a suggestion: the result has status "pending_suggestion", the person reviews it in LearnCard, and it won\'t show up in reads until they accept it. A model-inferred entry needs a confidence; its assertedBy defaults to this client\'s DID, so you can leave it out.',
         annotations: {
             readOnlyHint: false,
             destructiveHint: false,
@@ -197,11 +217,18 @@ export const createHcpMcpTools = (deps: HcpMcpToolDeps): McpToolDefinition[] => 
         },
         inputSchema: createEntryInputSchema,
         handler: async (args, context) =>
-            run(deps, context.authInfo, (scoped, auth) =>
-                createEntry(
-                    scoped,
-                    clientCaller(auth.did),
-                    toCreateEntryInput(args as CreateEntryToolArgs, auth.grantId, auth.subjectDid)
+            run(deps, context.authInfo, async (scoped, auth) =>
+                withSuggestionStatus(
+                    await createEntry(
+                        scoped,
+                        clientCaller(auth.did),
+                        toCreateEntryInput(
+                            args as CreateEntryToolArgs,
+                            auth.grantId,
+                            auth.subjectDid,
+                            auth.did
+                        )
+                    )
                 )
             ),
     });
@@ -210,7 +237,7 @@ export const createHcpMcpTools = (deps: HcpMcpToolDeps): McpToolDefinition[] => 
         name: 'hcp_reviseEntry',
         title: 'Revise HCP entry',
         description:
-            'Revise an existing entry, creating a new version and preserving version history.',
+            'Revise an existing entry, creating a new version and preserving version history. On a "suggest" category the revision stays a suggestion the person reviews (status "pending_suggestion").',
         annotations: {
             readOnlyHint: false,
             destructiveHint: false,
@@ -219,11 +246,13 @@ export const createHcpMcpTools = (deps: HcpMcpToolDeps): McpToolDefinition[] => 
         },
         inputSchema: reviseEntryInputSchema,
         handler: async (args, context) =>
-            run(deps, context.authInfo, (scoped, auth) =>
-                reviseEntry(
-                    scoped,
-                    clientCaller(auth.did),
-                    toReviseEntryInput(args as ReviseEntryToolArgs, auth.grantId)
+            run(deps, context.authInfo, async (scoped, auth) =>
+                withSuggestionStatus(
+                    await reviseEntry(
+                        scoped,
+                        clientCaller(auth.did),
+                        toReviseEntryInput(args as ReviseEntryToolArgs, auth.grantId, auth.did)
+                    )
                 )
             ),
     });

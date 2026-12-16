@@ -876,8 +876,16 @@ export const ConsentFlowContractHcpValidator = z.object({
     agents: z.array(z.string().min(1).max(2048)).min(1).max(50),
     /** HCP categories: registered ids or custom absolute URIs. */
     categories: z.array(z.string().min(1).max(2048)).min(1).max(20),
-    /** Read only for now. */
-    actions: z.array(z.enum(['read'])).min(1),
+    /**
+     * `read`, and `write` to suggest additions: an entry from a client with `write` lands
+     * as a suggestion until the person accepts it (LC-2423). It never writes directly.
+     */
+    actions: z.array(z.enum(['read', 'write'])).min(1),
+    /**
+     * Actions per category, for a section whose categories are not all offered the same
+     * actions. A category not listed here gets `actions`.
+     */
+    categoryActions: z.record(z.string(), z.array(z.enum(['read', 'write'])).min(1)).optional(),
     purposes: z
         .array(
             z.object({

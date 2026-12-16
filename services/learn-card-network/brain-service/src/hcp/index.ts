@@ -16,6 +16,7 @@ import { hcpV1Router } from './v1/router';
 import { createNeo4jHcpV1Store } from './v1/store/neo4j';
 
 export { ensureHcpV1Schema } from './v1/store/neo4j';
+export { ensureHcpOAuthSchema } from './v1/ports';
 
 export const hcpRouter = t.router({
     v1: hcpV1Router,
