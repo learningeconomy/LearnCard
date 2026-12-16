@@ -11245,6 +11245,7 @@
             "appStopped": "{{app}} n'utilise plus vos infos",
             "ended": "Le partage avec {{app}} a pris fin",
             "durationChanged": "Vous avez modifié la durée pendant laquelle {{app}} peut utiliser vos informations",
+            "refreshReused": "La connexion de {{app}} a été arrêtée après la détection d'un jeton réutilisé",
             "youRead": "Vous avez consulté vos infos",
             "appRead": "{{app}} a vu {{categories}}",
             "appReadNothing": "{{app}} a cherché dans {{categories}} sans rien trouver",

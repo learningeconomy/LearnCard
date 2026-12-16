@@ -11245,6 +11245,7 @@
             "appStopped": "{{app}} dejó de usar tu información",
             "ended": "Terminó el acceso de {{app}}",
             "durationChanged": "Cambiaste cuánto tiempo {{app}} puede usar tu información",
+            "refreshReused": "El inicio de sesión de {{app}} se detuvo porque se detectó un token reutilizado",
             "youRead": "Consultaste tu información",
             "appRead": "{{app}} vio tu {{categories}}",
             "appReadNothing": "{{app}} buscó en tu {{categories}} y no encontró nada",

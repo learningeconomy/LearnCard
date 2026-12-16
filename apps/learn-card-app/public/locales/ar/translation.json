@@ -11334,6 +11334,7 @@
             "appStopped": "توقف {{app}} عن استخدام معلوماتك",
             "ended": "انتهت المشاركة مع {{app}}",
             "durationChanged": "غيّرت المدة التي يمكن فيها لـ {{app}} استخدام معلوماتك",
+            "refreshReused": "تم إيقاف تسجيل دخول {{app}} بعد اكتشاف رمز معاد استخدامه",
             "youRead": "اطّلعت على معلوماتك",
             "appRead": "اطّلع {{app}} على {{categories}}",
             "appReadNothing": "بحث {{app}} في {{categories}} ولم يجد شيئًا",

@@ -9,6 +9,7 @@ import {
     READ_DENIED_EVENT,
     SUGGESTION_ACCEPTED_EVENT,
     GRANT_DURATION_CHANGED_EVENT,
+    REFRESH_REUSE_EVENT,
 } from './hcpModel';
 
 const entry = (id: string, categories: string[]): HcpEntry =>
@@ -120,6 +121,13 @@ describe('HCP activity sentences', () => {
                 known
             )
         ).toBe('You changed how long Claude Code can use your info');
+    });
+
+    it("says the app's sign-in was stopped after a reused token (LC-2464)", () => {
+        const known = new Map([['g1', 'Claude Code']]);
+        expect(
+            activitySentence(event({ eventType: REFRESH_REUSE_EVENT, grantId: 'g1' }), known)
+        ).toBe("Claude Code's sign-in was stopped after a reused token was detected");
     });
 
     it('says what an app saw, where it found nothing, and when it was refused (LC-2422)', () => {
