@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
     consented: [] as unknown[],
     consentedLoading: false,
     refetchConsented: vi.fn(async () => undefined),
+    walletDid: '',
     newModal: vi.fn(),
     approve: vi.fn(),
     deny: vi.fn(),
@@ -51,7 +52,7 @@ vi.mock('learn-card-base', async () => {
             data: state.consented,
             refetch: state.refetchConsented,
         }),
-        walletStore: { use: { wallet: () => ({}) } },
+        walletStore: { use: { wallet: () => ({ id: { did: () => state.walletDid } }) } },
         useModal: () => ({ newModal: state.newModal }),
         useToast: () => ({ presentToast: state.toast }),
         ModalTypes: { FullScreen: 'fullscreen' },
@@ -154,6 +155,7 @@ beforeEach(() => {
     state.consented = [];
     state.consentedLoading = false;
     state.refetchConsented.mockClear();
+    state.walletDid = '';
     state.newModal.mockReset();
     state.approve.mockReset();
     state.deny.mockReset();
@@ -688,6 +690,45 @@ describe('HCP OAuth sign-in through ConsentFlow (LC-2461)', () => {
         expect(state.refetchConsented).toHaveBeenCalledOnce();
         expect(state.newModal).toHaveBeenCalledOnce();
         expect(state.newModal.mock.calls[0][0].props).toMatchObject({ isPostConsent: true });
+    });
+
+    it('checks again when the wallet changes from did:key to did:web, so saved terms give Continue', async () => {
+        prepared();
+        // Reload: the store first holds the bare did:key wallet, then the did:web one. The
+        // did:web wallet's consented list is a stale persisted copy until it is refetched.
+        state.walletDid = 'did:key:z6MkEarly';
+        let finishFirst: () => void = () => undefined;
+        state.refetchConsented.mockImplementationOnce(
+            () =>
+                new Promise<undefined>(resolve => {
+                    finishFirst = () => resolve(undefined);
+                })
+        );
+        state.refetchConsented.mockImplementation(async () => {
+            state.consented = [{ contract: { uri: OAUTH_CONTRACT }, status: 'live' }];
+        });
+        const ui = (url: string) => (
+            <MemoryRouter initialEntries={[url]}>
+                <Routes>
+                    <Route path="/connect-app" element={<ConnectAppPage />} />
+                </Routes>
+            </MemoryRouter>
+        );
+        const url = `/connect-app?oauth_request=${ticketFor(oauthClaims)}`;
+        const page = render(ui(url));
+        await act(async () => {});
+
+        state.walletDid = 'did:web:localhost%3A4324:users:person';
+        page.rerender(ui(url));
+        await act(async () => {
+            finishFirst();
+        });
+        await act(async () => {});
+
+        expect(state.newModal).toHaveBeenCalled();
+        for (const [flow] of state.newModal.mock.calls) {
+            expect(flow.props).toMatchObject({ isPostConsent: true });
+        }
     });
 
     it('after consent, approves from the terms and hands the browser back to the AS', async () => {

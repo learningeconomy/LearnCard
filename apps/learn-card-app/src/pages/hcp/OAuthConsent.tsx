@@ -69,12 +69,25 @@ const OAuthConsent: React.FC<{ signIn: OAuthSignIn; fallbackPath: string }> = ({
     // the cache can predate an Accept moments ago (a host signing in again), and until the
     // wallet loads the query cannot refresh it, so someone who already said yes would get
     // Accept instead of Continue.
-    const walletReady = !!walletStore.use.wallet();
-    const [consentChecked, setConsentChecked] = useState(false);
+    const wallet = walletStore.use.wallet();
+    const walletReady = !!wallet;
+    // useConsentedContracts is keyed by the wallet's DID. On a reload the store can briefly hold
+    // the bare did:key wallet before the did:web one replaces it, so a check made against the
+    // first wallet says nothing about the list the second one reads (a stale persisted copy).
+    // Check again whenever the wallet's DID changes, and only open for the DID checked last.
+    const walletKey = wallet ? (wallet.id?.did?.() ?? '') : null;
+    const [checkedKey, setCheckedKey] = useState<string | null>(null);
+    const consentChecked = walletKey !== null && checkedKey === walletKey;
     useEffect(() => {
-        if (!walletReady || consentChecked) return;
-        void refetchConsented().finally(() => setConsentChecked(true));
-    }, [walletReady, consentChecked, refetchConsented]);
+        if (walletKey === null || checkedKey === walletKey) return;
+        let cancelled = false;
+        void refetchConsented().finally(() => {
+            if (!cancelled) setCheckedKey(walletKey);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [walletKey, checkedKey, refetchConsented]);
     const accepted = !!consented?.some(
         record => record?.contract?.uri === contractUri && record?.status === 'live'
     );
