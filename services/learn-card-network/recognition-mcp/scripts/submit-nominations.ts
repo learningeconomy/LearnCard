@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 
 import { z } from 'zod';
 
-import { createFridayRecognitionBrain } from '../src/brain';
+import { createFridayRecognitionBrain as createScheduledRecognitionBrain } from '../src/brain';
 import {
     RecognitionNominationBatchValidator,
     submitRecognitionNominations,
@@ -15,22 +15,39 @@ const submission = z.strictObject({
 
 const run = async (): Promise<void> => {
     const [nominationsFile, ...extraArgs] = process.argv.slice(2);
-    const brainUrl = process.env.RECOGNITION_FRIDAY_BRAIN_URL;
-    const draftToken = process.env.RECOGNITION_FRIDAY_DRAFT_TOKEN;
+    const brainUrl =
+        process.env.RECOGNITION_NOMINATION_BRAIN_URL ?? process.env.RECOGNITION_FRIDAY_BRAIN_URL;
+    const draftToken =
+        process.env.RECOGNITION_NOMINATION_DRAFT_TOKEN ??
+        process.env.RECOGNITION_FRIDAY_DRAFT_TOKEN;
     if (!nominationsFile || extraArgs.length || !brainUrl || !draftToken) {
         throw new Error(
-            'Provide one nominations JSON file and set RECOGNITION_FRIDAY_BRAIN_URL and RECOGNITION_FRIDAY_DRAFT_TOKEN.'
+            'Provide one nominations JSON file and set RECOGNITION_NOMINATION_BRAIN_URL and RECOGNITION_NOMINATION_DRAFT_TOKEN.'
         );
     }
 
-    const { binding, nominations } = submission.parse(
-        JSON.parse(await readFile(nominationsFile, 'utf8'))
-    );
-    const brain = createFridayRecognitionBrain({
+    let input: unknown;
+    try {
+        input = JSON.parse(await readFile(nominationsFile, 'utf8'));
+    } catch {
+        throw new Error('Provide a readable nominations file containing valid JSON.');
+    }
+
+    const parsed = submission.safeParse(input);
+    if (!parsed.success) {
+        throw new Error(
+            'Check the grant binding and nomination fields. Each entry needs a distinct key and recipient and badge pair.'
+        );
+    }
+
+    const { binding, nominations } = parsed.data;
+    const brain = createScheduledRecognitionBrain({
         brainUrl,
         binding,
         draftToken,
-        runSecret: process.env.RECOGNITION_FRIDAY_RUN_SECRET,
+        runSecret:
+            process.env.RECOGNITION_NOMINATION_RUN_SECRET ??
+            process.env.RECOGNITION_FRIDAY_RUN_SECRET,
     });
     const result = await submitRecognitionNominations(
         brain,
@@ -42,8 +59,7 @@ const run = async (): Promise<void> => {
 };
 
 void run().catch(error => {
-    if (error instanceof Error) {
-        process.stderr.write(`Recognition nomination submission failed: ${error.message}\n`);
-    }
+    const message = error instanceof Error ? error.message : 'Unknown error.';
+    process.stderr.write(`Recognition nomination submission failed: ${message}\n`);
     process.exitCode = 1;
 });
