@@ -161,6 +161,39 @@ describe('personal Recognition badge send', () => {
         expect(confirmEmail).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+        ['interrupted request', new Error('request interrupted')],
+        ['daily rate limit', { data: { code: 'TOO_MANY_REQUESTS' } }],
+    ])('can retry the same email proposal after a %s', async (_label, error) => {
+        confirmEmail.mockRejectedValueOnce(error);
+        openSend(emailHash);
+        fireEvent.click(await screen.findByRole('button', { name: 'Send badge by email' }));
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+            'You can safely retry the same badge.'
+        );
+        expect(window.localStorage.length).toBe(0);
+        fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+
+        await screen.findByText(/Claim email requested/);
+        expect(confirmEmail.mock.calls).toEqual([
+            [{ envelope: emailEnvelope }],
+            [{ envelope: emailEnvelope }],
+        ]);
+    });
+
+    it('reopens an email confirmation after an older wallet recorded a started marker', async () => {
+        window.localStorage.setItem(
+            JSON.stringify(['recognition:personal-send', 'http://localhost:4000/trpc', proposalId]),
+            'started'
+        );
+        openSend(emailHash);
+        expect(confirmEmail).not.toHaveBeenCalled();
+        fireEvent.click(await screen.findByRole('button', { name: 'Send badge by email' }));
+        await screen.findByText(/Claim email requested/);
+        expect(confirmEmail).toHaveBeenCalledExactlyOnceWith({ envelope: emailEnvelope });
+    });
+
     it('sets up the first signing authority only when the sender confirms', async () => {
         getPrimary.mockResolvedValueOnce(undefined);
         openSend(emailHash);

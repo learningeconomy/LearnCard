@@ -402,7 +402,10 @@ export const issueInboxBatch = async (
                     error: itemError,
                     idempotencyKey: item.idempotencyKey,
                     recipient: item.recipient,
-                    ...(issued ? { issuanceId: issued.issuanceId, claimUrl: issued.claimUrl } : {}),
+                    ...(issued && {
+                        issuanceId: issued.issuanceId,
+                        ...(!execution.personalEmailBinding && { claimUrl: issued.claimUrl }),
+                    }),
                 };
             }
         }

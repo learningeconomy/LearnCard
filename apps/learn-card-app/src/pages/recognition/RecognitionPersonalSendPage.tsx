@@ -31,7 +31,14 @@ type Profiles = {
     recipient?: Person;
 };
 type DeliveryState = 'sent' | 'emailPending' | 'unavailable' | 'unknown';
-type SendState = 'loading' | 'review' | 'sending' | 'signingUnavailable' | DeliveryState | 'error';
+type SendState =
+    | 'loading'
+    | 'review'
+    | 'sending'
+    | 'emailRetry'
+    | 'signingUnavailable'
+    | DeliveryState
+    | 'error';
 
 const PROPOSAL_STORAGE_KEY = 'recognition:pending-personal-badge';
 const MAX_PROPOSAL_LENGTH = 8192;
@@ -62,10 +69,14 @@ const readEmailEnvelope = (hash: string): string | undefined => {
 const getEmail = (proposal: Proposal) =>
     'recipientEmail' in proposal ? proposal.recipientEmail : undefined;
 
-const getSavedState = (key: string): 'sent' | 'emailPending' | 'unknown' | undefined => {
+const getSavedState = (
+    key: string,
+    emailSend: boolean
+): 'sent' | 'emailPending' | 'unknown' | undefined => {
     const value = window.localStorage.getItem(key);
     if (value === 'sent' || value === 'emailPending') return value;
-    if (value) return 'unknown';
+    // Older clients wrote this marker before submitting a keyed email confirmation.
+    if (value && !(emailSend && value === 'started')) return 'unknown';
 };
 
 const isExpired = (proposal: Proposal) => proposal.expiresAt * 1000 <= Date.now();
@@ -222,6 +233,7 @@ const PersonalSend = ({
     const [profiles, setProfiles] = useState<Profiles>();
     const clicked = useRef(false);
     const recipientEmail = getEmail(proposal);
+    const emailSend = recipientEmail !== undefined;
     const sendKey = JSON.stringify(['recognition:personal-send', networkUrl, proposal.proposalId]);
 
     const loadReview = useEffectEvent(async (signal: AbortSignal) => {
@@ -235,7 +247,7 @@ const PersonalSend = ({
             }
 
             setProfiles(people);
-            const previous = getSavedState(sendKey);
+            const previous = getSavedState(sendKey, emailSend);
             setStatus(previous ?? (isExpired(proposal) ? 'unavailable' : 'review'));
         } catch {
             if (!signal.aborted) setStatus('error');
@@ -249,7 +261,9 @@ const PersonalSend = ({
     }, [proposal]);
 
     const confirmSend = async () => {
-        if (clicked.current || status !== 'review' || !profiles) return;
+        if (clicked.current || (status !== 'review' && status !== 'emailRetry') || !profiles) {
+            return;
+        }
         clicked.current = true;
         setStatus('sending');
         const walletIdentity = getWalletIdentity();
@@ -260,7 +274,7 @@ const PersonalSend = ({
         let attempted = false;
 
         const send = async (): Promise<SendState> => {
-            const previous = getSavedState(sendKey);
+            const previous = getSavedState(sendKey, emailSend);
             if (previous) return previous;
             if (!canSend()) return 'unavailable';
 
@@ -291,11 +305,12 @@ const PersonalSend = ({
 
             const beginDelivery = (): DeliveryState | undefined => {
                 if (!canSend()) return 'unavailable';
-                const competingAttempt = getSavedState(sendKey);
+                const competingAttempt = getSavedState(sendKey, emailSend);
                 if (competingAttempt) return competingAttempt;
 
-                // Only delivery can leave the recipient's outcome unknown.
-                window.localStorage.setItem(sendKey, 'started');
+                // Email confirmation is keyed by proposal in Brain. A username send still
+                // needs the local guard because retrying after delivery could duplicate it.
+                if (!emailSend) window.localStorage.setItem(sendKey, 'started');
                 attempted = true;
             };
             const sent = await sendWalletBadge(
@@ -318,7 +333,12 @@ const PersonalSend = ({
                 : await send();
             setStatus(result);
         } catch {
-            setStatus(attempted ? 'unknown' : 'error');
+            if (emailSend && attempted) {
+                clicked.current = false;
+                setStatus(canSend() ? 'emailRetry' : 'unavailable');
+            } else {
+                setStatus(attempted ? 'unknown' : 'error');
+            }
         }
     };
 
@@ -419,6 +439,11 @@ const PersonalSend = ({
                     {m['recognition.personalSend.emailDisclosure']()}
                 </p>
             )}
+            {status === 'emailRetry' && (
+                <p role="alert" className="text-sm leading-relaxed text-grayscale-700">
+                    {m['recognition.personalSend.emailRetry']()}
+                </p>
+            )}
             <div className="mt-1 flex flex-col gap-2 sm:flex-row">
                 <button
                     type="button"
@@ -428,11 +453,13 @@ const PersonalSend = ({
                 >
                     {status === 'sending'
                         ? m['recognition.personalSend.sending']()
-                        : recipientEmail
-                          ? m['recognition.personalSend.sendEmail']()
-                          : m['recognition.personalSend.send']()}
+                        : status === 'emailRetry'
+                          ? m['common.tryAgain']()
+                          : emailSend
+                            ? m['recognition.personalSend.sendEmail']()
+                            : m['recognition.personalSend.send']()}
                 </button>
-                {status === 'review' && (
+                {(status === 'review' || status === 'emailRetry') && (
                     <Link
                         to="/wallet"
                         onClick={() => forgetProposalHash(hash)}
