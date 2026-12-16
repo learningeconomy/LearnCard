@@ -12,7 +12,7 @@
         "astro": "astro"
     },
     "dependencies": {
-        "@astrojs/netlify": "^8.2.14",
+        "@astrojs/netlify": "^8.2.15",
         "@learncard/init": "workspace:*",
         "@learncard/partner-connect": "workspace:*",
         "astro": "^7.1.0"
