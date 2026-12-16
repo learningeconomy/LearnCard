@@ -69,7 +69,7 @@ const render = (result, metadata) => {
     const chatReady = inChat && badge &&
         typeof badge.proposalId === 'string' && confirmation?.proposalId === badge.proposalId &&
         /^[A-Za-z0-9_-]{43}$/.test(confirmation.confirmationToken) &&
-        !emailOffer && typeof badge.recipientProfileId === 'string';
+        (emailOffer ? typeof confirmation.recipientEmail === 'string' : typeof badge.recipientProfileId === 'string');
     if (
         !badge || typeof badge.name !== 'string' || typeof badge.description !== 'string' ||
         typeof badge.senderProfileId !== 'string'
@@ -101,7 +101,7 @@ const render = (result, metadata) => {
     people.append(
         element('dt', 'From'), element('dd', '@' + badge.senderProfileId),
         element('dt', 'To'), element('dd', emailOffer
-            ? 'Email recipient · review address in LearnCard'
+            ? inChat ? confirmation.recipientEmail : 'Email recipient · review address in LearnCard'
             : badge.recipientDisplayName
                 ? badge.recipientDisplayName + ' (@' + badge.recipientProfileId + ')'
                 : '@' + badge.recipientProfileId)
@@ -123,11 +123,16 @@ const render = (result, metadata) => {
                     confirmationToken: confirmation.confirmationToken,
                 });
                 const status = reply?.structuredContent?.status;
-                if (reply?.isError || status !== 'sent') {
+                if (reply?.isError || (status !== 'sent' && !(emailOffer && status === 'emailPending'))) {
                     throw new Error('The send was not confirmed.');
                 }
-                button.textContent = 'Sent';
-                feedback.textContent = 'Badge sent. The recipient can accept it in LearnCard.';
+                if (status === 'emailPending') {
+                    button.textContent = 'Email requested';
+                    feedback.textContent = 'LearnCard accepted your badge offer. The recipient can claim it from the email invitation.';
+                } else {
+                    button.textContent = 'Sent';
+                    feedback.textContent = 'Badge sent. The recipient can accept it in LearnCard.';
+                }
             } catch {
                 feedback.textContent = 'The send could not be confirmed. You can try again from this preview.';
                 button.textContent = 'Try again';
@@ -152,7 +157,9 @@ const render = (result, metadata) => {
         people,
         element('p', badge.description, 'badge-description'),
         element('p', inChat
-            ? 'LearnCard will send this badge on your behalf.'
+            ? emailOffer
+                ? 'LearnCard will deliver this badge on your behalf. The recipient will find it in LearnCard or receive a claim email.'
+                : 'LearnCard will send this badge on your behalf.'
             : 'You’ll confirm the send in your LearnCard wallet.', 'badge-disclosure'),
         button,
         feedback
@@ -175,7 +182,7 @@ const render = (result, metadata) => {
         name: 'prepare_personal_badge',
         title: 'Preview a Personal Badge',
         description:
-            'Prepare a badge someone can send from their own LearnCard account. Use the exact LearnCard username or email address supplied by the user. Ask for one if you only know the recipient’s name. Keep contact details out of the badge title and description. A username can be confirmed in chat when the preview card offers Send badge. Email offers are confirmed in LearnCard. If the result includes a review link, share it so the user can confirm in LearnCard. Keep proposal identifiers in the background.',
+            'Prepare a badge someone can send from their own LearnCard account. Use the exact LearnCard username or email address supplied by the user. Ask for one if you only know the recipient’s name. Keep contact details out of the badge title and description. If the card offers Send badge, ask the sender to confirm there. If the result includes a review link, share it so the sender can confirm in LearnCard. Keep proposal identifiers in the background.',
         oauthScopes: [RECOGNITION_DRAFT_SCOPE],
         uiResourceUri: resource.uri,
         annotations: {
@@ -249,25 +256,47 @@ const render = (result, metadata) => {
             }
 
             const chatAuthorization = getPersonalChatAuthorization(context);
-            if (recipientProfileId && chatBrain && chatAuthorization) {
+            const chatRecipient = recipientEmail
+                ? { recipientEmail }
+                : recipientProfileId && { recipientProfileId };
+            if (chatBrain && chatAuthorization && chatRecipient) {
                 const prepared = await chatBrain.prepare(
                     chatAuthorization,
-                    { recipientProfileId, name, description },
+                    { ...chatRecipient, name, description },
                     signal
                 );
-                if (prepared.senderProfileId !== chatAuthorization.profileId) {
+                const preparedAddress =
+                    'recipientEmail' in prepared ? prepared.recipientEmail : undefined;
+                const preparedUsername =
+                    'recipientProfileId' in prepared ? prepared.recipientProfileId : undefined;
+                if (
+                    prepared.senderProfileId !== chatAuthorization.profileId ||
+                    preparedAddress !== recipientEmail?.toLowerCase() ||
+                    preparedUsername !== recipientProfileId
+                ) {
                     throw new McpToolError(
                         'upstream_unavailable',
                         'The badge preview is unavailable.'
                     );
                 }
-                const { confirmationToken, ...proposal } = prepared;
+                const { confirmationToken, ...badge } = prepared;
+                const publicProposal =
+                    'recipientEmail' in badge
+                        ? {
+                              proposalId: badge.proposalId,
+                              senderProfileId: badge.senderProfileId,
+                              name: badge.name,
+                              description: badge.description,
+                              recipientAddressedByEmail: true,
+                          }
+                        : badge;
                 return {
-                    ...jsonToolResponse({ proposal, confirmInChat: true }),
+                    ...jsonToolResponse({ proposal: publicProposal, confirmInChat: true }),
                     _meta: {
                         'learncard/personalBadgeConfirmation': {
-                            proposalId: proposal.proposalId,
+                            proposalId: badge.proposalId,
                             confirmationToken,
+                            ...(preparedAddress ? { recipientEmail: preparedAddress } : {}),
                         },
                     },
                 };

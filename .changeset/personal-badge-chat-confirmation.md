@@ -5,4 +5,4 @@
 'learn-card-app': patch
 ---
 
-Let the enrolled staging sender connect a LearnCard wallet once and confirm each personal badge send from its preview card in ChatGPT.
+Let the enrolled staging sender connect a LearnCard wallet once and confirm personal badge sends to LearnCard usernames or email addresses from the preview card in ChatGPT.

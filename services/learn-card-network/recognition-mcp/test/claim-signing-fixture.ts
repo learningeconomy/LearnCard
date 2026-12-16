@@ -64,9 +64,10 @@ export const startRecognitionClaimSigner = async (
             (recipient.startsWith(`${localDid}:`) || knownWalletDids.includes(recipient));
         if (
             !credential.success ||
-            !Array.isArray(recipients) ||
-            !recipients.includes(ownerDid) ||
-            !recipients.every(isLocalRecipient)
+            (body?.encryption !== undefined &&
+                (!Array.isArray(recipients) ||
+                    !recipients.includes(ownerDid) ||
+                    !recipients.every(isLocalRecipient)))
         ) {
             response.writeHead(400).end('Invalid credential or loopback encryption recipients');
             return;
@@ -80,10 +81,12 @@ export const startRecognitionClaimSigner = async (
             });
 
             // The SDK adds the signing authority as an encryption recipient, as LCA API does.
-            const encrypted = JWEValidator.parse(
-                await signer.invoke.createDagJwe(signed, [...new Set(recipients)])
-            );
-            const payload = JSON.stringify(encrypted);
+            const delivery = Array.isArray(recipients)
+                ? JWEValidator.parse(
+                      await signer.invoke.createDagJwe(signed, [...new Set(recipients)])
+                  )
+                : signed;
+            const payload = JSON.stringify(delivery);
             successfulIssues++;
             response.writeHead(200, { 'content-type': 'application/json' }).end(payload);
         } catch {

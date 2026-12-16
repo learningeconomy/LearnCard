@@ -2,7 +2,10 @@ import { createHmac } from 'node:crypto';
 
 import { McpToolError } from '@learncard/mcp';
 import type { AppRouter } from '@learncard/network-brain-service';
-import { RecognitionPersonalBadgeProposalValidator } from '@learncard/types';
+import {
+    RecognitionPersonalBadgeProposalValidator,
+    RecognitionPersonalEmailRecipientValidator,
+} from '@learncard/types';
 import { createTRPCClient, httpLink, TRPCClientError } from '@trpc/client';
 import { z } from 'zod';
 
@@ -19,24 +22,31 @@ export const personalChatConfirmation = z.strictObject({
     confirmationToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/u),
 });
 
-const chatProposal = personalChatConfirmation.extend({
+const chatProposalDetails = personalChatConfirmation.extend({
     senderProfileId: badgeFields.senderProfileId,
     name: badgeFields.name,
     description: badgeFields.description,
-    recipientProfileId: badgeFields.recipientProfileId,
-    recipientDisplayName: z.string().optional(),
 });
+const chatProposal = z.union([
+    chatProposalDetails.extend({
+        recipientProfileId: badgeFields.recipientProfileId,
+        recipientDisplayName: z.string().optional(),
+    }),
+    chatProposalDetails.extend({
+        recipientAddressedByEmail: z.literal(true),
+        recipientEmail: RecognitionPersonalEmailRecipientValidator,
+    }),
+]);
 
 export const personalChatReceipt = z.strictObject({
-    status: z.literal('sent'),
+    status: z.enum(['sent', 'emailPending']),
     receiptId: z.string().min(1).max(256),
 });
 
 type PersonalChatProposalInput = {
     name: string;
     description: string;
-    recipientProfileId: string;
-};
+} & ({ recipientProfileId: string } | { recipientEmail: string });
 
 export type PersonalChatBrain = {
     prepare: (

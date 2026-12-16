@@ -74,6 +74,8 @@ it(
         if (!MANUAL_PROOF) {
             vi.stubEnv('RECOGNITION_PERSONAL_CHAT_CLIENT_ID', CLIENT_ID);
             vi.stubEnv('RECOGNITION_PERSONAL_CHAT_SENDER_PROFILE_ID', 'recognition-test-owner');
+            // The keyed inbox worker runs inline in this fixture without dispatching to SQS.
+            vi.stubEnv('INBOX_QUEUE_URL', 'http://127.0.0.1:1/000000000000/recognition-test');
         }
         const keyPem = privateKey.export({ format: 'pem', type: 'pkcs8' });
         vi.stubEnv('RECOGNITION_OAUTH_SIGNING_KEY', Buffer.from(keyPem).toString('base64'));
@@ -1148,6 +1150,92 @@ it(
                 );
                 if (environment.NODE_ENV !== 'test')
                     expect(personalSigner.successfulIssues).toBe(1);
+
+                const recipientEmail = `taylor-${randomUUID()}@example.test`;
+                const emailPreview = await personal.callTool({
+                    name: 'prepare_personal_badge',
+                    arguments: {
+                        recipientEmail,
+                        name: 'Post-Quantum Cryptography Guide',
+                        description: 'Thanks for helping me learn about post-quantum cryptography.',
+                    },
+                });
+                expect(emailPreview).toMatchObject({
+                    structuredContent: {
+                        confirmInChat: true,
+                        proposal: {
+                            senderProfileId: 'recognition-test-owner',
+                            recipientAddressedByEmail: true,
+                        },
+                    },
+                });
+                expect(JSON.stringify(emailPreview.structuredContent)).not.toContain(
+                    recipientEmail
+                );
+                expect(await cache.get('e2e:last-delivery')).toBeNull();
+                const card = emailPreview._meta?.['learncard/personalBadgeConfirmation'] as {
+                    proposalId: string;
+                    confirmationToken: string;
+                    recipientEmail: string;
+                };
+                expect(card).toMatchObject({ recipientEmail });
+                const sendEmail = () =>
+                    personal.callTool({
+                        name: 'send_personal_badge',
+                        arguments: {
+                            proposalId: card.proposalId,
+                            confirmationToken: card.confirmationToken,
+                        },
+                    });
+                const emailSent = await sendEmail();
+                expect(emailSent).toMatchObject({ structuredContent: { status: 'emailPending' } });
+                expect(JSON.stringify(emailSent)).not.toContain(recipientEmail);
+                const logged = await cache.get('e2e:last-delivery');
+                if (!logged)
+                    throw new Error('Expected a claim email in the local delivery adapter');
+                expect((await sendEmail()).structuredContent).toEqual(emailSent.structuredContent);
+                expect(await cache.get('e2e:last-delivery')).toBe(logged);
+                const notification = JSON.parse(logged) as {
+                    contactMethod: { type: string; value: string };
+                    templateModel: { claimUrl: string };
+                };
+                expect(notification.contactMethod).toEqual({
+                    type: 'email',
+                    value: recipientEmail,
+                });
+
+                // Simulate opening the emailed link with a wallet that has no LearnCard profile.
+                const anonymous = await initLearnCard({
+                    didkit,
+                    seed: randomBytes(32).toString('hex'),
+                });
+                const claim = new URL(notification.templateModel.claimUrl);
+                const exchange = {
+                    localWorkflowId: 'inbox-claim',
+                    localExchangeId: claim.pathname.split('/').at(-1)!,
+                };
+                const { verifiablePresentationRequest: challenge } =
+                    await learnerClient.workflows.participateInExchange.mutate(exchange);
+                if (!challenge) throw new Error('Expected an email claim challenge');
+                const proof = await anonymous.invoke.getDidAuthVp({
+                    challenge: challenge.challenge,
+                    domain: challenge.domain,
+                });
+                if (typeof proof === 'string') throw new Error('Expected a signed presentation');
+                const claimed = await learnerClient.workflows.participateInExchange.mutate({
+                    ...exchange,
+                    verifiablePresentation: proof,
+                });
+                expect(claimed.inboxDeliveries).toEqual([
+                    expect.objectContaining({
+                        credential: expect.objectContaining({
+                            name: 'Post-Quantum Cryptography Guide',
+                        }),
+                    }),
+                ]);
+                expect(JSON.stringify(claimed.inboxDeliveries)).toContain(anonymous.id.did());
+                if (environment.NODE_ENV !== 'test')
+                    expect(personalSigner.successfulIssues).toBe(2);
             } finally {
                 await Promise.all([personal.close(), personalSigner.close()]);
             }

@@ -7,12 +7,14 @@ import { createContext, type Context } from './index';
 import { recognitionPersonalSendRouter } from './recognition-personal-send';
 
 const deps = vi.hoisted(() => ({
+    getProfileByVerifiedContactMethod: vi.fn(),
     getProfileByProfileId: vi.fn(),
     getProfilesThatManageAProfile: vi.fn(),
     getPrimarySigningAuthorityForUser: vi.fn(),
     isRelationshipBlocked: vi.fn(),
     createBoost: vi.fn(),
     sendBoost: vi.fn(),
+    issueKeyedInboxCredential: vi.fn(),
     issueCredentialWithSigningAuthority: vi.fn(),
     readPersonalSendGrant: vi.fn(),
     isPersonalChatPilot: vi.fn(),
@@ -20,6 +22,10 @@ const deps = vi.hoisted(() => ({
     readRecognitionBrokerKey: vi.fn<() => Buffer>(),
 }));
 
+vi.mock('@accesslayer/contact-method/relationships/read', async importOriginal => ({
+    ...(await importOriginal<typeof import('@accesslayer/contact-method/relationships/read')>()),
+    getProfileByVerifiedContactMethod: deps.getProfileByVerifiedContactMethod,
+}));
 vi.mock('@accesslayer/profile/read', async importOriginal => ({
     ...(await importOriginal<typeof import('@accesslayer/profile/read')>()),
     getProfileByProfileId: deps.getProfileByProfileId,
@@ -43,6 +49,10 @@ vi.mock('@accesslayer/boost/create', async importOriginal => ({
 vi.mock('@helpers/boost.helpers', async importOriginal => ({
     ...(await importOriginal<typeof import('@helpers/boost.helpers')>()),
     sendBoost: deps.sendBoost,
+}));
+vi.mock('@helpers/inbox-queue.helpers', async importOriginal => ({
+    ...(await importOriginal<typeof import('@helpers/inbox-queue.helpers')>()),
+    issueKeyedInboxCredential: deps.issueKeyedInboxCredential,
 }));
 vi.mock('@helpers/signingAuthority.helpers', async importOriginal => ({
     ...(await importOriginal<typeof import('@helpers/signingAuthority.helpers')>()),
@@ -74,6 +84,12 @@ const input = {
     name: 'Post-Quantum Cryptography Guide',
     description: 'Thank you for explaining post-quantum cryptography.',
 };
+const emailInput = {
+    recipientEmail: ' Taylor@Example.test ',
+    name: input.name,
+    description: input.description,
+};
+const canonicalEmail = 'taylor@example.test';
 
 const context = (): Context => ({
     recognitionPersonalSend: { grantId, clientId, subject: sender.did, expiresAt: expiresAt() },
@@ -107,6 +123,7 @@ describe('confirmed personal badge delivery', () => {
         deps.getProfileByProfileId.mockImplementation(async id =>
             id === sender.profileId ? sender : id === recipient.profileId ? recipient : null
         );
+        deps.getProfileByVerifiedContactMethod.mockResolvedValue(null);
         deps.getProfilesThatManageAProfile.mockResolvedValue([]);
         deps.getPrimarySigningAuthorityForUser.mockResolvedValue({
             signingAuthority: { endpoint: 'https://signer.example.test' },
@@ -116,6 +133,7 @@ describe('confirmed personal badge delivery', () => {
         deps.createBoost.mockResolvedValue({ dataValues: { id: 'personal-boost' } });
         deps.issueCredentialWithSigningAuthority.mockResolvedValue('test-signed-credential');
         deps.sendBoost.mockResolvedValue('test-credential-uri');
+        deps.issueKeyedInboxCredential.mockResolvedValue({ status: 'PENDING' });
     });
 
     it('previews the exact person without sending, then replays a receipt for the approved send', async () => {
@@ -200,10 +218,104 @@ describe('confirmed personal badge delivery', () => {
         expect(deps.sendBoost).toHaveBeenCalledTimes(1);
     });
 
-    it('rejects email addresses in the private handle-only route', async () => {
-        const request = { ...input, recipientEmail: 'Taylor@example.test' };
-        await expect(caller().prepare(request)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    it('requires one address and keeps the private email out of badge text', async () => {
+        const api = caller();
+        await expect(
+            api.prepare({ ...input, recipientEmail: emailInput.recipientEmail })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+        await expect(
+            api.prepare({ ...emailInput, description: 'Thank you, TAYLOR@example.test.' })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
         expect(deps.createBoost).not.toHaveBeenCalled();
+        expect(deps.issueKeyedInboxCredential).not.toHaveBeenCalled();
+    });
+
+    it('keeps an email preview on the claim path if a wallet verifies the address before confirmation', async () => {
+        const api = caller();
+        const proposal = await api.prepare(emailInput);
+        expect(proposal).toMatchObject({
+            senderProfileId: sender.profileId,
+            recipientAddressedByEmail: true,
+            recipientEmail: canonicalEmail,
+        });
+        expect(proposal).not.toHaveProperty('recipientProfileId');
+        expect(deps.issueKeyedInboxCredential).not.toHaveBeenCalled();
+        deps.getProfileByVerifiedContactMethod.mockResolvedValue(recipient);
+        const request = confirmation(proposal);
+        const sent = await api.confirm(request);
+        expect(sent).toEqual({ status: 'emailPending', receiptId: proposal.proposalId });
+        await expect(api.confirm(request)).resolves.toEqual(sent);
+        expect(deps.issueKeyedInboxCredential).toHaveBeenCalledExactlyOnceWith(
+            sender,
+            expect.objectContaining({
+                recipient: { type: 'email', value: canonicalEmail },
+                credential: expect.objectContaining({
+                    issuer: 'did:web:example.test:users:alice',
+                    name: input.name,
+                    credentialSubject: expect.objectContaining({
+                        achievement: expect.objectContaining({ achievementType: 'Badge' }),
+                    }),
+                }),
+                idempotencyKey: `recognition-personal:${proposal.proposalId}`,
+            }),
+            expect.any(Object),
+            {
+                senderDid: sender.did,
+                recipientEmail: canonicalEmail,
+                recipient: { type: 'claimEmail' },
+            }
+        );
+        expect(deps.sendBoost).not.toHaveBeenCalled();
+    });
+
+    it('pins the wallet that verified an email and distinguishes a completed wallet send', async () => {
+        const api = caller();
+        deps.getProfileByVerifiedContactMethod.mockResolvedValue(recipient);
+        deps.issueKeyedInboxCredential.mockResolvedValue({ status: 'ISSUED' });
+        const proposal = await api.prepare(emailInput);
+        expect(proposal).not.toHaveProperty('recipientDisplayName');
+        deps.getProfileByVerifiedContactMethod.mockResolvedValueOnce({
+            ...recipient,
+            did: 'did:key:differentWallet',
+        });
+        await expect(api.confirm(confirmation(proposal))).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        });
+        expect(deps.issueKeyedInboxCredential).not.toHaveBeenCalled();
+        await expect(api.confirm(confirmation(proposal))).resolves.toEqual({
+            status: 'sent',
+            receiptId: proposal.proposalId,
+        });
+        expect(deps.issueKeyedInboxCredential).toHaveBeenCalledExactlyOnceWith(
+            sender,
+            expect.any(Object),
+            expect.any(Object),
+            {
+                senderDid: sender.did,
+                recipientEmail: canonicalEmail,
+                recipient: { type: 'verifiedWallet', did: recipient.did },
+            }
+        );
+    });
+
+    it('treats a legacy delivered email as a claim and does not retry an uncertain admission', async () => {
+        const api = caller();
+        const legacy = await api.prepare(emailInput);
+        const uncertain = await api.prepare(emailInput);
+        deps.issueKeyedInboxCredential
+            .mockResolvedValueOnce({ status: 'DELIVERED' })
+            .mockRejectedValueOnce(new Error('unacknowledged email admission'));
+        await expect(api.confirm(confirmation(legacy))).resolves.toEqual({
+            status: 'emailPending',
+            receiptId: legacy.proposalId,
+        });
+        await expect(api.confirm(confirmation(uncertain))).rejects.toMatchObject({
+            code: 'INTERNAL_SERVER_ERROR',
+        });
+        await expect(api.confirm(confirmation(uncertain))).rejects.toMatchObject({
+            code: 'CONFLICT',
+        });
+        expect(deps.issueKeyedInboxCredential).toHaveBeenCalledTimes(2);
     });
 
     it.each(['grant', 'pilot'] as const)(

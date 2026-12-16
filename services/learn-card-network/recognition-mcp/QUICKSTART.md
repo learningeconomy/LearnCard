@@ -43,7 +43,7 @@ For an email address, LearnCard uses Universal Inbox. An address already verifie
 
 The staging pilot offers **Connect badge sending** to the enrolled test sender in ChatGPT. Sign in to LearnCard and approve that connection once. LearnCard uses your registered signing authority to send badges from your profile. The connection can refresh for up to 30 days and can be revoked.
 
-In ChatGPT, ask to send a badge, supply the recipient’s exact LearnCard username when asked, and check **Sends from you** and the recipient on the preview card. Press **Send badge** once to deliver it. The recipient can accept it through LearnCard. Email addresses and preview-only connections still open a review in LearnCard. The agent prepares the preview and reports delivery only after a successful send receipt.
+In ChatGPT, ask to send a badge and supply the recipient’s exact LearnCard username or email address when asked. Check **Sends from you** and the recipient on the preview card, then press **Send badge**. A recipient without a LearnCard account receives a claim email and can create an account when they open it. Preview-only connections still open a review in LearnCard. Agents should say an email was requested when the receipt shows a pending claim and report direct delivery only when the result confirms it.
 
 Pilot operators set both `RECOGNITION_PERSONAL_CHAT_CLIENT_ID` to the exact ChatGPT OAuth client ID and `RECOGNITION_PERSONAL_CHAT_SENDER_PROFILE_ID` to the disposable staging sender's LearnCard username in the Brain staging deployment environment. Deploy the LearnCard consent page, the staging Brain issuer, and the Recognition MCP host together. Start a fresh connection to grant chat sending to an existing preview-only installation.
 
