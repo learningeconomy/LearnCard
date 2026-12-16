@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 
 import { useHcpActivity, useHcpGrants } from 'learn-card-base/hcp/useHcp';
 
@@ -20,6 +20,21 @@ const AppHcpActivity: React.FC<{ contractUri: string; app: string }> = ({ contra
     const expired = useHcpGrants('expired');
     const grantLookups = [active, revoked, expired];
 
+    // Listing active grants settles the ones that ran out, moving them to expired. A revoked
+    // or expired list fetched before that misses such a grant, as the active list now does,
+    // and its events match no grant. Fetch those lists again once the active one is in.
+    const all = activity.data?.pages.flatMap(page => page.events) ?? [];
+    const known = new Set(grantLookups.flatMap(lookup => lookup.data ?? []).map(g => g.grantId));
+    const unmatched = all.some(event => event.grantId !== null && !known.has(event.grantId));
+    const { isSuccess: activeIn, dataUpdatedAt: activeAt } = active;
+    const { dataUpdatedAt: revokedAt, refetch: refetchRevoked } = revoked;
+    const { dataUpdatedAt: expiredAt, refetch: refetchExpired } = expired;
+    useEffect(() => {
+        if (!unmatched || !activeIn) return;
+        if (revokedAt < activeAt) void refetchRevoked();
+        if (expiredAt < activeAt) void refetchExpired();
+    }, [unmatched, activeIn, activeAt, revokedAt, expiredAt, refetchRevoked, refetchExpired]);
+
     const body = (() => {
         // Events are tied to this app through its grants, so until every grant list is in,
         // nothing can be said about what it did.
@@ -29,7 +44,6 @@ const AppHcpActivity: React.FC<{ contractUri: string; app: string }> = ({ contra
 
         const failed = grantLookups.filter(lookup => lookup.isError);
         const grants = grantLookups.flatMap(lookup => lookup.data ?? []);
-        const all = activity.data.pages.flatMap(page => page.events);
         const events = appAuditEvents(all, grants, contractUri);
         const names = appNames(grants, all);
 
@@ -70,7 +84,11 @@ const AppHcpActivity: React.FC<{ contractUri: string; app: string }> = ({ contra
                 ) : (
                     events.length === 0 && (
                         <p className="text-xs leading-normal text-grayscale-600">
-                            {m['appDetail.hcpActivityEmpty']({ app })}
+                            {/* Older pages, or events whose grant has not loaded, may hold
+                                this app's: only the whole history can say it did nothing. */}
+                            {activity.hasNextPage || unmatched
+                                ? m['appDetail.hcpActivityNoneLoaded']({ app })
+                                : m['appDetail.hcpActivityEmpty']({ app })}
                         </p>
                     )
                 )}

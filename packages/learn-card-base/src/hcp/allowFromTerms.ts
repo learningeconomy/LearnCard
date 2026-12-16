@@ -42,6 +42,10 @@ export type AllowFromTermsResult = { granted: number };
  * contract offers. Without it, a re-issue (as with existingOnly) keeps the expiry of the grant
  * it replaces, so editing terms never lengthens access; a first grant gets the contract's
  * default.
+ *
+ * `replaces` (LC-2462 review) is the id of the grant a duration pick for `client` replaces.
+ * The brain issues the pick only while that grant is still the app's live one, so a grant
+ * stopped meanwhile is not brought back.
  */
 export const allowHcpFromTerms = async (
     wallet: BespokeLearnCard,
@@ -50,13 +54,16 @@ export const allowHcpFromTerms = async (
         client,
         existingOnly = false,
         duration,
+        replaces,
     }: {
         contractUri: string;
         client?: string | null;
         existingOnly?: boolean;
         duration?: GrantDuration;
+        replaces?: string;
     }
 ): Promise<AllowFromTermsResult> => {
+    if (replaces && !client) throw new Error('A grant to replace needs the app it was given to');
     const terms = await findLiveTerms(wallet, contractUri);
     if (!terms) throw new Error('No live ConsentFlow terms for this contract');
     // Terms with no `hcp` say nothing about HCP, so the contract's own access stands.
@@ -91,6 +98,7 @@ export const allowHcpFromTerms = async (
             },
             ...(duration ? { duration } : {}),
             ...(existingOnly ? { reissue: true } : {}),
+            ...(replaces ? { replaces } : {}),
         });
     }
     return { granted: agents.length };

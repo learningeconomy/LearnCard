@@ -226,3 +226,81 @@ describe("an OAuth sign-in's grant changes its duration in place (LC-2462)", () 
         ).rejects.toMatchObject({ type: 'malformed-request' });
     });
 });
+
+describe('a duration pick replaces only the grant the person still holds (LC-2462 review)', () => {
+    it('applies the pick from now, longer than the grant it replaces', async () => {
+        const h = makeHarness();
+        h.contracts.set(URI, contract(URI));
+        const first = await createGrant(h.deps, subject, allow(URI, { duration: '1h' }));
+        h.advance(20 * 60 * 1000);
+        const picked = await createGrant(
+            h.deps,
+            subject,
+            allow(URI, { duration: '24h', replaces: first.grantId })
+        );
+        expect(picked.duration).toBe('24h');
+        expect(picked.expiresAt).toBe(new Date(h.deps.now().getTime() + 24 * HOUR).toISOString());
+        expect((await listGrants(h.deps, subject, 'active')).map(g => g.grantId)).toEqual([
+            picked.grantId,
+        ]);
+        expect((await h.store.getGrant(first.grantId))?.status).toBe('revoked');
+    });
+
+    it('a grant stopped before the pick is sent stays stopped', async () => {
+        const h = makeHarness();
+        h.contracts.set(URI, contract(URI));
+        const first = await createGrant(h.deps, subject, allow(URI, { duration: '1h' }));
+        await revokeGrant(h.deps, subject, first.grantId);
+        await expect(
+            createGrant(h.deps, subject, allow(URI, { duration: '24h', replaces: first.grantId }))
+        ).rejects.toThrow('no longer holds');
+        expect(await listGrants(h.deps, subject, 'active')).toEqual([]);
+    });
+
+    it('a grant stopped while the pick is written stays stopped', async () => {
+        const h = makeHarness();
+        h.contracts.set(URI, contract(URI));
+        const first = await createGrant(h.deps, subject, allow(URI, { duration: '1h' }));
+        const commit = h.deps.store.commitReissue.bind(h.deps.store);
+        h.deps.store.commitReissue = async (...args) => {
+            h.deps.store.commitReissue = commit;
+            await revokeGrant(h.deps, subject, first.grantId);
+            return commit(...args);
+        };
+        await expect(
+            createGrant(h.deps, subject, allow(URI, { duration: '24h', replaces: first.grantId }))
+        ).rejects.toThrow('no longer holds');
+        expect(await listGrants(h.deps, subject, 'active')).toEqual([]);
+        expect((await h.store.getGrant(first.grantId))?.status).toBe('revoked');
+    });
+
+    it('a grant already replaced by another is not the one held', async () => {
+        const h = makeHarness();
+        h.contracts.set(URI, contract(URI));
+        const first = await createGrant(h.deps, subject, allow(URI, { duration: '1h' }));
+        const second = await createGrant(h.deps, subject, allow(URI, { duration: '4h' }));
+        await expect(
+            createGrant(h.deps, subject, allow(URI, { duration: '24h', replaces: first.grantId }))
+        ).rejects.toThrow('no longer holds');
+        expect((await listGrants(h.deps, subject, 'active')).map(g => g.grantId)).toEqual([
+            second.grantId,
+        ]);
+    });
+
+    it('a grant that ran out is not brought back by a pick', async () => {
+        const h = makeHarness();
+        h.contracts.set(URI, contract(URI));
+        const first = await createGrant(h.deps, subject, allow(URI, { duration: '1h' }));
+        h.advance(HOUR + 1000);
+        await expect(
+            createGrant(h.deps, subject, allow(URI, { duration: '24h', replaces: first.grantId }))
+        ).rejects.toThrow('no longer holds');
+        expect(await listGrants(h.deps, subject, 'active')).toEqual([]);
+    });
+
+    it('a direct grant cannot name one to replace', () => {
+        expect(CreateGrantInputSchema.safeParse({ ...grantInput(), replaces: 'g1' }).success).toBe(
+            false
+        );
+    });
+});

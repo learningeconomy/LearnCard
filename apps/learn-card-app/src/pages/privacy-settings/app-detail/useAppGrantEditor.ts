@@ -191,12 +191,15 @@ export const useAppGrantEditor = (record: ConsentedContract): GrantEditor => {
                             await setHcpGrantDuration(wallet, { grantId, duration });
                         return;
                     }
-                    // A pick, not a re-issue: the grant then lasts the pick from now.
-                    for (const client of new Set(held.map(grant => grant.clientId))) {
+                    // A pick, not a re-issue: the grant then lasts the pick from now. It names
+                    // the grant it replaces, so one stopped while this waited stays stopped.
+                    const byClient = new Map(held.map(grant => [grant.clientId, grant.grantId]));
+                    for (const [client, replaces] of byClient) {
                         await allowHcpFromTerms(wallet, {
                             contractUri: details.uri,
                             client,
                             duration,
+                            replaces,
                         });
                     }
                 });

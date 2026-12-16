@@ -26,6 +26,12 @@ const state = vi.hoisted(() => ({
     events: [] as unknown[],
     grantsFailed: [] as string[],
     refetchGrants: vi.fn(),
+    // One refetch per status, stable across renders as react-query's is.
+    refetchBy: {} as Record<string, () => void>,
+    // Per status lists and when each loaded, when a test needs them to differ.
+    grantsByStatus: {} as Record<string, unknown[]>,
+    grantsUpdatedAt: {} as Record<string, number>,
+    activityHasMore: false,
     // The props the personal-data editor modal was opened with.
     fullEditor: null as null | {
         terms: ConsentFlowTerms;
@@ -127,17 +133,21 @@ vi.mock('learn-card-base/hcp/useHcp', () => ({
     useHcpGrants: (status: string) => {
         const failed = state.grantsFailed.includes(status);
         return {
-            data: failed ? undefined : state.grants,
+            data: failed ? undefined : (state.grantsByStatus[status] ?? state.grants),
             isPending: state.grantsPending,
+            isSuccess: !failed && !state.grantsPending,
             isError: failed,
-            refetch: () => state.refetchGrants(status),
+            dataUpdatedAt: state.grantsUpdatedAt[status] ?? 0,
+            refetch: (state.refetchBy[status] ??= () => state.refetchGrants(status)),
         };
     },
     useHcpActivity: () => ({
         data: { pages: [{ events: state.events, nextCursor: null }] },
         isPending: false,
         isError: false,
-        hasNextPage: false,
+        hasNextPage: state.activityHasMore,
+        isFetchingNextPage: false,
+        fetchNextPage: vi.fn(),
     }),
 }));
 vi.mock('../../consentFlow/ConsentFlowReadSharing', () => ({
@@ -884,7 +894,49 @@ describe('AppDetailPage HCP activity', () => {
             },
         ];
     });
-    afterEach(cleanup);
+    afterEach(() => {
+        cleanup();
+        state.grantsByStatus = {};
+        state.grantsUpdatedAt = {};
+        state.activityHasMore = false;
+    });
+
+    it('does not say the app never used Your info while older history is still to load', () => {
+        state.events = [read('e2', 'theirs')];
+        state.activityHasMore = true;
+        show();
+        const card = screen.getByTestId('app-detail-hcp-activity');
+        expect(
+            within(card).getByText('No activity from Claude Code in what has loaded so far.')
+        ).toBeInTheDocument();
+        expect(card).not.toHaveTextContent("hasn't used Your info");
+        expect(within(card).getByRole('button', { name: 'Show more' })).toBeInTheDocument();
+    });
+
+    it('fetches a stopped list again when a grant ran out while it loaded', () => {
+        // The expired list loaded before the active one settled 'mine' as expired, so
+        // neither holds it and its read matches no grant.
+        const [mine, theirs] = state.grants;
+        state.events = [read('e1', 'mine')];
+        state.grantsByStatus = { active: [theirs], revoked: [], expired: [] };
+        // The revoked list loaded after it, so only the expired one is fetched again.
+        state.grantsUpdatedAt = { active: 2, revoked: 3, expired: 1 };
+        show();
+        let card = screen.getByTestId('app-detail-hcp-activity');
+        expect(card).not.toHaveTextContent("hasn't used Your info");
+        expect(card).toHaveTextContent('No activity from Claude Code in what has loaded so far.');
+        expect(state.refetchGrants.mock.calls.map(([status]) => status)).toEqual(['expired']);
+
+        // Fetched again, the expired list has it: its read shows, with no further fetch.
+        cleanup();
+        state.refetchGrants.mockClear();
+        state.grantsByStatus = { active: [theirs], revoked: [], expired: [mine] };
+        state.grantsUpdatedAt = { active: 2, revoked: 3, expired: 3 };
+        show();
+        card = screen.getByTestId('app-detail-hcp-activity');
+        expect(within(card).getAllByRole('listitem')).toHaveLength(1);
+        expect(state.refetchGrants).not.toHaveBeenCalled();
+    });
 
     it("lists this app's HCP audit events and keeps the xAPI activity link", () => {
         state.events = [read('e1', 'mine'), read('e2', 'theirs')];
@@ -1001,6 +1053,8 @@ describe('AppDetailPage time limit picker', () => {
             contractUri: CONTRACT,
             client: 'did:web:agent',
             duration: '24h',
+            // The grant shown, so one stopped meanwhile is not brought back.
+            replaces: 'g1',
         });
         expect(state.updateTerms).not.toHaveBeenCalled();
     });

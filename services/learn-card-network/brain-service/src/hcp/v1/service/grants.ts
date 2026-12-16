@@ -169,6 +169,13 @@ const contractTerms = async (
         (input.reissue || input.duration === undefined) && !isOAuthClientContract(contract)
             ? await grantItReplaces(deps, subjectDid, input.client.id, contract.uri, now)
             : undefined;
+    // A duration pick for a grant the person holds (LC-2462 review): only while that very
+    // grant is still the live one; the commit then checks it is still active.
+    if (input.replaces !== undefined) {
+        const held = await grantItReplaces(deps, subjectDid, input.client.id, contract.uri, now);
+        if (held?.grantId !== input.replaces)
+            throw malformed('This app no longer holds that grant under this contract.');
+    }
     // A re-issue is a terms edit, not fresh consent: with no live grant left to replace (it
     // lapsed between the app's check and this write), refuse rather than start a new one.
     if (input.reissue && !replaced)
@@ -226,7 +233,11 @@ const contractTerms = async (
                 ? (replaced.duration ?? null)
                 : (input.duration ?? (replaced ? (replaced.duration ?? null) : duration)),
         // Not stored: the grant a re-issue replaces, committed together with the replacement.
-        ...(input.reissue && replaced ? { reissueOf: replaced.grantId } : {}),
+        ...(input.reissue && replaced
+            ? { reissueOf: replaced.grantId }
+            : input.replaces !== undefined
+              ? { reissueOf: input.replaces }
+              : {}),
     };
 };
 

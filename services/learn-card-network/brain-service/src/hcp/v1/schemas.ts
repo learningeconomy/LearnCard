@@ -497,6 +497,13 @@ export const CreateGrantInputSchema = z
          * grant at the contract's default.
          */
         reissue: z.boolean().optional(),
+        /**
+         * LC-2462 review: contract grants only. The id of the live grant a new duration
+         * pick replaces. The brain issues the pick only if that grant is still the agent's
+         * live grant under this contract, and commits it with the supersede, so a grant
+         * stopped meanwhile stays stopped. Unlike `reissue`, the pick applies from now.
+         */
+        replaces: Id.optional(),
         source: z
             .discriminatedUnion('type', [
                 z.object({ type: z.literal('direct') }),
@@ -526,6 +533,12 @@ export const CreateGrantInputSchema = z
                 code: 'custom',
                 path: ['reissue'],
                 message: 'Only contract grants can be re-issued.',
+            });
+        if (input.replaces)
+            ctx.addIssue({
+                code: 'custom',
+                path: ['replaces'],
+                message: 'Only contract grants replace a grant.',
             });
     });
 export type CreateGrantInput = z.infer<typeof CreateGrantInputSchema>;
