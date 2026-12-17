@@ -995,7 +995,8 @@ const UserProfileUpdateForm: React.FC<UserProfileUpdateFormProps> = ({
                                                         MouseEvent
                                                     >
                                                 ) => onLogout(event)}
-                                            />
+                                            />,
+                                            { hideButton: true, sectionClassName: 'max-w-lg!' }
                                         );
                                     }}
                                     className="flex items-center justify-between px-5 py-4 hover:bg-rose-50/50 transition-colors rounded-[20px] group"

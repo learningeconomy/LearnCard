@@ -107,13 +107,12 @@ vi.mock('learn-card-base/stores/deletingAccountStore', () => ({
 }));
 vi.mock('./DeleteAccountModal', () => ({ default: () => null }));
 vi.mock('../svgs/WarningIcon', () => ({ default: () => null }));
-vi.mock('../../i18n/TransP', () => ({ TransP: () => null }));
 
 import DeleteUserConfirmationPrompt from './DeleteUserConfirmationPrompt';
 
 const confirmAndDelete = (phrase: string): void => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: phrase } });
-    fireEvent.click(screen.getByRole('button', { name: /delete forever|try again/i }));
+    fireEvent.click(screen.getByRole('button', { name: /delete account|try again/i }));
 };
 
 describe('DeleteUserConfirmationPrompt', () => {
@@ -148,6 +147,48 @@ describe('DeleteUserConfirmationPrompt', () => {
         });
     });
     afterEach(cleanup);
+
+    it('keeps deletion disabled until an exact match and cancels without deleting', () => {
+        const close = vi.fn();
+        render(<DeleteUserConfirmationPrompt handleCloseModal={close} handleLogout={vi.fn()} />);
+
+        const input = screen.getByRole('textbox', { name: /confirm your email/i });
+        const remove = screen.getByRole('button', { name: /delete account/i });
+        expect((remove as HTMLButtonElement).disabled).toBe(true);
+
+        fireEvent.change(input, { target: { value: 'student@school.org ' } });
+        expect((remove as HTMLButtonElement).disabled).toBe(true);
+
+        fireEvent.change(input, { target: { value: 'student@school.org' } });
+        expect((remove as HTMLButtonElement).disabled).toBe(false);
+        fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+        expect(close).toHaveBeenCalledOnce();
+        expect(mocks.deleteServerAccount).not.toHaveBeenCalled();
+    });
+
+    it('announces pending deletion and disables repeat submission', () => {
+        mocks.deleteServerAccount.mockImplementationOnce(() => new Promise(() => {}));
+        render(<DeleteUserConfirmationPrompt handleCloseModal={vi.fn()} handleLogout={vi.fn()} />);
+
+        confirmAndDelete('student@school.org');
+        const pending = screen.getByRole('button', { name: /deleting account/i });
+        expect((pending as HTMLButtonElement).disabled).toBe(true);
+        expect(pending.getAttribute('aria-busy')).toBe('true');
+        expect(screen.getByRole('status').textContent).toMatch(/deleting account/i);
+    });
+
+    it('preserves caller-owned dismissal in the mobile layout', () => {
+        render(
+            <DeleteUserConfirmationPrompt
+                handleCloseModal={vi.fn()}
+                handleLogout={vi.fn()}
+                showFixedFooter
+                showCloseButton={false}
+            />
+        );
+        expect(screen.queryByRole('button', { name: /cancel/i })).toBeNull();
+        expect(screen.getByRole('button', { name: /delete account/i })).toBeTruthy();
+    });
 
     it('deletes the account on lca-api, then clears the wallet and forgets this device', async () => {
         render(<DeleteUserConfirmationPrompt handleCloseModal={vi.fn()} handleLogout={vi.fn()} />);
