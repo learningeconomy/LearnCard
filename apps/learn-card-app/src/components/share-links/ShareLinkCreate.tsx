@@ -163,6 +163,7 @@ const ShareLinkCreateContent = ({
     const [retryingEndorsements, setRetryingEndorsements] = useState(false);
     const prepared = useRef<PreparedShare | PreparedShareUpdate>(undefined);
     const editRecovery = useRef<ShareRecoveryPlaintext>(undefined);
+    const [editSelectionReady, setEditSelectionReady] = useState(!editShare || assetEdit);
     const operation = useRef<{ id: string; operationId: string }>(undefined);
     const busy = useRef(false);
     const alive = useRef(true);
@@ -254,7 +255,8 @@ const ShareLinkCreateContent = ({
             });
             if (!alive.current) return;
             setEditRows(rows);
-            setSelected(rows.filter(row => row.credential).map(row => row.uri));
+            setSelected(refs);
+            setEditSelectionReady(true);
             setFailedReads(new Set(rows.filter(row => !row.credential).map(row => row.uri)));
         } catch {
             if (alive.current) setError(true);
@@ -267,7 +269,7 @@ const ShareLinkCreateContent = ({
         setError(false);
         setFailedReads(current => {
             const next = new Set(current);
-            filtered.forEach(row => next.delete(row.uri));
+            retryableReads.forEach(uri => next.delete(uri));
             return next;
         });
     };
@@ -293,7 +295,8 @@ const ShareLinkCreateContent = ({
     };
 
     const prepareDraft = async () => {
-        if (busy.current) return;
+        const recovered = editRecovery.current;
+        if (busy.current || !editSelectionReady || (editShare && !assetEdit && !recovered)) return;
         busy.current = true;
         setLoading(true);
         setError(false);
@@ -324,11 +327,11 @@ const ShareLinkCreateContent = ({
                               notifyOnView,
                           }
                       )
-                    : editShare
+                    : editShare && recovered
                       ? await prepareShareUpdate(
                             wallet,
                             editShare,
-                            editRecovery.current ?? (await readShareRecovery(wallet, editShare)),
+                            recovered,
                             selected,
                             title,
                             note,
@@ -517,23 +520,34 @@ const ShareLinkCreateContent = ({
     }, [settledSearch, categoryFilter]);
     // Resolve visible documents first. Untitled offscreen records only need a read
     // when someone searches; scan them in the same small worker pool.
-    const unresolvedTitles = useMemo(
+    const titleCandidates = useMemo(
         () =>
             (settledSearch || categoryFilter) && !selectedOnly
                 ? choices.filter(
                       row =>
                           !row.title &&
                           !row.credential &&
-                          !failedReads.has(row.uri) &&
                           (!categoryFilter ||
                               !categoryOf(row) ||
                               categoryOf(row) === categoryFilter)
                   )
                 : [],
-        [choices, failedReads, categoryFilter, settledSearch, selectedOnly]
+        [choices, categoryFilter, settledSearch, selectedOnly]
     );
+    const unresolvedTitles = useMemo(
+        () => titleCandidates.filter(row => !failedReads.has(row.uri)),
+        [titleCandidates, failedReads]
+    );
+    const failedTitleReads = titleCandidates.some(row => failedReads.has(row.uri));
+    const retryableReads = [
+        ...new Set(
+            [...filtered, ...titleCandidates]
+                .filter(row => !row.credential && failedReads.has(row.uri))
+                .map(row => row.uri)
+        ),
+    ];
     useEffect(() => {
-        if (step !== 'choose' || loading) return;
+        if (step !== 'choose' || loading || !editSelectionReady) return;
         const inFlight = readsInFlight.current;
         const availableSlots = READ_CONCURRENCY - inFlight.size;
         if (!availableSlots) return;
@@ -574,7 +588,7 @@ const ShareLinkCreateContent = ({
                 }
             }
         })();
-    }, [filtered, loading, failedReads, step, unresolvedTitles]);
+    }, [filtered, loading, failedReads, step, unresolvedTitles, editSelectionReady]);
     const resultsPending =
         !selectedOnly &&
         !indexError &&
@@ -653,7 +667,16 @@ const ShareLinkCreateContent = ({
                                     : m['shareLinks.error']()}
                         </p>
                     )}
-                    {step === 'choose' && (
+                    {step === 'choose' &&
+                        !editSelectionReady &&
+                        (loading || !error ? (
+                            <ShareCredentialsLoading />
+                        ) : (
+                            <button className={secondary} onClick={() => void load()}>
+                                {m['shareLinks.retry']()}
+                            </button>
+                        ))}
+                    {step === 'choose' && editSelectionReady && (
                         <>
                             <ShareCredentialPicker
                                 filtered={filtered}
@@ -688,13 +711,11 @@ const ShareLinkCreateContent = ({
                                 setCategoryFilter={setCategoryFilter}
                                 categories={categories}
                                 indexReady={indexReady}
-                                loading={loading || pickerError}
+                                loading={loading || pickerError || failedTitleReads}
                                 resultsPending={resultsPending}
                                 failedReads={failedReads}
                             />
-                            {filtered.some(
-                                choice => !choice.credential && failedReads.has(choice.uri)
-                            ) && (
+                            {retryableReads.length > 0 && (
                                 <button
                                     className={secondary}
                                     disabled={loading}
@@ -707,7 +728,7 @@ const ShareLinkCreateContent = ({
                                     )}
                                 </button>
                             )}
-                            {(hasMore || pickerError || (error && editShare)) && (
+                            {(hasMore || pickerError) && (
                                 <button
                                     className={secondary}
                                     disabled={loading}
@@ -716,14 +737,12 @@ const ShareLinkCreateContent = ({
                                             ? isFetchNextPageError
                                                 ? void fetchNextPage({ cancelRefetch: false })
                                                 : void retryIndex()
-                                            : error && editShare
-                                              ? void load()
-                                              : setVisibleCount(count => count + 30)
+                                            : setVisibleCount(count => count + 30)
                                     }
                                 >
                                     {loading ? (
                                         <Busy>{m['shareLinks.loading']()}</Busy>
-                                    ) : pickerError || (error && editShare) ? (
+                                    ) : pickerError ? (
                                         m['shareLinks.retry']()
                                     ) : (
                                         m['shareLinks.loadMore']()
@@ -1145,6 +1164,7 @@ const ShareLinkCreateContent = ({
                         <button
                             className={`${primary} inline-flex items-center justify-center gap-2`}
                             disabled={
+                                !editSelectionReady ||
                                 !selected.length ||
                                 loading ||
                                 selected.some(

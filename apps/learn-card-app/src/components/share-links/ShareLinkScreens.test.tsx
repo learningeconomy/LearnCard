@@ -658,6 +658,41 @@ describe('create screen', () => {
         expect(mocks.prepare).toHaveBeenCalledTimes(2);
         expect(mocks.wallet.invoke.createShareLink).not.toHaveBeenCalled();
     });
+    it('blocks edits until the existing selection is recovered, then preserves it', async () => {
+        mocks.recovery.mockRejectedValueOnce(new Error('Temporary recovery failure'));
+        mocks.wallet.index.LearnCloud.getPage.mockResolvedValue({
+            records: [
+                { uri: 'private:one', title: 'Previously shared credential' },
+                { uri: 'private:new', title: 'New credential' },
+            ],
+            hasMore: false,
+        });
+        render(
+            <ShareLinkCreate
+                onDismiss={() => {}}
+                editShare={
+                    { id: 'AAAAAAAAAAAAAAAAAAAAAA', title: 'Learning highlights' } as ShareLink
+                }
+            />
+        );
+
+        expect(await screen.findByRole('alert')).toBeVisible();
+        expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+        expect(mocks.prepareUpdate).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Try again', exact: true }));
+        await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(2));
+        const [original, additional] = screen.getAllByRole('checkbox');
+        expect(original).toBeChecked();
+        await waitFor(() => expect(additional).toBeEnabled());
+        fireEvent.click(additional);
+        fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+        fireEvent.click(screen.getByRole('button', { name: /Preview/ }));
+        await screen.findByTestId('share-link-preview');
+        expect(mocks.prepareUpdate.mock.calls[0]?.[3]).toEqual(['private:one', 'private:new']);
+    });
+
     it('replaces an existing link at the same URL instead of creating another one', async () => {
         const prepare = mocks.prepareUpdate.getMockImplementation()!;
         mocks.prepareUpdate.mockImplementationOnce(async (...args) => ({
@@ -1706,6 +1741,27 @@ it('makes the first page actionable before later pages or legacy titles resolve'
     });
     await actionableCheckbox();
     expect(screen.getByText('Late legacy title')).toBeVisible();
+});
+
+it('retries a failed legacy title read without clearing search', async () => {
+    mocks.wallet.index.LearnCloud.getPage.mockResolvedValue({
+        records: [{ uri: 'private:legacy' }],
+        hasMore: false,
+    });
+    mocks.wallet.read.get
+        .mockRejectedValueOnce(new Error('Temporary read failure'))
+        .mockResolvedValueOnce({ ...credential, name: 'Recovered legacy title' });
+
+    render(<ShareLinkCreate onDismiss={() => {}} />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Recovered legacy' } });
+    const retry = await screen.findByRole('button', { name: /Retry unavailable/i });
+    await waitFor(() => expect(screen.queryByRole('checkbox')).not.toBeInTheDocument());
+    expect(screen.queryByText(/no matching credentials/i)).not.toBeInTheDocument();
+
+    fireEvent.click(retry);
+    expect(await screen.findByText('Recovered legacy title')).toBeVisible();
+    expect(screen.getByRole('searchbox')).toHaveValue('Recovered legacy');
+    expect(await actionableCheckbox()).toBeEnabled();
 });
 
 it('enables a fast row while a neighboring credential is still resolving', async () => {
