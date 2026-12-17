@@ -270,6 +270,23 @@ try {
         'AI checks must not enter deployment environments'
     );
     assert.deepEqual(aiChecks.permissions, { contents: 'read' });
+    for (const name of ['Verify readable CloudWatch application logs', 'Require staging smoke success']) {
+        const step = deploy.steps.find(candidate => candidate.name === name);
+        assert.ok(step, `missing ${name}`);
+        for (const outcome of ['success', 'failure', 'skipped', 'cancelled', '']) {
+            const steps = { 'staging-smoke': { outcome } };
+            assert.equal(
+                evaluate(step.if, { env: { TARGET_ENVIRONMENT: 'staging' }, steps }),
+                outcome === 'success' || outcome === 'failure',
+                `${name} must only run after a completed smoke test: ${outcome}`
+            );
+            assert.equal(
+                evaluate(step.if, { env: { TARGET_ENVIRONMENT: 'production' }, steps }),
+                false,
+                `${name} must not run in production`
+            );
+        }
+    }
     assert.equal(agent.on.pull_request.paths, undefined, 'AI CI must also report on unrelated PRs');
     console.log(
         'AI Agent routing passed: affected staging, Changesets production, failure/cancellation gates, manual overrides, and PR isolation.'
