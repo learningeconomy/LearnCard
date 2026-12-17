@@ -207,6 +207,8 @@
         "requestingFrom": "Requesting from {{state}} school records…",
         "takingAWhile": "This can take a while. We'll let you know when it's here.",
         "addedToAccount": "Added to your account",
+        "arrived": "Arrived",
+        "addingToPassport": "Your transcript arrived. Adding it to your Passport…",
         "updated": "Updated {{date}}",
         "viewTranscript": "View Transcript",
         "arrivedTitle": "Your transcript arrived",

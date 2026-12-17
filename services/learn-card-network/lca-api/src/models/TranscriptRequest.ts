@@ -23,6 +23,18 @@ export interface MongoTranscriptRequestType {
     /** When the issuer said it expects to deliver the transcript, if it gave a hint. */
     expectedBy?: Date;
     status: TranscriptRequestStatus;
+    /**
+     * The TRANSCRIPT_ISSUERS key the request was sent to. Lets a delivery be linked only to a
+     * request made to the issuer that sent it. Absent on requests made before it was recorded.
+     */
+    issuerKey?: string;
+    /**
+     * When the network delivered the credential linked to this request (the network's own
+     * `sent` time on the `CREDENTIAL_RECEIVED` notification). Set once, never overwritten.
+     */
+    deliveredAt?: Date;
+    /** Network URI of the delivered credential linked to this request. Set with `deliveredAt`. */
+    deliveredCredentialUri?: string;
     issuerHttpStatus?: number;
     issuerResponseCode?: string;
 }
@@ -57,6 +69,11 @@ export const ensureTranscriptRequestIndexes = (): Promise<void> => {
             getTranscriptRequestsCollection().createIndex({ firebaseUid: 1 }),
             getTranscriptRequestsCollection().createIndex({ primaryDid: 1 }),
             getTranscriptRequestsCollection().createIndex({ did: 1 }),
+            // Serves the unclaimed-delivery check, which only reads linked requests.
+            getTranscriptRequestsCollection().createIndex(
+                { deliveredAt: 1 },
+                { partialFilterExpression: { deliveredAt: { $exists: true } } }
+            ),
         ])
             .then(() => undefined)
             .catch(error => {
@@ -117,6 +134,72 @@ export const findLatestTranscriptRequest = async (
         .sort({ requestedAt: -1, _id: -1 })
         .limit(1)
         .next();
+};
+
+/**
+ * The newest request for each of `states` owned by `owner`, newest first. Used to find the
+ * request a delivery answers; the same ownership rules as every route apply.
+ */
+export const findLatestTranscriptRequests = async (
+    owner: TranscriptRequestOwner,
+    states: string[]
+): Promise<MongoTranscriptRequestType[]> => {
+    const latest = await Promise.all(
+        [...new Set(states.filter(Boolean))].map(state => findLatestTranscriptRequest(owner, state))
+    );
+    return latest
+        .filter((record): record is MongoTranscriptRequestType => Boolean(record))
+        .sort((a, b) => b.requestedAt.getTime() - a.requestedAt.getTime());
+};
+
+/**
+ * Link a network delivery to an outstanding request. Atomic and idempotent: only a
+ * `requested`, not yet received, not yet linked request made at most `skewMs` after
+ * `deliveredAt` is updated, so a retry or a second delivery never overwrites the first
+ * link. Returns the linked request, or null when nothing was linked.
+ */
+export const linkTranscriptRequestDelivery = async (
+    jti: string,
+    {
+        deliveredAt,
+        deliveredCredentialUri,
+        skewMs,
+    }: { deliveredAt: Date; deliveredCredentialUri: string; skewMs: number }
+): Promise<MongoTranscriptRequestType | null> =>
+    getTranscriptRequestsCollection().findOneAndUpdate(
+        {
+            jti,
+            status: 'requested',
+            receivedAt: { $exists: false },
+            deliveredCredentialUri: { $exists: false },
+            requestedAt: { $lte: new Date(deliveredAt.getTime() + skewMs) },
+        },
+        { $set: { deliveredAt, deliveredCredentialUri } },
+        { returnDocument: 'after' }
+    );
+
+/**
+ * How many linked deliveries were not acknowledged as received by `deliveredBefore`, and
+ * when the oldest of them was delivered. Reads no student data.
+ */
+export const countUnclaimedTranscriptDeliveries = async (
+    deliveredBefore: Date
+): Promise<{ count: number; oldestDeliveredAt?: Date }> => {
+    const filter: Filter<MongoTranscriptRequestType> = {
+        deliveredAt: { $lte: deliveredBefore },
+        receivedAt: { $exists: false },
+        status: 'requested',
+    };
+    const collection = getTranscriptRequestsCollection();
+    const [count, oldest] = await Promise.all([
+        collection.countDocuments(filter),
+        collection
+            .find(filter, { projection: { _id: 0, deliveredAt: 1 } })
+            .sort({ deliveredAt: 1 })
+            .limit(1)
+            .next(),
+    ]);
+    return { count, ...(oldest?.deliveredAt ? { oldestDeliveredAt: oldest.deliveredAt } : {}) };
 };
 
 export const updateTranscriptRequest = async (

@@ -145,6 +145,23 @@ describe('transcript requests', () => {
         expect(status.latest?.requestId).toBe(stored?.jti);
         expect(result.requestId).toBe(stored?.jti);
         expect(status.latest?.receivedAt).toBeUndefined();
+        expect(status.latest?.deliveredAt).toBeUndefined();
+        expect(status.latest?.deliveredCredentialUri).toBeUndefined();
+        // Records which issuer the request went to, so only its deliveries are linked.
+        expect(stored?.issuerKey).toBe('default');
+    });
+    it('exposes the delivery the server linked to the request', async () => {
+        await caller().request({ consent: true });
+        const deliveredAt = new Date();
+        await getTranscriptRequestsCollection().updateOne(
+            {},
+            { $set: { deliveredAt, deliveredCredentialUri: 'lc:network:example:credential:1' } }
+        );
+        expect((await caller().getStatus()).latest).toMatchObject({
+            status: 'requested',
+            deliveredAt: deliveredAt.toISOString(),
+            deliveredCredentialUri: 'lc:network:example:credential:1',
+        });
     });
     it('prefers the district issuer override', async () => {
         config.tenants['tenant-test']!.transcriptIssuer = 'district-issuer';

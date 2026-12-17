@@ -207,6 +207,8 @@
         "requestingFrom": "Solicitando a los registros escolares de {{state}}…",
         "takingAWhile": "Esto puede tardar un poco. Te avisaremos cuando esté aquí.",
         "addedToAccount": "Agregado a tu cuenta",
+        "arrived": "Llegó",
+        "addingToPassport": "Tu expediente académico llegó. Lo estamos agregando a tu Pasaporte…",
         "updated": "Actualizado el {{date}}",
         "viewTranscript": "Ver Expediente",
         "arrivedTitle": "Tu expediente académico llegó",

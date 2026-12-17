@@ -179,6 +179,7 @@ export const TranscriptRequestFlow: React.FC<TranscriptRequestFlowProps> = ({
         requestId,
         requestedAt: outcome?.requestedAt,
         receivedAt,
+        deliveredCredentialUri: latest?.deliveredCredentialUri,
     });
     const { entry, model } = useReceivedTranscript({
         issuerDid: data?.issuerDid,

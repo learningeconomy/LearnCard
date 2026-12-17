@@ -207,6 +207,8 @@
         "requestingFrom": "جارٍ الطلب من سجلات مدرسة {{state}}…",
         "takingAWhile": "قد يستغرق هذا بعض الوقت. سنعلمك عندما يصل.",
         "addedToAccount": "أُضيف إلى حسابك",
+        "arrived": "وصل",
+        "addingToPassport": "وصل كشف درجاتك. جارٍ إضافته إلى جواز السفر…",
         "updated": "تم التحديث في {{date}}",
         "viewTranscript": "عرض كشف الدرجات",
         "arrivedTitle": "وصل كشف درجاتك",

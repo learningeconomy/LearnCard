@@ -17,6 +17,8 @@ type Latest = {
     requestedAt: string;
     receivedAt?: string;
     expectedBy?: string;
+    deliveredAt?: string;
+    deliveredCredentialUri?: string;
 };
 
 const mocks = vi.hoisted(() => ({
@@ -349,6 +351,44 @@ describe('TranscriptOptInCard', () => {
         render(<TranscriptOptInCard source="wallet" />);
         expect(screen.getByText(/Your school is preparing your transcript/)).toBeTruthy();
         expect(screen.queryByTestId('transcript-optin-stale')).toBeNull();
+    });
+
+    it('shows the arrived state as soon as the server linked a delivery', () => {
+        mocks.latest = {
+            status: 'requested',
+            requestId: 'r1',
+            requestedAt: new Date().toISOString(),
+            deliveredAt: new Date().toISOString(),
+            deliveredCredentialUri: 'lc:network:example:credential:1',
+        };
+        render(<TranscriptOptInCard source="wallet" />);
+        expect(screen.getByTestId('transcript-optin-arrived')).toBeTruthy();
+        expect(screen.getByText('Arrived')).toBeTruthy();
+        expect(
+            screen.getByText('Your transcript arrived. Adding it to your Passport…')
+        ).toBeTruthy();
+        expect(screen.queryByTestId('transcript-optin-waiting')).toBeNull();
+        expect(screen.queryByText(/Your school is preparing your transcript/)).toBeNull();
+        expect(mocks.arrival).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                requestId: 'r1',
+                deliveredCredentialUri: 'lc:network:example:credential:1',
+            })
+        );
+    });
+
+    it('offers a re-check when a linked delivery has not been added for a long time', () => {
+        mocks.isPollingExhausted = true;
+        mocks.latest = {
+            status: 'requested',
+            requestId: 'r1',
+            requestedAt: new Date().toISOString(),
+            deliveredAt: new Date().toISOString(),
+            deliveredCredentialUri: 'lc:network:example:credential:1',
+        };
+        render(<TranscriptOptInCard source="wallet" />);
+        fireEvent.click(screen.getByTestId('transcript-optin-check-again'));
+        expect(mocks.checkAgain).toHaveBeenCalledTimes(1);
     });
 
     it('shows untrackable state when issuerDid or issuerProfileId is missing', () => {

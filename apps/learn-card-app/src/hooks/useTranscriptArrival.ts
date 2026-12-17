@@ -258,6 +258,12 @@ export type UseTranscriptArrivalParams = {
     requestId: string | undefined;
     requestedAt: string | undefined;
     receivedAt: string | undefined;
+    /**
+     * Network URI of the delivery the server linked to this request
+     * (`transcriptsGetStatus().latest.deliveredCredentialUri`). When set, only that credential
+     * is considered; without it (older requests, a missed link) the hook scans as before.
+     */
+    deliveredCredentialUri?: string;
 };
 
 export type UseTranscriptArrivalResult = {
@@ -286,6 +292,12 @@ export type UseTranscriptArrivalResult = {
  * index entry is still missing on a later check (network accept succeeded, wallet write
  * failed) it is re-added first, and the request is acknowledged only once the
  * transcript is in the wallet.
+ *
+ * When the server has linked a delivery to the request (`deliveredCredentialUri`), only
+ * that credential is read and claimed, still through `evaluateTranscriptCandidate` (issuer
+ * DID, `ClrCredential`, subject, verification). If it fails those checks the hook falls
+ * back to scanning. Until a link exists, every poll tick and foreground
+ * `CREDENTIAL_RECEIVED` push also refreshes the transcript status so the link is seen.
  */
 export const useTranscriptArrival = ({
     status,
@@ -294,6 +306,7 @@ export const useTranscriptArrival = ({
     requestId,
     requestedAt,
     receivedAt,
+    deliveredCredentialUri,
 }: UseTranscriptArrivalParams): UseTranscriptArrivalResult => {
     const { initWallet, addVCtoWallet } = useWallet();
     const queryClient = useQueryClient();
@@ -432,12 +445,26 @@ export const useTranscriptArrival = ({
             if (hasAcceptedRef.current) return;
 
             const rejected = getRejectedUris(requestId);
+            /**
+             * With a server link only the linked credential is a candidate. A linked credential
+             * that failed the checks below is never claimed; then every credential is.
+             */
+            const isCandidate = (uri: string): boolean =>
+                !deliveredCredentialUri ||
+                rejected.has(deliveredCredentialUri) ||
+                uri === deliveredCredentialUri;
+            const noteRejected = (uri: string): void => {
+                rejected.add(uri);
+                if (uri === deliveredCredentialUri) {
+                    log.warn('transcript-arrival.linked.rejected');
+                }
+            };
 
             for (const credInfo of incomingCredentials ?? []) {
                 // Another instance (or the notification deep link) is claiming or has
                 // claimed it; if that claim fails it is forgotten and this loop retries.
                 if (hasAcceptedRef.current || isTranscriptClaimStarted(requestId)) break;
-                if (rejected.has(credInfo.uri)) continue;
+                if (rejected.has(credInfo.uri) || !isCandidate(credInfo.uri)) continue;
                 // `from` is the sender's network profileId (or an app listing ID). Only the
                 // issuer's configured profile qualifies; no lookup, no credential read.
                 if (credInfo.from !== issuerProfileId) {
@@ -460,11 +487,15 @@ export const useTranscriptArrival = ({
                         expectedRequestId: requestId,
                         wallet,
                     });
-                    if (result === 'reject') rejected.add(credInfo.uri);
+                    if (result === 'reject') noteRejected(credInfo.uri);
                     if (result !== 'match') continue;
 
                     hasAcceptedRef.current = true;
-                    log.info('transcript-arrival.match.found');
+                    log.info(
+                        credInfo.uri === deliveredCredentialUri
+                            ? 'transcript-arrival.linked.match'
+                            : 'transcript-arrival.match.found'
+                    );
 
                     let claimedHere: boolean;
                     try {
@@ -514,7 +545,7 @@ export const useTranscriptArrival = ({
                 const received = await wallet.invoke.getReceivedCredentials(issuerProfileId);
                 for (const credInfo of received ?? []) {
                     if (hasAcceptedRef.current || isTranscriptClaimStarted(requestId)) break;
-                    if (rejected.has(credInfo.uri)) continue;
+                    if (rejected.has(credInfo.uri) || !isCandidate(credInfo.uri)) continue;
                     if (
                         credInfo.from !== issuerProfileId ||
                         !isDeliveredAfterRequest(credInfo.sent, requestedAt)
@@ -537,7 +568,7 @@ export const useTranscriptArrival = ({
                         expectedRequestId: requestId,
                         wallet,
                     });
-                    if (result === 'reject') rejected.add(credInfo.uri);
+                    if (result === 'reject') noteRejected(credInfo.uri);
                     if (result !== 'match') continue;
 
                     log.info('transcript-arrival.accepted-elsewhere.found');
@@ -597,10 +628,24 @@ export const useTranscriptArrival = ({
         issuerProfileId,
         requestId,
         requestedAt,
+        deliveredCredentialUri,
         queryClient,
     ]);
 
     checkCredentialsRef.current = checkCredentials;
+
+    /** Until the server links a delivery, re-read the status so a new link is picked up. */
+    const hasLinkRef = useRef(Boolean(deliveredCredentialUri));
+    hasLinkRef.current = Boolean(deliveredCredentialUri);
+    const refreshStatusUntilLinked = useCallback((): void => {
+        if (hasLinkRef.current) return;
+        void queryClient.invalidateQueries({ queryKey: ['transcriptStatus'] });
+    }, [queryClient]);
+
+    // A newly linked delivery may not be in the cached incoming list yet.
+    useEffect(() => {
+        if (isActive && deliveredCredentialUri) void refetch();
+    }, [isActive, deliveredCredentialUri, refetch]);
 
     useEffect(() => {
         void checkCredentials();
@@ -631,6 +676,7 @@ export const useTranscriptArrival = ({
         const tick = (): void => {
             if (cancelled) return;
             void refetch();
+            refreshStatusUntilLinked();
             void checkCredentialsRef.current();
             delay = Math.min(delay * 2, MAX_POLL_MS);
             schedule();
@@ -642,7 +688,7 @@ export const useTranscriptArrival = ({
             cancelled = true;
             if (timer) clearTimeout(timer);
         };
-    }, [isActive, isVisible, requestId, refetch, pollGeneration]);
+    }, [isActive, isVisible, requestId, refetch, refreshStatusUntilLinked, pollGeneration]);
 
     // Refetch on app foreground/resume and on a foreground CREDENTIAL_RECEIVED push.
     // These are event-driven (not timers), so they stay on after the polling window.
@@ -674,6 +720,8 @@ export const useTranscriptArrival = ({
                     notification?.type === LCNNotificationTypeEnumValidator.enum.CREDENTIAL_RECEIVED
                 ) {
                     void refetch();
+                    // The server links a transcript delivery as it stores this notification.
+                    refreshStatusUntilLinked();
                 }
             }
         )
@@ -688,7 +736,7 @@ export const useTranscriptArrival = ({
             if (appStateHandle) void appStateHandle.remove();
             if (pushHandle) void pushHandle.remove();
         };
-    }, [isActive, refetch]);
+    }, [isActive, refetch, refreshStatusUntilLinked]);
 
     const checkAgain = useCallback((): void => {
         if (!requestId) return;

@@ -290,6 +290,20 @@ functions:
         events:
             - schedule: rate(5 minutes)
 
+    # Read-only count of transcripts linked to a delivery but not yet claimed by a wallet;
+    # emits `transcripts.delivery.unclaimed` (counts only) for alerting.
+    transcriptDeliveryReconciler:
+        handler: lambda.transcriptDeliveryReconcilerHandler
+        timeout: 30
+        environment: ${file(./serverless.function-env.cjs):api}
+        vpc:
+            securityGroupIds:
+                - 'Fn::GetAtt': [ServerlessSecurityGroup, GroupId]
+            subnetIds:
+                - Ref: PrivateSubnetA
+        events:
+            - schedule: rate(15 minutes)
+
 resources:
     # Escrow enclave over PrivateLink: created only when the stage sets
     # ESCROW_ENCLAVE_ENDPOINT_SERVICE_NAME (the enclave account's endpoint

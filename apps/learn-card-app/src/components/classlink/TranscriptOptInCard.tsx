@@ -59,6 +59,8 @@ type RequestResult = {
     requestId?: string;
     expectedBy?: string;
     receivedAt?: string;
+    deliveredAt?: string;
+    deliveredCredentialUri?: string;
 };
 
 type TranscriptOptInCardProps = {
@@ -232,6 +234,7 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
         requestId: latest?.requestId,
         requestedAt: latest?.requestedAt,
         receivedAt: latest?.receivedAt,
+        deliveredCredentialUri: latest?.deliveredCredentialUri,
     });
     useDeliveryClock(
         latest?.status === 'requested' && !latest.receivedAt ? latest : undefined,
@@ -430,7 +433,40 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                     : undefined;
             const isUntrackable = !data.issuerDid || !data.issuerProfileId;
 
-            if (isUntrackable) {
+            if (latest.deliveredAt && !isUntrackable) {
+                // The server matched the delivery to this request; the hook is adding it.
+                content = (
+                    <div data-testid="transcript-optin-arrived" className="space-y-4">
+                        <div className="flex items-center gap-2 mb-2">
+                            <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-xs font-medium rounded-full flex items-center gap-1">
+                                <AppIcon
+                                    icon={checkmarkCircleOutline}
+                                    className="text-emerald-500"
+                                />
+                                {m['transcriptOptIn.arrived']()}
+                            </span>
+                        </div>
+                        <p
+                            role="status"
+                            className="flex items-center gap-2 text-sm text-grayscale-600 leading-relaxed"
+                        >
+                            <span
+                                aria-hidden="true"
+                                className="w-4 h-4 border-2 border-grayscale-200 border-t-grayscale-600 rounded-full animate-spin"
+                            />
+                            {m['transcriptOptIn.addingToPassport']()}
+                        </p>
+                        {isStale && (
+                            <PrimaryButton
+                                data-testid="transcript-optin-check-again"
+                                onClick={recheck}
+                            >
+                                {m['transcriptOptIn.checkAgain']()}
+                            </PrimaryButton>
+                        )}
+                    </div>
+                );
+            } else if (isUntrackable) {
                 content = (
                     <div className="space-y-4">
                         <div className="flex items-start gap-4">

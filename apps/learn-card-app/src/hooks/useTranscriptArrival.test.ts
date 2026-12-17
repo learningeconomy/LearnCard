@@ -823,6 +823,130 @@ describe('useTranscriptArrival', () => {
         });
     });
 
+    describe('a delivery the server linked to the request', () => {
+        const linkedParams: UseTranscriptArrivalParams = {
+            ...activeParams,
+            deliveredCredentialUri: 'linked',
+        };
+        const otherVc = (uri: string): VC =>
+            ({ ...VALID_VC, id: uri, credentialSubject: { id: USER_DID } }) as unknown as VC;
+
+        it('claims exactly the linked URI without reading any other candidate', async () => {
+            mocks.incomingCredentials.data = [
+                { uri: 'other', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+                { uri: 'linked', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+            ];
+            mocks.wallet.read.get.mockImplementation(async (uri: string) => otherVc(uri));
+
+            renderHook(() => useTranscriptArrival(linkedParams));
+            await vi.waitFor(() =>
+                expect(mocks.wallet.invoke.transcriptsMarkReceived).toHaveBeenCalledWith({
+                    requestId: 'req-1',
+                })
+            );
+
+            expect(mocks.wallet.read.get).toHaveBeenCalledExactlyOnceWith('linked');
+            expect(mocks.claimIncomingCredential).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ uri: 'linked' })
+            );
+            expect(readTranscriptReceipt(USER_DID, 'req-1')).toBe('linked');
+            expect(mocks.completeCredentialNotification).toHaveBeenCalledWith(
+                expect.objectContaining({ uri: 'linked' })
+            );
+        });
+
+        it.each([
+            ['subject', { credentialSubject: { id: 'did:someone-else' } }],
+            ['issuer', { issuer: 'did:web:other.example' }],
+            ['type', { type: ['VerifiableCredential'] }],
+        ])(
+            'still rejects a linked credential with the wrong %s, then falls back to scanning',
+            async (_field, override) => {
+                mocks.incomingCredentials.data = [
+                    { uri: 'linked', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+                    { uri: 'real', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+                ];
+                mocks.wallet.read.get.mockImplementation(async (uri: string) =>
+                    uri === 'linked' ? { ...VALID_VC, ...override } : VALID_VC
+                );
+
+                renderHook(() => useTranscriptArrival(linkedParams));
+                await vi.advanceTimersByTimeAsync(0);
+                expect(mocks.claimIncomingCredential).not.toHaveBeenCalledWith(
+                    expect.objectContaining({ uri: 'linked' })
+                );
+
+                // The next check scans every candidate, as without a link.
+                await vi.advanceTimersByTimeAsync(5_000);
+                expect(mocks.claimIncomingCredential).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({ uri: 'real' })
+                );
+            }
+        );
+
+        it('acknowledges a linked transcript already accepted by hand, never claiming it', async () => {
+            mocks.incomingCredentials.data = [];
+            mocks.wallet.invoke.getReceivedCredentials.mockResolvedValue([
+                { uri: 'older', from: ISSUER_PROFILE_ID, to: 'me', sent: SENT_AFTER_REQUEST },
+                { uri: 'linked', from: ISSUER_PROFILE_ID, to: 'me', sent: SENT_AFTER_REQUEST },
+            ]);
+            mocks.wallet.read.get.mockResolvedValue(VALID_VC);
+
+            renderHook(() => useTranscriptArrival(linkedParams));
+            await vi.waitFor(() =>
+                expect(mocks.wallet.invoke.transcriptsMarkReceived).toHaveBeenCalledTimes(1)
+            );
+
+            expect(mocks.wallet.read.get).toHaveBeenCalledExactlyOnceWith('linked');
+            expect(mocks.claimIncomingCredential).not.toHaveBeenCalled();
+            expect(readTranscriptReceipt(USER_DID, 'req-1')).toBe('linked');
+        });
+
+        it('falls back to scanning when no link exists', async () => {
+            mocks.incomingCredentials.data = [
+                { uri: 'scanned', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+            ];
+            mocks.wallet.read.get.mockResolvedValue(VALID_VC);
+
+            renderHook(() => useTranscriptArrival(activeParams));
+            await vi.waitFor(() =>
+                expect(mocks.claimIncomingCredential).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({ uri: 'scanned' })
+                )
+            );
+        });
+
+        it('refreshes the status on each poll and push until a link exists', async () => {
+            const statusRefreshes = () =>
+                mocks.invalidateQueries.mock.calls.filter(
+                    ([arg]) => (arg as { queryKey: string[] }).queryKey[0] === 'transcriptStatus'
+                ).length;
+            mocks.incomingCredentials.data = [];
+
+            const { rerender } = renderHook(props => useTranscriptArrival(props), {
+                initialProps: activeParams,
+            });
+            await vi.waitFor(() => expect(mocks.pushHandler).toBeDefined());
+            await vi.advanceTimersByTimeAsync(5_000);
+            expect(statusRefreshes()).toBe(1);
+            mocks.pushHandler?.({
+                type: LCNNotificationTypeEnumValidator.enum.CREDENTIAL_RECEIVED,
+            });
+            expect(statusRefreshes()).toBe(2);
+
+            // Once linked, the incoming list is refetched for it and the status is left alone.
+            mocks.incomingCredentials.refetch.mockClear();
+            rerender(linkedParams);
+            await vi.advanceTimersByTimeAsync(0);
+            expect(mocks.incomingCredentials.refetch).toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(10_000);
+            mocks.pushHandler?.({
+                type: LCNNotificationTypeEnumValidator.enum.CREDENTIAL_RECEIVED,
+            });
+            expect(statusRefreshes()).toBe(2);
+        });
+    });
+
     describe('a transcript the student already accepted by hand', () => {
         it('is acknowledged (never claimed again) once it has left the incoming list', async () => {
             mocks.incomingCredentials.data = [];
