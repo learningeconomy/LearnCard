@@ -459,6 +459,7 @@ describe('ExternalConsentFlowDoor', () => {
         it('should wait for consent query to complete before navigating', async () => {
             // Setup: Start with loading state
             const mockConsentData = {
+                status: 'live',
                 contract: { uri: contractUri, owner: { did: 'did:example:owner' } },
             };
 
@@ -568,8 +569,8 @@ describe('ExternalConsentFlowDoor', () => {
             );
         });
 
-        it.each(['withdrawn', 'consumed'])(
-            'asks for consent again when the earlier consent was %s',
+        it.each(['withdrawn', 'consumed', 'needs_reconsent', 'suspended'])(
+            'does not send the person back when the earlier consent is %s',
             async status => {
                 consentedWith(status);
                 renderDoor();
@@ -598,6 +599,7 @@ describe('ExternalConsentFlowDoor', () => {
             mockFns.useConsentedContracts.mockReturnValue({
                 data: [
                     {
+                        status: 'live',
                         contract: {
                             uri: contractUri,
                             owner: { did: 'did:example:owner' },

@@ -90,9 +90,10 @@ const ExternalConsentFlowDoor: React.FC = () => {
 
     const { data: consentedContracts, isLoading: consentedContractLoading } =
         useConsentedContracts();
-    // Withdrawn or used-up (one-time) consent doesn't count; those people consent again.
+    // Only consent still in effect counts. Withdrawn or used-up consent means consenting again,
+    // and needs_reconsent/suspended terms must go through /consent-flow/review (via sync-data).
     const consentedContract = consentedContracts?.find(
-        c => c?.contract?.uri === uri && c?.status !== 'withdrawn' && c?.status !== 'consumed'
+        c => c?.contract?.uri === uri && c?.status === 'live'
     );
 
     const [step, setStep] = useState(Step.landing);
