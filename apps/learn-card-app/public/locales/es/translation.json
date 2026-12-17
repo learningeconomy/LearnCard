@@ -11178,6 +11178,7 @@
         "signatureUnconfirmed": "No se pudo confirmar la firma",
         "credentialExpired": "Caducado",
         "notYetValid": "Aún no es válido",
+        "validFromDate": "Válido desde {{date}}",
         "recordsExpired": "Registros caducados: {{count}}",
         "recordsNotYetValid": "Registros aún no válidos: {{count}}",
         "revoked": "Revocado",

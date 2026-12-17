@@ -203,10 +203,10 @@ describe('CLR occurrence verification', () => {
     );
 
     it.each([
-        ['expiration error: Credential is expired', 'expired'],
-        ['expiration error: Credential is no longer valid', 'expired'],
-        ['expiration error: Credential is not valid yet', 'not-yet-valid'],
-    ] as const)('separates %s from proof and status', async (error, validity) => {
+        ['expiration error: Credential is expired', 'expired', false],
+        ['expiration error: Credential is no longer valid', 'expired', false],
+        ['expiration error: Credential is not valid yet', 'not-yet-valid', true],
+    ] as const)('separates %s from proof and status', async (error, validity, confirmed) => {
         const result = await verifyClrCredentialTree(
             collection([signed('child')]),
             async credential =>
@@ -217,6 +217,37 @@ describe('CLR occurrence verification', () => {
             validity,
             lifecycle: 'unchecked',
         });
+        // A future start date is a neutral note, not a failure; expiry still fails.
+        expect(isClrRecordConfirmed(result.records.child)).toBe(confirmed);
+    });
+
+    it('records the start date of a not-yet-valid credential', async () => {
+        const result = await verifyClrCredentialTree(
+            collection([{ ...signed('child'), validFrom: '2027-06-30T00:00:00Z' }]),
+            async credential =>
+                credential.id === 'child'
+                    ? { ...success, errors: ['expiration error: Credential is not valid yet'] }
+                    : success
+        );
+        expect(result.records.child.validFrom).toBe('2027-06-30T00:00:00Z');
+    });
+
+    it('still fails a not-yet-valid credential whose signature is bad', async () => {
+        const result = await verifyClrCredentialTree(
+            collection([signed('child')]),
+            async credential =>
+                credential.id === 'child'
+                    ? {
+                          checks: [],
+                          warnings: [],
+                          errors: [
+                              'signature error: Verification equation was not satisfied',
+                              'expiration error: Credential is not valid yet',
+                          ],
+                      }
+                    : success
+        );
+        expect(result.records.child.proof).toBe('invalid');
         expect(isClrRecordConfirmed(result.records.child)).toBe(false);
     });
 

@@ -11230,6 +11230,7 @@
         "signatureUnconfirmed": "Signature could not be confirmed",
         "credentialExpired": "Expired",
         "notYetValid": "Not yet valid",
+        "validFromDate": "Valid from {{date}}",
         "recordsExpired": "Expired records: {{count}}",
         "recordsNotYetValid": "Records not yet valid: {{count}}",
         "revoked": "Revoked",
