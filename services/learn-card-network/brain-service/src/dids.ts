@@ -423,7 +423,7 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
             replacedDoc.verificationMethod[0].controller = did;
         }
 
-        let saDocs: Record<string, any>[];
+        let saDocs: DidDocument[];
         try {
             const additionalSigningAuthorities = signingAuthorities.filter(
                 sa =>
@@ -434,7 +434,7 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
             );
 
             saDocs = await Promise.all(
-                additionalSigningAuthorities.map(async (sa): Promise<Record<string, any>> => {
+                additionalSigningAuthorities.map(async (sa): Promise<DidDocument> => {
                     const _didDoc = await learnCard.invoke.resolveDid(sa.relationship.did);
                     const _key = sa.relationship.did.split(':')[2];
 
