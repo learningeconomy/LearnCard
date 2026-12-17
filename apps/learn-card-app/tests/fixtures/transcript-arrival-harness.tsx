@@ -31,6 +31,7 @@ const USER_DID = 'did:key:z6MkHarnessUser';
 const ISSUER_DID = 'did:key:z6MkHarnessIssuer';
 const REQUEST_ID = 'req-harness-1';
 const REQUESTED_AT = '2026-01-01T00:00:00.000Z';
+const SENT_AT = '2026-01-02T00:00:00.000Z';
 const STATE_DISPLAY_NAME = 'Example State';
 /**
  * The network reports `from` as the sender's LCN profileId (never a DID); the app
@@ -116,11 +117,11 @@ const transcriptsGetStatus = async () => ({
 
 const getIncomingCredentials = async () => {
     if (scenario === 'non-matching-sender') {
-        return [{ uri: 'lc:credential:wrong-sender', from: OTHER_PROFILE_ID }];
+        return [{ uri: 'lc:credential:wrong-sender', from: OTHER_PROFILE_ID, sent: SENT_AT }];
     }
     if (scenario === 'requesting-arrived') {
         credentialsByUri.set('lc:credential:transcript', CLR_VC);
-        return [{ uri: 'lc:credential:transcript', from: ISSUER_PROFILE_ID }];
+        return [{ uri: 'lc:credential:transcript', from: ISSUER_PROFILE_ID, sent: SENT_AT }];
     }
     return [];
 };

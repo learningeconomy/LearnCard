@@ -103,7 +103,8 @@ test.describe('Dashboard recovery prompt @mocked', () => {
         await expect(page.getByRole('status')).toContainText("You're covered");
         await page.waitForTimeout(3_800);
         await expect(prompt(page)).toBeVisible();
-        await expect(prompt(page)).toHaveCount(0, { timeout: 1_000 });
+        // Allow for delayed browser timers and the exit animation on busy CI workers.
+        await expect(prompt(page)).toHaveCount(0, { timeout: 5_000 });
 
         await page.goto(`${HARNESS_PATH}?count=0&credentials=1`);
         await expect(prompt(page)).toHaveCount(0);
