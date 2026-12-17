@@ -1,6 +1,7 @@
 export const RECOGNITION_OAUTH_PATH = '/recognition/oauth';
 export const RECOGNITION_OAUTH_AUTHORIZE_PATH = RECOGNITION_OAUTH_PATH + '/authorize';
 export const RECOGNITION_OAUTH_TOKEN_PATH = RECOGNITION_OAUTH_PATH + '/token';
+export const RECOGNITION_OAUTH_REVOCATION_PATH = RECOGNITION_OAUTH_PATH + '/revoke';
 export const RECOGNITION_OAUTH_JWKS_PATH = RECOGNITION_OAUTH_PATH + '/jwks.json';
 export const RECOGNITION_OAUTH_METADATA_PATH =
     '/.well-known/oauth-authorization-server' + RECOGNITION_OAUTH_PATH;

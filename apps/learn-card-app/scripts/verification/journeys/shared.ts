@@ -34,7 +34,8 @@ export const assertProfile = async (page: Page, actor: VerificationActor): Promi
 
 /** Boost a Friend → pick the stock "Vibe Curator" badge → personalize its title. */
 export const personalizeBadge = async (page: Page, title: string): Promise<void> => {
-    await openBoostAFriendBadgePicker(page);
+    // The owned dev stack can need the full cold-load budget after navigating to Launchpad.
+    await openBoostAFriendBadgePicker(page, 120_000);
     await page.getByPlaceholder('Search badges...').fill('Vibe Curator');
     await page.getByRole('button', { name: /Vibe Curator/ }).click();
     await page.getByPlaceholder('e.g. Trailblazer').fill(title);

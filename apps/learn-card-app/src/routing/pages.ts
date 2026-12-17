@@ -69,12 +69,8 @@ export const PAGES = {
     shareCredentialsWithApp: lazyPage(
         () => import('learn-card-base/components/sharecreds/ShareCredentialsWithApp')
     ),
-    consentFlowDoor: lazyPageWith(() => import('../pages/consentFlow/ExternalConsentFlowDoor'), {
-        login: false,
-    }),
-    consentFlowLogin: lazyPageWith(() => import('../pages/consentFlow/ExternalConsentFlowDoor'), {
-        login: true,
-    }),
+    consentFlowDoor: lazyPage(() => import('../pages/consentFlow/ExternalConsentFlowDoor')),
+    consentFlowLogin: lazyPage(() => import('../pages/consentFlow/ExternalConsentFlowDoor')),
     contractUpdateReview: lazyPage(() => import('../pages/consentFlow/ContractUpdateReviewRoute')),
     walletServiceWorker: lazyPage(() => import('../pages/walletServiceWorker/WalletServiceWorker')),
     claimBoost: lazyPage(() => import('../pages/claimBoost/ClaimBoost')),

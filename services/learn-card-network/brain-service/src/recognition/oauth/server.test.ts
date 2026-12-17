@@ -1,4 +1,4 @@
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 
 import { createLocalJWKSet, jwtVerify } from 'jose';
@@ -11,10 +11,16 @@ import {
     RECOGNITION_OAUTH_AUTHORIZE_PATH,
     RECOGNITION_OAUTH_JWKS_PATH,
     RECOGNITION_OAUTH_METADATA_PATH,
+    RECOGNITION_OAUTH_REVOCATION_PATH,
     RECOGNITION_OAUTH_SCOPE,
     RECOGNITION_OAUTH_TOKEN_PATH,
 } from './config';
-import { createRecognitionOAuthServer, type RecognitionOAuthServer } from './server';
+import { createPersonalSendGrant, readPersonalSendGrant } from './personalSendGrant';
+import {
+    createRecognitionOAuthServer,
+    type RecognitionOAuthServer,
+    type RecognitionOAuthServerOptions,
+} from './server';
 import { createRecognitionSigner } from './signer';
 
 const issuerUrl = 'https://brain.example/recognition/oauth';
@@ -41,6 +47,7 @@ describe('Recognition CIMD OAuth server', () => {
     let origin: string;
     let issuer: RecognitionOAuthServer;
     let kv: OAuthKv;
+    let signer: ReturnType<typeof createRecognitionSigner>;
     let now: number;
     const privateKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
         format: 'pem',
@@ -52,31 +59,39 @@ describe('Recognition CIMD OAuth server', () => {
         revoke: vi.fn(async () => {}),
     });
 
-    beforeEach(async () => {
-        resolve.mockReset().mockResolvedValue(fixtureClient);
-        now = Date.now();
-        kv = createMemoryKv(() => now);
+    const startIssuer = async (
+        allowPersonalSendInChat?: RecognitionOAuthServerOptions['allowPersonalSendInChat']
+    ) => {
+        signer = createRecognitionSigner(privateKey.toString());
         issuer = createRecognitionOAuthServer({
             issuerUrl,
             resourceUrl,
             consentUrl,
-            signer: createRecognitionSigner(privateKey.toString()),
+            signer,
             kv,
             cimd: { resolve },
             now: () => new Date(now),
+            allowPersonalSendInChat,
         });
         http = createServer(issuer.app);
         await new Promise<void>(resolveServer => http.listen(0, '127.0.0.1', resolveServer));
         const address = http.address();
         if (!address || typeof address === 'string') throw new Error('Expected a listening port');
         origin = 'http://127.0.0.1:' + address.port;
-    });
-
-    afterEach(async () => {
-        await new Promise<void>((resolveClose, reject) =>
+    };
+    const closeIssuer = async () =>
+        new Promise<void>((resolveClose, reject) =>
             http.close(error => (error ? reject(error) : resolveClose()))
         );
+
+    beforeEach(async () => {
+        resolve.mockReset().mockResolvedValue(fixtureClient);
+        now = Date.now();
+        kv = createMemoryKv(() => now);
+        await startIssuer();
     });
+
+    afterEach(closeIssuer);
 
     const authorize = (verifier: string, overrides: Record<string, string> = {}) => {
         const url = new URL(RECOGNITION_OAUTH_AUTHORIZE_PATH, origin);
@@ -116,6 +131,243 @@ describe('Recognition CIMD OAuth server', () => {
         expect(response.headers.get('referrer-policy')).toBe('no-referrer');
         return location.searchParams.get('request')!;
     };
+
+    const refreshAccess = (refreshToken: string, overrides: Record<string, string> = {}) =>
+        fetch(new URL(RECOGNITION_OAUTH_TOKEN_PATH, origin), {
+            method: 'POST',
+            body: new URLSearchParams({
+                grant_type: 'refresh_token',
+                client_id: clientId,
+                refresh_token: refreshToken,
+                ...overrides,
+            }),
+        });
+
+    const chatBinding = {
+        clientId,
+        subject: 'did:key:z6MkAbc123',
+        profileId: 'learner',
+    };
+
+    const openChatGrant = async (templatesEnabled?: true) => {
+        const allow = vi.fn(
+            (client: string, subject: string, profileId: string) =>
+                client === clientId &&
+                subject === chatBinding.subject &&
+                profileId === chatBinding.profileId
+        );
+        await closeIssuer();
+        await startIssuer(allow);
+        const grantId = await createPersonalSendGrant(
+            kv,
+            { ...chatBinding, templatesEnabled },
+            Math.floor(now / 1000)
+        );
+        const verifier = createCodeVerifier();
+        const ticket = await startConsent(verifier);
+        const decision = await issuer.completeConsent(ticket, async () => ({
+            approve: async () => ({
+                subject: chatBinding.subject,
+                personalProfileId: chatBinding.profileId,
+                grantId,
+                personalSendInChat: true,
+            }),
+        }));
+        const code = new URL(decision!.redirectUrl).searchParams.get('code')!;
+        const response = await exchange(code, verifier);
+        expect(response.status).toBe(200);
+        expect(response.headers.get('cache-control')).toBe('no-store');
+        const tokens = (await response.json()) as {
+            access_token: string;
+            refresh_token: string;
+            expires_in: number;
+        };
+        expect(tokens.refresh_token).toMatch(/^[A-Za-z0-9_-]{43}$/u);
+        return { allow, grantId, ...tokens };
+    };
+
+    it('binds rotating refresh to chat consent, the exact client and the original resource', async () => {
+        const initial = await openChatGrant();
+        const discovery = await fetch(new URL(RECOGNITION_OAUTH_METADATA_PATH, origin));
+        expect(await discovery.json()).toMatchObject({
+            grant_types_supported: ['authorization_code', 'refresh_token'],
+            revocation_endpoint: issuerUrl + '/revoke',
+        });
+
+        const hash = createHash('sha256')
+            .update(JSON.stringify([clientId, resourceUrl, initial.refresh_token]))
+            .digest('hex');
+        await expect(kv.get('recognition-oauth:' + issuerUrl + ':refresh:' + hash)).resolves.toBe(
+            initial.grantId
+        );
+        await expect(
+            kv.get('recognition-oauth:' + issuerUrl + ':refresh:' + initial.refresh_token)
+        ).resolves.toBeNull();
+
+        const wrongClient = await refreshAccess(initial.refresh_token, {
+            client_id: 'https://chatgpt.com/oauth/other-client.json',
+        });
+        expect(await wrongClient.json()).toEqual({ error: 'invalid_grant' });
+        const wrongResource = await refreshAccess(initial.refresh_token, {
+            resource: 'https://another.example/',
+        });
+        expect(await wrongResource.json()).toEqual({ error: 'invalid_target' });
+        const wrongScope = await refreshAccess(initial.refresh_token, {
+            scope: 'recognition:author',
+        });
+        expect(await wrongScope.json()).toEqual({ error: 'invalid_scope' });
+
+        now += 16 * 60 * 1000;
+        const rotated = await refreshAccess(initial.refresh_token);
+        expect(rotated.status).toBe(200);
+        const tokens = (await rotated.json()) as { access_token: string; refresh_token: string };
+        expect(tokens.refresh_token).not.toBe(initial.refresh_token);
+        const keys = createLocalJWKSet(await createRecognitionSigner(privateKey.toString()).jwks());
+        const { payload } = await jwtVerify(tokens.access_token, keys, {
+            algorithms: ['ES256'],
+            issuer: issuerUrl,
+            audience: resourceUrl,
+            typ: 'at+jwt',
+            currentDate: new Date(now),
+        });
+        expect(payload).toMatchObject({
+            aud: resourceUrl,
+            sub: chatBinding.subject,
+            grant_id: initial.grantId,
+            client_id: clientId,
+            personal_profile_id: chatBinding.profileId,
+            personal_send_in_chat: true,
+            scope: RECOGNITION_OAUTH_SCOPE,
+        });
+
+        expect(payload).not.toHaveProperty('personal_templates_enabled');
+        const replay = await refreshAccess(initial.refresh_token);
+        expect(await replay.json()).toEqual({ error: 'invalid_grant' });
+        await expect(readPersonalSendGrant(kv, initial.grantId)).resolves.toBeUndefined();
+        const afterReplay = await refreshAccess(tokens.refresh_token);
+        expect(await afterReplay.json()).toEqual({ error: 'invalid_grant' });
+    });
+
+    it.each(['signing', 'replacement storage'] as const)(
+        'keeps the current refresh token usable after %s fails',
+        async failure => {
+            const initial = await openChatGrant();
+            if (failure === 'signing') {
+                vi.spyOn(signer, 'signJwt').mockRejectedValueOnce(new Error('Signing unavailable'));
+            } else {
+                const setIfAbsent = kv.setIfAbsent.bind(kv);
+                let failReplacement = true;
+                vi.spyOn(kv, 'setIfAbsent').mockImplementation(async (key, value, ttl) => {
+                    if (
+                        failReplacement &&
+                        key.startsWith('recognition-oauth:' + issuerUrl + ':refresh:')
+                    ) {
+                        failReplacement = false;
+                        throw new Error('Replacement storage unavailable');
+                    }
+                    return setIfAbsent(key, value, ttl);
+                });
+            }
+
+            const unavailable = await refreshAccess(initial.refresh_token);
+            expect(unavailable.status).toBe(503);
+            await expect(readPersonalSendGrant(kv, initial.grantId)).resolves.toBeDefined();
+            const retry = await refreshAccess(initial.refresh_token);
+            expect(retry.status).toBe(200);
+            expect(await retry.json()).toMatchObject({ refresh_token: expect.any(String) });
+        }
+    );
+
+    it('commits at most one rotation when refreshes overlap', async () => {
+        const initial = await openChatGrant();
+        const responses = await Promise.all([
+            refreshAccess(initial.refresh_token),
+            refreshAccess(initial.refresh_token),
+        ]);
+        expect(responses.map(response => response.status).sort()).toEqual([200, 400]);
+        await expect(readPersonalSendGrant(kv, initial.grantId)).resolves.toBeUndefined();
+    });
+
+    it('preserves opted-in template permission across token refresh', async () => {
+        const initial = await openChatGrant(true);
+        const rotated = await refreshAccess(initial.refresh_token);
+        expect(rotated.status).toBe(200);
+        const refreshed = (await rotated.json()) as { access_token: string };
+        const keys = createLocalJWKSet(await createRecognitionSigner(privateKey.toString()).jwks());
+
+        for (const token of [initial.access_token, refreshed.access_token]) {
+            const { payload } = await jwtVerify(token, keys, {
+                issuer: issuerUrl,
+                audience: resourceUrl,
+                currentDate: new Date(now),
+            });
+            expect(payload).toMatchObject({
+                personal_send_in_chat: true,
+                personal_templates_enabled: true,
+                scope: RECOGNITION_OAUTH_SCOPE,
+            });
+        }
+    });
+
+    it('caps access and refresh at the consent expiry', async () => {
+        const initial = await openChatGrant();
+        const grant = await readPersonalSendGrant(kv, initial.grantId);
+        now = (grant!.expiresAt - 60) * 1000;
+        const rotated = await refreshAccess(initial.refresh_token, { resource: resourceUrl });
+        expect(rotated.status).toBe(200);
+        const tokens = (await rotated.json()) as { refresh_token: string; expires_in: number };
+        expect(tokens.expires_in).toBe(60);
+        now += 60 * 1000;
+        const expired = await refreshAccess(tokens.refresh_token);
+        expect(await expired.json()).toEqual({ error: 'invalid_grant' });
+    });
+
+    it('requires the same personal wallet and profile in the stored chat grant and approval', async () => {
+        await closeIssuer();
+        await startIssuer(() => true);
+        const grantId = await createPersonalSendGrant(kv, chatBinding, Math.floor(now / 1000));
+        const ticket = await startConsent(createCodeVerifier());
+        const rollback = vi.fn(async () => {});
+        await expect(
+            issuer.completeConsent(ticket, async () => ({
+                approve: async () => ({
+                    subject: chatBinding.subject,
+                    personalProfileId: 'another-learner',
+                    grantId,
+                    personalSendInChat: true,
+                }),
+                revoke: rollback,
+            }))
+        ).rejects.toThrow('code_storage_failed');
+        expect(rollback).toHaveBeenCalledExactlyOnceWith(grantId);
+    });
+
+    it('rejects refresh when the operator removes the pilot eligibility', async () => {
+        const initial = await openChatGrant();
+        initial.allow.mockReturnValue(false);
+        expect(await (await refreshAccess(initial.refresh_token)).json()).toEqual({
+            error: 'invalid_grant',
+        });
+    });
+
+    it('revokes a connection with its own client refresh token', async () => {
+        const initial = await openChatGrant();
+        const revoke = (client: string) =>
+            fetch(new URL(RECOGNITION_OAUTH_REVOCATION_PATH, origin), {
+                method: 'POST',
+                body: new URLSearchParams({
+                    client_id: client,
+                    token: initial.refresh_token,
+                    token_type_hint: 'refresh_token',
+                }),
+            });
+        expect((await revoke('https://chatgpt.com/oauth/other-client.json')).status).toBe(200);
+        await expect(readPersonalSendGrant(kv, initial.grantId)).resolves.toBeDefined();
+        expect((await revoke(clientId)).status).toBe(200);
+        await expect(readPersonalSendGrant(kv, initial.grantId)).resolves.toBeUndefined();
+        const revoked = await refreshAccess(initial.refresh_token);
+        expect(await revoked.json()).toEqual({ error: 'invalid_grant' });
+    });
 
     it('signs the session design opt-in only for the specific learner consent', async () => {
         const tokenFor = async (sessionDesignOptIn?: true) => {

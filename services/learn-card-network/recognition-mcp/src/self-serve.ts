@@ -1,13 +1,17 @@
 import { createHmac } from 'node:crypto';
 
 import { getDidWeb } from '@learncard/helpers';
-import { RecognitionDraftInputValidator } from '@learncard/types';
+import {
+    RecognitionDraftInputValidator,
+    RecognitionPersonalArtworkOriginValidator,
+} from '@learncard/types';
 
 import { createRecognitionMcpApp } from './app';
 import { RECOGNITION_DRAFT_SCOPE } from './auth';
 import type { RecognitionSessionAwardEnrollment } from './batch-card';
 import { createRecognitionBrain, createRecognitionSessionDesignBrain } from './brain';
 import { parseRecognitionEndpoint } from './endpoint';
+import { createRecognitionPersonalChatBrain } from './personal-chat-brain';
 import { createStagingTokenVerifier } from './staging-token';
 
 const STAGING_BRAIN_URL = 'https://staging.network.learncard.com/trpc';
@@ -39,6 +43,7 @@ export type RecognitionSelfServeConfig = {
     jwksUrl: string;
     brainUrl: string;
     siteOrigin: string;
+    personalArtworkOrigin?: string;
     brokerKey: Buffer;
     sessionPilot?: SelfServeSessionPilot;
     sessionDesignPilot?: SelfServeSessionDesignPilot;
@@ -153,6 +158,9 @@ export const readRecognitionSelfServeConfig = (
         jwksUrl,
         brainUrl: STAGING_BRAIN_URL,
         siteOrigin: STAGING_SITE_ORIGIN,
+        personalArtworkOrigin: RecognitionPersonalArtworkOriginValidator.optional().parse(
+            env.RECOGNITION_PERSONAL_ARTWORK_ORIGIN || undefined
+        ),
         brokerKey,
         sessionPilot: readSessionPilot(env),
         sessionDesignPilot: readSessionDesignPilot(env),
@@ -163,6 +171,7 @@ export const createRecognitionSelfServeApp = ({
     brokerKey,
     brainUrl,
     siteOrigin,
+    personalArtworkOrigin,
     sessionPilot,
     sessionDesignPilot,
     ...tokenConfig
@@ -262,7 +271,12 @@ export const createRecognitionSelfServeApp = ({
         },
         brain,
         batchReview: { brain, siteOrigin },
-        personalSend: { siteOrigin },
+        personalSend: {
+            siteOrigin,
+            artworkOrigin: personalArtworkOrigin,
+            brokerKey,
+            chatBrain: createRecognitionPersonalChatBrain(brainUrl, brokerKey),
+        },
         sessionAward: sessionPilot && {
             grantId: sessionPilot.grantId,
             boostId: sessionPilot.boostId,

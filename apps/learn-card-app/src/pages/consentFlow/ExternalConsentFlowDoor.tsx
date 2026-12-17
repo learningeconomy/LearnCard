@@ -54,7 +54,12 @@ enum Step {
     credFrontDoor,
 }
 
-const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }) => {
+/**
+ * Entry point for partner apps that send people to `/consent-flow` or `/consent-flow-login`.
+ * Both routes behave the same: someone who has already consented is sent straight back to
+ * `returnTo` (with their DID), and everyone else goes through the consent flow.
+ */
+const ExternalConsentFlowDoor: React.FC = () => {
     const currentUser = useCurrentUser();
     // The page renders before sign-in settles (routing/authGate): the contract shows right away,
     // while the actions, which differ for signed-in and signed-out visitors, wait for this.
@@ -89,7 +94,17 @@ const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }
 
     const { data: consentedContracts, isLoading: consentedContractLoading } =
         useConsentedContracts();
-    const consentedContract = consentedContracts?.find(c => c?.contract?.uri === uri);
+    // Only consent still in effect counts. Withdrawn or used-up consent means consenting again,
+    // and needs_reconsent/suspended terms go through /consent-flow/review first (below).
+    const consentedContract = consentedContracts?.find(
+        c => c?.contract?.uri === uri && c?.status === 'live'
+    );
+    // Terms the person must review before the partner can use them again.
+    const contractToReview = consentedContracts?.find(
+        c =>
+            c?.contract?.uri === uri &&
+            (c?.status === 'needs_reconsent' || c?.status === 'suspended')
+    );
 
     const [step, setStep] = useState(Step.landing);
     const [userClickedContinue, setUserClickedContinue] = useState(false);
@@ -141,8 +156,23 @@ const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }
         const handleNavigation = async () => {
             const hasCredentialFrontDoor = contractDetails?.frontDoorBoostUri;
 
-            // User already consented - redirect to returnTo with credentials
-            if (login && returnTo && typeof returnTo === 'string' && consentedContract) {
+            // Changed or suspended terms: review first. The review sends them back to returnTo
+            // once their consent is live again.
+            if (contractToReview && typeof uri === 'string') {
+                navigate(
+                    `/consent-flow/review?${queryString.stringify({
+                        uri,
+                        returnTo,
+                        challenge,
+                        domain,
+                    })}`
+                );
+                return;
+            }
+
+            // User already consented - redirect to returnTo with credentials. Without this,
+            // they land on the post-consent screen, which has no way back to the partner app.
+            if (returnTo && typeof returnTo === 'string' && consentedContract) {
                 if (returnTo.startsWith('http://') || returnTo.startsWith('https://')) {
                     const wallet = await initWallet();
                     const ownerDid = consentedContract?.contract?.owner?.did;
@@ -195,7 +225,7 @@ const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }
         userClickedContinue,
         consentedContractLoading,
         consentedContract,
-        login,
+        contractToReview,
         returnTo,
         contractDetails,
         uri,

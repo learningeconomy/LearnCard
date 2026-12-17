@@ -27,6 +27,8 @@ The MCP host checks the token against the configured signing keys and enrollment
 | `RECOGNITION_PILOT_BOOST_ID`                     | UUID of the published badge template                                                                                            |
 | `RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID` | Optional profile ID for the learner who owns the enrolled OAuth subject. Enables the [session award tool](./SESSION-AWARDS.md). |
 
+For personal badge artwork in self-serve staging, set `RECOGNITION_PERSONAL_ARTWORK_ORIGIN` to the same first-party HTTPS asset origin in the MCP host and staging Brain. The default is the Recognition MCP origin. The asset host must serve the actual image at its approved URL. Keep this setting stable so previously saved designs can still be previewed and reused.
+
 The staging app loads one Recognition configuration at a time. The operator-enrolled settings above apply when `RECOGNITION_SELF_SERVE` is unset or false.
 
 Recognition uses `https://staging.network.learncard.com/trpc` for Brain and `https://staging.learncard.ai` for review links. The shared listener on port 3000 routes each configured hostname to its own MCP app. The existing Fly hostname continues serving AI Passport with its own OAuth issuer and scopes. Fly staging without Recognition settings still serves AI Passport on its configured hostname.

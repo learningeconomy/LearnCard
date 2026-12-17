@@ -18,7 +18,7 @@ import type {
 import { getInboxBatchRuntimeEnvironment } from '@environment';
 import type { Context } from '@routes';
 import type { ProfileType } from 'types/profile';
-import type { BatchJobPayload } from 'types/inbox-batch';
+import type { BatchJobPayload, PersonalEmailInboxBinding } from 'types/inbox-batch';
 import { getProfileByProfileId } from '@accesslayer/profile/read';
 import {
     batchReplayStore,
@@ -57,6 +57,8 @@ import {
 import { INBOX_BATCH_MAX_BYTES } from './inbox-batch-http.helpers';
 import { getInboxBatchState } from './inbox-batch-status.helpers';
 
+export type { PersonalEmailInboxBinding } from 'types/inbox-batch';
+
 const queue = (): { client: SQSClient; url: string } => {
     const env = getInboxBatchRuntimeEnvironment();
     if (!env.INBOX_QUEUE_URL)
@@ -79,8 +81,12 @@ const queue = (): { client: SQSClient; url: string } => {
 };
 
 /** One admission fingerprint, for submission and for recognising a caller's own waiting job. */
-const batchRequestHash = (batch: IssueInboxCredentialBatch, ctx: Context): string =>
-    fingerprint({ batch, domain: ctx.domain, tenant: ctx.tenant?.id });
+const batchRequestHash = (
+    batch: IssueInboxCredentialBatch,
+    ctx: Context,
+    personalEmailBinding?: PersonalEmailInboxBinding
+): string =>
+    fingerprint({ batch, domain: ctx.domain, tenant: ctx.tenant?.id, personalEmailBinding });
 
 /** Only durable admission happens here. The dispatcher owns publication, including retries. */
 export const submitInboxBatch = async (
@@ -91,7 +97,8 @@ export const submitInboxBatch = async (
     superseded?: IssueInboxCredentialBatchItemResult,
     /** Keyed single calls only: stored on the job; admission replay looks only at its own
      * operation's jobs, so a batch requestId never meets a keyed call's derived one. */
-    operation?: typeof INBOX_ISSUE_OPERATION
+    operation?: typeof INBOX_ISSUE_OPERATION,
+    personalEmailBinding?: PersonalEmailInboxBinding
 ): Promise<InboxBatchReceipt> => {
     if (Buffer.byteLength(JSON.stringify(batch), 'utf8') > INBOX_BATCH_MAX_BYTES)
         throw new TRPCError({
@@ -127,10 +134,12 @@ export const submitInboxBatch = async (
     return createBatchJob({
         issuer: profile.profileId,
         requestId: batch.requestId,
-        requestHash: batchRequestHash(batch, ctx),
+        requestHash: batchRequestHash(batch, ctx, personalEmailBinding),
         payload: await encryptInboxCredential(
             JSON.stringify({
-                batch,
+                ...(personalEmailBinding
+                    ? { personalEmail: { batch, binding: personalEmailBinding } }
+                    : { batch }),
                 context: { domain: ctx.domain, tenant: ctx.tenant },
                 scope: ctx.user?.scope,
             } satisfies BatchJobPayload)
@@ -259,7 +268,21 @@ export const processInboxQueueMessage = async (body: string, inline = false): Pr
         );
         return;
     }
-    const input = payload.batch.items[Number(item.index)]!;
+    const personalEmailBinding = payload.personalEmail?.binding;
+    if (personalEmailBinding && profile.did !== personalEmailBinding.senderDid) {
+        await finishBatchItem(item.id, owner, fail('FORBIDDEN', 'The sending account changed.'));
+        return;
+    }
+    const batch = payload.personalEmail?.batch ?? payload.batch;
+    const input = batch?.items[Number(item.index)];
+    if (!batch || !input) {
+        await finishBatchItem(
+            item.id,
+            owner,
+            fail('BAD_REQUEST', 'Inbox job data is unavailable.')
+        );
+        return;
+    }
     // A keyed single request is decided once, at the checkpoint, on its own identity; it is
     // known by the operation stored at admission, never by its requestId alone.
     const keyed = job.operation === INBOX_ISSUE_OPERATION;
@@ -275,7 +298,7 @@ export const processInboxQueueMessage = async (body: string, inline = false): Pr
     const result = await issueInboxBatch(
         profile,
         {
-            configuration: payload.batch.configuration,
+            configuration: batch.configuration,
             // Internal keys protect unkeyed items against SQS redelivery without deduplicating new submissions.
             items: [{ ...input, idempotencyKey: input.idempotencyKey ?? item.id }],
         },
@@ -285,6 +308,7 @@ export const processInboxQueueMessage = async (body: string, inline = false): Pr
         },
         {
             cache: batchReplayStore(item.id, owner, item.replayKey, request),
+            personalEmailBinding,
             // Batch items keep the plain checkpoint; a keyed request is decided in it.
             beforeIssue: () =>
                 request
@@ -319,7 +343,9 @@ const IN_PROGRESS_MESSAGE =
 export const issueKeyedInboxCredential = async (
     profile: ProfileType,
     input: IssueInboxCredentialType,
-    ctx: Context
+    ctx: Context,
+    personalEmailBinding?: PersonalEmailInboxBinding,
+    beforeAdmission?: () => Promise<void>
 ): Promise<ReturnType<typeof IssueInboxCredentialResponseValidator.parse>> => {
     if (!input.idempotencyKey || input.refresh) {
         throw new TRPCError({
@@ -327,10 +353,18 @@ export const issueKeyedInboxCredential = async (
             message: 'An ordinary issuance key is required.',
         });
     }
+    if (
+        personalEmailBinding &&
+        (profile.did !== personalEmailBinding.senderDid ||
+            input.recipient.type !== 'email' ||
+            input.recipient.value !== personalEmailBinding.recipientEmail)
+    ) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'The badge confirmation changed.' });
+    }
     const idempotencyKey = input.idempotencyKey;
     const replayKey = inboxItemReplayKey(profile.profileId, idempotencyKey);
     // This call's replay identity: its body in its tenant and domain, as the worker stores it.
-    const bodyHash = inboxItemRequestHash(input);
+    const bodyHash = inboxItemRequestHash(input, personalEmailBinding);
     const requestHash = bindReplayContext(bodyHash, ctx);
     // A record that cannot be placed in a context is never replayed to a keyed call.
     const unbound = { bodyHash, replay: false };
@@ -346,7 +380,7 @@ export const issueKeyedInboxCredential = async (
     const identity = {
         issuer: profile.profileId,
         requestId: request.requestId,
-        requestHash: batchRequestHash(request, ctx),
+        requestHash: batchRequestHash(request, ctx, personalEmailBinding),
     };
     const ownOutstanding = async (): ReturnType<typeof readOutstandingBatchItems> =>
         readOutstandingBatchItems(identity.issuer, identity.requestId, identity.requestHash);
@@ -430,6 +464,9 @@ export const issueKeyedInboxCredential = async (
     // or is rejected would outlive the answer and could be issued by a later worker.
     const known = await readBatchReplay(replayKey);
     if (known !== null) return replay(known);
+
+    if (beforeAdmission) await beforeAdmission();
+
     // The request id is derived from the key, so a job holding another payload under it
     // means the key was reused. This caller never sent a requestId: answer about its key.
     // The admission lookup forgets a job after a day, so this can be a newer job for a request
@@ -448,7 +485,8 @@ export const issueKeyedInboxCredential = async (
                 idempotencyKey,
                 recipient: input.recipient,
             },
-            INBOX_ISSUE_OPERATION
+            INBOX_ISSUE_OPERATION,
+            personalEmailBinding
         );
     } catch (error) {
         if (!(error instanceof InboxBatchRequestIdConflict)) throw error;
