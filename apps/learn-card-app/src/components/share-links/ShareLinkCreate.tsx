@@ -18,7 +18,8 @@ import {
 import type { ShareLink, ShareRecoveryPlaintext, VC } from '@learncard/types';
 import { QRCodeSVG } from 'qrcode.react';
 import { Clipboard } from '@capacitor/clipboard';
-import { useWallet, useGetSelfAssignedSkillsBoost } from 'learn-card-base';
+import { useGetCredentialList, useWallet, useGetSelfAssignedSkillsBoost } from 'learn-card-base';
+import { switchedProfileStore, walletStore } from 'learn-card-base/stores/walletStore';
 import {
     getDefaultCategoryForCredential,
     SELF_ASSIGNED_SKILLS_BOOST_NAME,
@@ -85,17 +86,16 @@ const categoryOf = (choice: CredentialChoice) =>
     (choice.credential && getDefaultCategoryForCredential(choice.credential)) ||
     '';
 
-export const ShareLinkCreate = ({
+const ShareLinkCreateContent = ({
     onDismiss,
     onManage,
     onComplete,
     editShare,
     initialSelectedUri,
-}: ShareLinkCreateProps) => {
+    readerDid,
+}: ShareLinkCreateProps & { readerDid: string }) => {
     const { initWallet } = useWallet();
     const { data: selfAssignedSkillsBoost } = useGetSelfAssignedSkillsBoost();
-    const selfAssignedSkillsUriRef = useRef<string | undefined>(selfAssignedSkillsBoost?.uri);
-    selfAssignedSkillsUriRef.current = selfAssignedSkillsBoost?.uri;
     const assetEdit = Boolean(editShare?.attachmentId);
     if (assetEdit) enterSharePrivacy();
     const qrExport = useRef<HTMLDivElement>(null);
@@ -117,8 +117,13 @@ export const ShareLinkCreate = ({
     const [selectedOnly, setSelectedOnly] = useState(false);
     const searchInput = useRef<HTMLInputElement>(null);
     const walletRef = useRef(initWallet);
-    walletRef.current = initWallet;
-    const [choices, setChoices] = useState<CredentialChoice[]>([]);
+    walletRef.current = async () => {
+        const wallet = await initWallet();
+        if (wallet.id.did() !== readerDid) throw new Error('Credential reader changed');
+        return wallet;
+    };
+    const [editRows, setEditRows] = useState<CredentialChoice[]>([]);
+    const [documents, setDocuments] = useState(new Map<string, VC>());
     const [selected, setSelected] = useState<string[]>(() =>
         initialSelectedUri ? [initialSelectedUri] : []
     );
@@ -126,10 +131,8 @@ export const ShareLinkCreate = ({
         if (!selected.length) setSelectedOnly(false);
     }, [selected]);
     const [visibleCount, setVisibleCount] = useState(30);
-    const [indexReady, setIndexReady] = useState(false);
-    const attemptedReads = useRef(new Set<string>());
+    const readsInFlight = useRef(new Set<string>());
     const [failedReads, setFailedReads] = useState(new Set<string>());
-    const readQueue = useRef(Promise.resolve());
     const [loading, setLoading] = useState(false);
     const [step, setStep] = useState<'choose' | 'details' | 'preview' | 'done'>(
         assetEdit ? 'details' : 'choose'
@@ -168,111 +171,91 @@ export const ShareLinkCreate = ({
         passcode.length < 8 &&
         (!editShare?.passcodeProtected || passcode.length > 0);
 
+    const {
+        data: index,
+        hasNextPage,
+        isFetching: indexFetching,
+        isError: indexError,
+        isFetchNextPageError,
+        fetchNextPage,
+        refetch: retryIndex,
+    } = useGetCredentialList(undefined, !assetEdit && step === 'choose');
+    const indexReady = Boolean(index?.pages.length);
+    const lastPage = index?.pages.at(-1);
+    const invalidCursor = Boolean(
+        lastPage?.hasMore && (!lastPage.cursor || index?.pageParams.includes(lastPage.cursor))
+    );
+    // Paint cached/first-page metadata immediately. Keep paging for filtering and search.
+    useEffect(() => {
+        if (step !== 'choose' || !hasNextPage || indexFetching || indexError || invalidCursor)
+            return;
+        void fetchNextPage({ cancelRefetch: false });
+    }, [step, hasNextPage, indexFetching, indexError, invalidCursor, fetchNextPage, index]);
+
+    const choices = useMemo(() => {
+        const rows = new Map(editRows.map(row => [row.uri, row]));
+        for (const page of index?.pages ?? []) {
+            for (const record of page.records) {
+                if (
+                    record.uri !== initialSelectedUri &&
+                    (record.id?.startsWith('__verifiable_data_') ||
+                        isHiddenActivity(record.category) ||
+                        record.uri === selfAssignedSkillsBoost?.uri ||
+                        record.title?.trim() === SELF_ASSIGNED_SKILLS_BOOST_NAME)
+                )
+                    continue;
+                const existing = rows.get(record.uri);
+                rows.set(record.uri, { ...record, credential: existing?.credential });
+            }
+        }
+        // Existing edit selections and detail entry points stay above results.
+        const pinned = new Set([...editRows.map(row => row.uri), initialSelectedUri]);
+        return [...rows.values()]
+            .sort((a, b) => Number(pinned.has(b.uri)) - Number(pinned.has(a.uri)))
+            .map(row => {
+                const credential = documents.get(row.uri) ?? row.credential;
+                return {
+                    ...row,
+                    credential,
+                    title: row.title?.trim()
+                        ? row.title
+                        : credential
+                          ? credentialText(credential).name
+                          : undefined,
+                };
+            });
+    }, [index, editRows, documents, initialSelectedUri, selfAssignedSkillsBoost?.uri]);
+
     const load = async () => {
-        if (busy.current) return;
+        if (!editShare || busy.current) return;
         busy.current = true;
         setLoading(true);
         setError(false);
         setResumeOnly(false);
         try {
             const wallet = shareWallet(await walletRef.current());
-            const editRows: CredentialChoice[] = [];
-            if (editShare) {
-                const recovery = await readShareRecovery(wallet, editShare);
-                editRecovery.current = recovery;
-                if (assetEdit) {
-                    if (alive.current) {
-                        setSelected(recovery.selection.map(item => item.ref));
-                        setIndexReady(true);
-                        setStep('details');
-                    }
-                    return;
-                }
-                const refs = [...recovery.selection]
-                    .sort((a, b) => a.order - b.order)
-                    .map(item => item.ref);
-                const hydratedRows = await mapWithConcurrency(refs, READ_CONCURRENCY, async uri => {
-                    try {
-                        return {
-                            uri,
-                            credential: (await wallet.read.get(uri)) as VC | undefined,
-                        };
-                    } catch {
-                        return { uri };
-                    }
-                });
-                editRows.push(...hydratedRows);
-                if (alive.current) {
-                    const availableRefs = hydratedRows
-                        .filter(row => row.credential)
-                        .map(row => row.uri);
-                    const missingRefs = hydratedRows
-                        .filter(row => !row.credential)
-                        .map(row => row.uri);
-                    setSelected(availableRefs);
-                    setFailedReads(new Set(missingRefs));
-                }
+            const recovery = await readShareRecovery(wallet, editShare);
+            if (!alive.current) return;
+            editRecovery.current = recovery;
+            if (assetEdit) {
+                setSelected(recovery.selection.map(item => item.ref));
+                setStep('details');
+                return;
             }
-            const records: CredentialChoice[] = [];
-            let pageCursor: string | undefined;
-            const seenCursors = new Set<string>();
-            do {
-                const page = await wallet.index.LearnCloud.getPage(undefined, {
-                    cursor: pageCursor,
-                    limit: 100,
-                });
-                if (!alive.current) return;
-                if (!page || (page.hasMore && (!page.cursor || seenCursors.has(page.cursor))))
-                    throw new Error('page');
-                records.push(
-                    ...page.records.filter(record => {
-                        if (initialSelectedUri && record.uri === initialSelectedUri) return true;
-                        if (record.id?.startsWith('__verifiable_data_')) return false;
-                        if (isHiddenActivity(record.category)) return false;
-                        if (
-                            selfAssignedSkillsUriRef.current &&
-                            record.uri === selfAssignedSkillsUriRef.current
-                        )
-                            return false;
-                        if (record.title?.trim() === SELF_ASSIGNED_SKILLS_BOOST_NAME) return false;
-                        return true;
-                    })
-                );
-                if (!page.hasMore) break;
-                pageCursor = page.cursor;
-                seenCursors.add(pageCursor!);
-            } while (alive.current);
-            // Legacy records may predate title metadata. Resolve those once for
-            // this session so they remain searchable; titled records need no VC read.
-            const indexed = await mapWithConcurrency(records, READ_CONCURRENCY, async record => {
-                if (record.title?.trim()) return record;
+            const refs = [...recovery.selection]
+                .sort((a, b) => a.order - b.order)
+                .map(item => item.ref);
+            const rows = await mapWithConcurrency(refs, READ_CONCURRENCY, async uri => {
                 try {
-                    const credential = (await wallet.read.get(record.uri)) as VC | undefined;
-                    return { ...record, credential, title: credentialText(credential).name };
+                    return { uri, credential: (await wallet.read.get(uri)) as VC | undefined };
                 } catch {
-                    return record;
+                    return { uri };
                 }
             });
             if (!alive.current) return;
-            // Keep detail/update entry points visible and hydrate them in the first batch.
-            const pinned = new Set([
-                ...editRows.map(row => row.uri),
-                ...(initialSelectedUri ? [initialSelectedUri] : []),
-            ]);
-            const merged = [...editRows, ...indexed];
-            merged.sort((a, b) => Number(pinned.has(b.uri)) - Number(pinned.has(a.uri)));
-            setChoices(previous => {
-                const cached = new Map(previous.map(row => [row.uri, row.credential]));
-                return [
-                    ...new Map(
-                        merged.map(row => [
-                            row.uri,
-                            { ...row, credential: row.credential ?? cached.get(row.uri) },
-                        ])
-                    ).values(),
-                ];
-            });
-            setIndexReady(true);
+            setEditRows(rows);
+            setSelected(rows.filter(row => row.credential).map(row => row.uri));
+            setFailedReads(new Set(rows.filter(row => !row.credential).map(row => row.uri)));
         } catch {
             if (alive.current) setError(true);
         } finally {
@@ -280,36 +263,13 @@ export const ShareLinkCreate = ({
             if (alive.current) setLoading(false);
         }
     };
-    const retryUnavailable = async () => {
-        if (busy.current) return;
-        busy.current = true;
-        setLoading(true);
+    const retryUnavailable = () => {
         setError(false);
-        setResumeOnly(false);
-        setTooLarge(false);
-        try {
-            const wallet = shareWallet(await walletRef.current());
-            const missing = filtered.filter(choice => !choice.credential);
-            const replacements = await mapWithConcurrency(missing, READ_CONCURRENCY, async row => {
-                const credential = await wallet.read.get(row.uri);
-                if (!credential) throw new Error('credential');
-                return [row.uri, credential as VC] as const;
-            });
-            if (alive.current) {
-                const map = new Map(replacements);
-                setChoices(current =>
-                    current.map(row => ({
-                        ...row,
-                        credential: map.get(row.uri) ?? row.credential,
-                    }))
-                );
-            }
-        } catch {
-            if (alive.current) setError(true);
-        } finally {
-            busy.current = false;
-            if (alive.current) setLoading(false);
-        }
+        setFailedReads(current => {
+            const next = new Set(current);
+            filtered.forEach(row => next.delete(row.uri));
+            return next;
+        });
     };
     useEffect(() => {
         alive.current = true;
@@ -555,45 +515,75 @@ export const ShareLinkCreate = ({
     useEffect(() => {
         setVisibleCount(30);
     }, [settledSearch, categoryFilter]);
+    // Resolve visible documents first. Untitled offscreen records only need a read
+    // when someone searches; scan them in the same small worker pool.
+    const unresolvedTitles = useMemo(
+        () =>
+            (settledSearch || categoryFilter) && !selectedOnly
+                ? choices.filter(
+                      row =>
+                          !row.title &&
+                          !row.credential &&
+                          !failedReads.has(row.uri) &&
+                          (!categoryFilter ||
+                              !categoryOf(row) ||
+                              categoryOf(row) === categoryFilter)
+                  )
+                : [],
+        [choices, failedReads, categoryFilter, settledSearch, selectedOnly]
+    );
     useEffect(() => {
-        const missing = filtered.filter(
-            row => !row.credential && !attemptedReads.current.has(row.uri)
-        );
-        if (!missing.length || !indexReady) return;
-        missing.forEach(row => attemptedReads.current.add(row.uri));
-        readQueue.current = readQueue.current.then(async () => {
-            if (!alive.current) return;
+        if (step !== 'choose' || loading) return;
+        const inFlight = readsInFlight.current;
+        const availableSlots = READ_CONCURRENCY - inFlight.size;
+        if (!availableSlots) return;
+        const visible = filtered.filter(row => !row.credential && !failedReads.has(row.uri));
+        const candidates = new Map([...visible, ...unresolvedTitles].map(row => [row.uri, row]));
+        const batch = [...candidates.values()]
+            .filter(row => !inFlight.has(row.uri))
+            .slice(0, availableSlots);
+        if (!batch.length) return;
+        batch.forEach(row => inFlight.add(row.uri));
+
+        void (async () => {
             try {
                 const wallet = shareWallet(await walletRef.current());
-                const resolved = await mapWithConcurrency(missing, READ_CONCURRENCY, async row => {
-                    try {
-                        return [
-                            row.uri,
-                            (await wallet.read.get(row.uri)) as VC | undefined,
-                        ] as const;
-                    } catch {
-                        return [row.uri, undefined] as const;
-                    }
-                });
                 if (!alive.current) return;
-                setFailedReads(
-                    current =>
-                        new Set([
-                            ...current,
-                            ...resolved.filter(([, credential]) => !credential).map(([uri]) => uri),
-                        ])
-                );
-                const byUri = new Map(resolved);
-                setChoices(current =>
-                    current.map(row =>
-                        byUri.get(row.uri) ? { ...row, credential: byUri.get(row.uri) } : row
-                    )
+                await Promise.all(
+                    batch.map(async ({ uri }) => {
+                        let credential: VC | undefined;
+                        try {
+                            credential = (await wallet.read.get(uri)) as VC | undefined;
+                        } catch {
+                            // Don't prevent other rows from becoming selectable.
+                        }
+                        inFlight.delete(uri);
+                        if (!alive.current) return;
+                        if (credential) {
+                            setDocuments(current => new Map(current).set(uri, credential));
+                        } else {
+                            setFailedReads(current => new Set(current).add(uri));
+                        }
+                    })
                 );
             } catch {
-                if (alive.current) setError(true);
+                batch.forEach(row => inFlight.delete(row.uri));
+                if (alive.current) {
+                    setError(true);
+                    setFailedReads(current => new Set([...current, ...batch.map(row => row.uri)]));
+                }
             }
-        });
-    }, [filtered, indexReady]);
+        })();
+    }, [filtered, loading, failedReads, step, unresolvedTitles]);
+    const resultsPending =
+        !selectedOnly &&
+        !indexError &&
+        !invalidCursor &&
+        (!indexReady ||
+            (Boolean(search || categoryFilter) && Boolean(hasNextPage)) ||
+            unresolvedTitles.length > 0 ||
+            (!filtered.length && Boolean(hasNextPage)));
+    const pickerError = step === 'choose' && (indexError || invalidCursor);
     const fieldsLocked = publicationStarted || loading;
     const effectiveExpiry = prepared.current?.input.expiresAt ?? resolveExpiryIso(expiryChoice);
     return (
@@ -652,7 +642,7 @@ export const ShareLinkCreate = ({
                                     : m['shareLinks.linkHint']()}
                         </p>
                     </div>
-                    {(error || unsupportedBase) && (
+                    {(error || unsupportedBase || pickerError) && (
                         <p role="alert" className="p-4 rounded-2xl bg-red-50 text-red-700 text-sm">
                             {unsupportedBase
                                 ? m['shareLinks.unsupportedBase']()
@@ -698,7 +688,8 @@ export const ShareLinkCreate = ({
                                 setCategoryFilter={setCategoryFilter}
                                 categories={categories}
                                 indexReady={indexReady}
-                                loading={loading}
+                                loading={loading || pickerError}
+                                resultsPending={resultsPending}
                                 failedReads={failedReads}
                             />
                             {filtered.some(
@@ -707,7 +698,7 @@ export const ShareLinkCreate = ({
                                 <button
                                     className={secondary}
                                     disabled={loading}
-                                    onClick={() => void retryUnavailable()}
+                                    onClick={retryUnavailable}
                                 >
                                     {loading ? (
                                         <Busy>{m['shareLinks.loading']()}</Busy>
@@ -716,16 +707,24 @@ export const ShareLinkCreate = ({
                                     )}
                                 </button>
                             )}
-                            {(hasMore || error) && (
+                            {(hasMore || pickerError || (error && editShare)) && (
                                 <button
                                     className={secondary}
                                     disabled={loading}
                                     onClick={() =>
-                                        error ? void load() : setVisibleCount(count => count + 30)
+                                        pickerError
+                                            ? isFetchNextPageError
+                                                ? void fetchNextPage({ cancelRefetch: false })
+                                                : void retryIndex()
+                                            : error && editShare
+                                              ? void load()
+                                              : setVisibleCount(count => count + 30)
                                     }
                                 >
                                     {loading ? (
                                         <Busy>{m['shareLinks.loading']()}</Busy>
+                                    ) : pickerError || (error && editShare) ? (
+                                        m['shareLinks.retry']()
                                     ) : (
                                         m['shareLinks.loadMore']()
                                     )}
@@ -1145,7 +1144,13 @@ export const ShareLinkCreate = ({
                     {step === 'choose' && (
                         <button
                             className={`${primary} inline-flex items-center justify-center gap-2`}
-                            disabled={!selected.length || loading}
+                            disabled={
+                                !selected.length ||
+                                loading ||
+                                selected.some(
+                                    uri => !choices.some(row => row.uri === uri && row.credential)
+                                )
+                            }
                             onClick={() => {
                                 setStep('details');
                                 setError(false);
@@ -1223,4 +1228,69 @@ export const ShareLinkCreate = ({
         </section>
     );
 };
+// Remount on profile/reader changes so selected URIs and private documents do
+// not cross wallet boundaries, even if an SDK read is still finishing.
+export const ShareLinkCreate = (props: ShareLinkCreateProps) => {
+    const wallet = walletStore.use.wallet();
+    const switchedDid = switchedProfileStore.use.switchedDid();
+    const { initWallet } = useWallet();
+    const initWalletRef = useRef(initWallet);
+    initWalletRef.current = initWallet;
+    const [walletError, setWalletError] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+    useEffect(() => {
+        if (wallet) return;
+        let current = true;
+        setWalletError(false);
+        void initWalletRef.current().catch(() => {
+            if (current) setWalletError(true);
+        });
+        return () => {
+            current = false;
+        };
+    }, [wallet, switchedDid, attempt]);
+
+    const did = wallet?.id.did();
+    const reader = !switchedDid || switchedDid === did ? did : undefined;
+    if (!reader) {
+        return (
+            <div className="space-y-4 p-6 text-sm text-grayscale-700">
+                {walletError ? (
+                    <div role="alert">{m['shareLinks.error']()}</div>
+                ) : (
+                    <div role="status">
+                        <Busy>{m['shareLinks.loading']()}</Busy>
+                    </div>
+                )}
+                <div className="flex gap-3">
+                    <button type="button" className={secondary} onClick={props.onDismiss}>
+                        {m['shareLinks.close']()}
+                    </button>
+                    {walletError && (
+                        <button
+                            type="button"
+                            className={primary}
+                            onClick={() => setAttempt(count => count + 1)}
+                        >
+                            {m['shareLinks.retry']()}
+                        </button>
+                    )}
+                </div>
+            </div>
+        );
+    }
+    return (
+        <ShareLinkCreateContent
+            key={JSON.stringify([
+                reader,
+                switchedDid,
+                props.editShare?.id,
+                props.initialSelectedUri,
+            ])}
+            {...props}
+            readerDid={reader}
+        />
+    );
+};
+
 export default ShareLinkCreate;

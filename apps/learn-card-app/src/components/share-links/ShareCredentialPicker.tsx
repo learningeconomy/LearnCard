@@ -30,6 +30,7 @@ type ShareCredentialPickerProps = {
     categories: string[];
     indexReady: boolean;
     loading: boolean;
+    resultsPending?: boolean;
     failedReads: Set<string>;
 };
 
@@ -54,6 +55,7 @@ export const ShareCredentialPicker = ({
     categories,
     indexReady,
     loading,
+    resultsPending = false,
     failedReads,
 }: ShareCredentialPickerProps) => {
     const searchId = useId();
@@ -164,16 +166,26 @@ export const ShareCredentialPicker = ({
                 )}
             </div>
             <p role="status" className="min-h-5 text-xs text-grayscale-500">
-                {searchPending
+                {searchPending || (resultsPending && indexReady)
                     ? m['shareLinks.searchUpdating']()
                     : !indexReady
                       ? m['shareLinks.loading']()
                       : null}
             </p>
             <div
-                aria-busy={searchPending}
+                aria-busy={searchPending || resultsPending}
                 className={`space-y-v3-3 motion-safe:transition-opacity motion-safe:duration-200 ${searchPending ? 'opacity-60' : 'opacity-100'}`}
             >
+                {!indexReady &&
+                    resultsPending &&
+                    !filtered.length &&
+                    [0, 1, 2].map(row => (
+                        <div
+                            key={row}
+                            aria-hidden="true"
+                            className="h-16 rounded-2xl bg-grayscale-100 motion-safe:animate-pulse"
+                        />
+                    ))}
                 {filtered.map(choice => (
                     <ShareCredentialSelectionRow
                         key={choice.uri}
@@ -190,7 +202,7 @@ export const ShareCredentialPicker = ({
                     />
                 ))}
             </div>
-            {!filtered.length && !loading && !searchPending && (
+            {!filtered.length && !loading && !searchPending && !resultsPending && (
                 <ShareSearchEmpty
                     searching={Boolean(settledSearch)}
                     onClear={() => {
