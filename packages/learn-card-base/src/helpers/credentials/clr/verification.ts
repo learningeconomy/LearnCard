@@ -298,7 +298,9 @@ const certificationVerdict = (credential: ClrJsonObject, result: VerificationChe
         validity === 'expired'
     )
         return 'failed';
-    return proof === 'verified' && lifecycle !== 'unavailable' && !result.errors.length
+    // A future start date is a neutral note, not an error that blocks a verified certification.
+    const blockingErrors = result.errors.filter(error => !NOT_YET_VALID.test(error));
+    return proof === 'verified' && lifecycle !== 'unavailable' && !blockingErrors.length
         ? 'verified'
         : 'unavailable';
 };

@@ -74,6 +74,24 @@ describe('share CLR verification adapter', () => {
             'unavailable',
         ],
         ['active status', { checks: ['proof', 'status'], status: [checkedStatus] }, 'verified'],
+        [
+            'future start date',
+            {
+                checks: ['proof', 'status'],
+                status: [checkedStatus],
+                errors: ['expiration error: Credential is not valid yet'],
+            },
+            'verified',
+        ],
+        [
+            'expiry',
+            {
+                checks: ['proof', 'status'],
+                status: [checkedStatus],
+                errors: ['expiration error: Credential is expired'],
+            },
+            'failed',
+        ],
     ])('reports %s on the wrapper separately from the publisher', async (_, outcome, state) => {
         const credential = clr();
         const wrapper = {
