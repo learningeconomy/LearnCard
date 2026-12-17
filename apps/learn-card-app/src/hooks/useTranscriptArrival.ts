@@ -42,10 +42,9 @@ export const POLL_WINDOW_MS = 30 * 60_000;
  */
 export const DELIVERY_SKEW_MS = 5 * 60_000;
 /**
- * How far ahead of the device clock a credential's `validFrom` may be and still be
- * re-checked later (instead of rejected) when verification reports "not valid yet".
+ * The verifier's error for a credential whose `validFrom` (or `issuanceDate`) is still in
+ * the future. On its own it does not stop a requested transcript from matching.
  */
-export const NOT_YET_VALID_SKEW_MS = 5 * 60_000;
 const NOT_VALID_YET_ERROR = 'expiration error: Credential is not valid yet';
 
 /** Restoring an accepted transcript's wallet entry failed; retried with backoff. */
@@ -61,9 +60,8 @@ export type TranscriptRequestStatus = 'requested' | 'none_yet' | 'failed' | unde
 /**
  * `match` — the credential is the requested transcript.
  * `reject` — it definitively is not (safe to never re-read it for this request).
- * `retry` — the decision depends on a transient condition (verification threw, or the
- * credential only fails as "not valid yet" within `NOT_YET_VALID_SKEW_MS`), so it must be
- * evaluated again later.
+ * `retry` — the decision depends on a transient condition (verification threw), so it
+ * must be evaluated again later.
  */
 export type TranscriptCandidateResult = 'match' | 'reject' | 'retry';
 
@@ -192,7 +190,8 @@ export const isDeliveredAfterRequest = (
  * also be the expected issuer — in addition to, never instead of, the sender check.
  * It must have been delivered after the request (by the network's own `sent` time).
  * Verification runs last; failing it is a non-match and the credential is left for
- * manual review, never shown or saved as if it were valid.
+ * manual review. The one exception is a start date that is still in the future, which
+ * does not stop a match.
  */
 export const evaluateTranscriptCandidate = async ({
     vc,
@@ -229,17 +228,11 @@ export const evaluateTranscriptCandidate = async ({
     try {
         const verification = await wallet.invoke.verifyCredential(vc);
         const problems = [...(verification?.warnings ?? []), ...(verification?.errors ?? [])];
-        if (problems.length > 0) {
-            // The device clock is slightly behind the issuer's: the credential becomes
-            // valid shortly, so decide again later instead of rejecting it for good.
-            const becomesValidSoon =
-                vc.validFrom !== undefined &&
-                new Date(vc.validFrom).getTime() - Date.now() <= NOT_YET_VALID_SKEW_MS;
-            if (becomesValidSoon && problems.every(problem => problem === NOT_VALID_YET_ERROR)) {
-                return 'retry';
-            }
-            return 'reject';
-        }
+        // A start date in the future is still the transcript the student asked for: some
+        // issuers set `validFrom` from term or course dates, and a device clock can run a
+        // little behind. Every other check above still applies, and any other verification
+        // problem (proof, status, schema, expiry) is still a non-match.
+        if (problems.some(problem => problem !== NOT_VALID_YET_ERROR)) return 'reject';
     } catch (error) {
         log.warn('transcript-arrival.verify.failed', error);
         return 'retry';
