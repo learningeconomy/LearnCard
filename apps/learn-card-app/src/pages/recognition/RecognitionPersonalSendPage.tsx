@@ -30,7 +30,7 @@ type Profiles = {
     sender: Person;
     recipient?: Person;
 };
-type DeliveryState = 'sent' | 'emailPending' | 'unavailable' | 'unknown';
+type DeliveryState = 'sent' | 'emailPending' | 'emailLimit' | 'unavailable' | 'unknown';
 type SendState =
     | 'loading'
     | 'review'
@@ -155,10 +155,16 @@ const sendWalletBadge = async (
         if (!envelope) return 'unavailable';
         const blocked = beginDelivery();
         if (blocked) return blocked;
-        const result = await wallet.invoke
-            .getLCNClient()
-            .recognitionOAuth.confirmPersonalEmailProposal.mutate({ envelope });
-        return result.status;
+        try {
+            const result = await wallet.invoke
+                .getLCNClient()
+                .recognitionOAuth.confirmPersonalEmailProposal.mutate({ envelope });
+            return result.status;
+        } catch (error) {
+            const code = (error as { data?: { code?: string } } | null)?.data?.code;
+            if (code === 'TOO_MANY_REQUESTS') return 'emailLimit';
+            throw error;
+        }
     }
 
     const credential = wallet.invoke.newCredential({
@@ -347,12 +353,14 @@ const PersonalSend = ({
     if (
         status === 'unavailable' ||
         status === 'signingUnavailable' ||
+        status === 'emailLimit' ||
         status === 'error' ||
         status === 'loading'
     ) {
         const message = {
             unavailable: m['recognition.personalSend.unavailable'](),
             signingUnavailable: m['recognition.personalSend.signingUnavailable'](),
+            emailLimit: m['recognition.personalSend.emailLimit'](),
             error: m['recognition.personalSend.error'](),
             loading: m['recognition.personalSend.loading'](),
         }[status];

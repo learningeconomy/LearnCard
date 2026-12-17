@@ -161,11 +161,8 @@ describe('personal Recognition badge send', () => {
         expect(confirmEmail).toHaveBeenCalledTimes(1);
     });
 
-    it.each([
-        ['interrupted request', new Error('request interrupted')],
-        ['daily rate limit', { data: { code: 'TOO_MANY_REQUESTS' } }],
-    ])('can retry the same email proposal after a %s', async (_label, error) => {
-        confirmEmail.mockRejectedValueOnce(error);
+    it('can retry the same email proposal after an interrupted request', async () => {
+        confirmEmail.mockRejectedValueOnce(new Error('request interrupted'));
         openSend(emailHash);
         fireEvent.click(await screen.findByRole('button', { name: 'Send badge by email' }));
 
@@ -180,6 +177,22 @@ describe('personal Recognition badge send', () => {
             [{ envelope: emailEnvelope }],
             [{ envelope: emailEnvelope }],
         ]);
+    });
+
+    it('shows the daily email limit without offering an immediate retry', async () => {
+        confirmEmail.mockRejectedValueOnce({ data: { code: 'TOO_MANY_REQUESTS' } });
+        openSend(emailHash);
+        fireEvent.click(await screen.findByRole('button', { name: 'Send badge by email' }));
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+            'You’ve reached your daily limit for sending badges by email.'
+        );
+        expect(screen.queryByRole('button', { name: 'Try Again' })).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Send badge by email' })
+        ).not.toBeInTheDocument();
+        expect(confirmEmail).toHaveBeenCalledExactlyOnceWith({ envelope: emailEnvelope });
+        expect(window.localStorage.length).toBe(0);
     });
 
     it('reopens an email confirmation after an older wallet recorded a started marker', async () => {

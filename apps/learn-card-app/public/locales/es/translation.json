@@ -3123,6 +3123,7 @@
             "sendEmail": "Enviar insignia por correo",
             "emailDisclosure": "LearnCard firma la insignia en tu nombre. Si no tienes un servicio de firma configurado, al enviar la insignia se establece el de LearnCard como predeterminado. Quienes ya tienen una cuenta pueden aceptarla en su bandeja de entrada. Los demás reciben un enlace por correo electrónico.",
             "emailPending": "Se solicitó el correo de entrega. El destinatario puede abrirlo para ver los siguientes pasos en LearnCard.",
+            "emailLimit": "Alcanzaste el límite diario de envío de insignias por correo electrónico. Inicia un nuevo envío cuando se restablezca el límite.",
             "emailRetry": "No pudimos confirmar el envío por correo. Puedes volver a intentar enviar la misma insignia de forma segura.",
             "signingUnavailable": "Tu cuenta necesita una autoridad de firma principal para enviar esta insignia por correo.",
             "title": "Revisa tu insignia",
