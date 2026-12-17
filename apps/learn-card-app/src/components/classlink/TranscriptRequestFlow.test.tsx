@@ -8,6 +8,7 @@ type Latest = {
     requestId: string;
     requestedAt: string;
     receivedAt?: string;
+    retrying?: true;
 };
 
 type EarnedCardProps = {
@@ -281,6 +282,33 @@ describe('TranscriptRequestFlow', () => {
             fireEvent.click(again);
         });
         expect(mocks.request).toHaveBeenLastCalledWith({ replaceRequestId: 'req-1' });
+    });
+
+    it('says the school is being retried instead of showing an error', async () => {
+        mocks.request.mockResolvedValue({ ...REQUEST, retrying: true });
+        renderFlow();
+        await ask();
+        expect(screen.getByTestId('transcript-flow-retrying')).toBeTruthy();
+        expect(
+            screen.getByText("We're getting your transcript from your school. We'll let you know.")
+        ).toBeTruthy();
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('follows the server when a retried request finally fails', async () => {
+        mocks.request.mockResolvedValue({ ...REQUEST, retrying: true });
+        const view = renderFlow();
+        await ask();
+        mocks.latest = { ...REQUEST, status: 'failed' };
+        view.rerender(
+            <TranscriptRequestFlow
+                variant="onboarding"
+                stateDisplayName="Example"
+                onDone={view.onDone}
+            />
+        );
+        expect(screen.getByTestId('transcript-flow-ask')).toBeTruthy();
+        expect(screen.getByRole('alert').textContent).toMatch(/couldn't reach your school records/);
     });
 
     it('moves on when polling is exhausted', async () => {

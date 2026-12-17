@@ -62,6 +62,8 @@ type RequestResult = {
     receivedAt?: string;
     deliveredAt?: string;
     deliveredCredentialUri?: string;
+    /** The issuer was unreachable; the server keeps retrying it. */
+    retrying?: true;
 };
 
 type TranscriptOptInCardProps = {
@@ -267,7 +269,9 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                 />
                 <p className="flex-1 text-sm">
                     {waiting
-                        ? m['transcriptOptIn.preparingTranscript']()
+                        ? latest?.retrying
+                            ? m['transcriptOptIn.retrying']()
+                            : m['transcriptOptIn.preparingTranscript']()
                         : unconfirmed
                           ? m['transcriptOptIn.unconfirmed.banner']()
                           : failed
@@ -547,12 +551,24 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                                     : m['transcriptOptIn.waiting']()}
                             </span>
                         </div>
-                        <h2 className="text-xl font-semibold text-grayscale-900">
-                            {m['transcriptOptIn.preparingTranscript']()}
-                        </h2>
-                        <p className="text-sm text-grayscale-600 leading-relaxed">
-                            {m['transcriptOptIn.willAddWhenArrives']()}
-                        </p>
+                        {latest.retrying ? (
+                            // The school's records were unreachable; the server keeps trying.
+                            <h2
+                                data-testid="transcript-optin-retrying"
+                                className="text-xl font-semibold text-grayscale-900"
+                            >
+                                {m['transcriptOptIn.retrying']()}
+                            </h2>
+                        ) : (
+                            <>
+                                <h2 className="text-xl font-semibold text-grayscale-900">
+                                    {m['transcriptOptIn.preparingTranscript']()}
+                                </h2>
+                                <p className="text-sm text-grayscale-600 leading-relaxed">
+                                    {m['transcriptOptIn.willAddWhenArrives']()}
+                                </p>
+                            </>
+                        )}
 
                         {isStale ? (
                             <div data-testid="transcript-optin-stale" className="space-y-4 mt-4">

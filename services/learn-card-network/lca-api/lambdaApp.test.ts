@@ -37,6 +37,7 @@ vi.mock('./src/jobs/accountDeletionRetry', () => ({ runAccountDeletionRetry: vi.
 vi.mock('./src/jobs/transcriptDeliveryReconciler', () => ({
     runTranscriptDeliveryReconciler: vi.fn(),
 }));
+vi.mock('./src/jobs/transcriptIssuerRetry', () => ({ runTranscriptIssuerRetry: vi.fn() }));
 vi.mock('./src/jobs/escrowBlobRewrap', () => ({ runEscrowBlobRewrap: vi.fn() }));
 vi.mock('./src/services/escrow-enclave', () => ({ checkEscrowRemoteConfig: vi.fn() }));
 

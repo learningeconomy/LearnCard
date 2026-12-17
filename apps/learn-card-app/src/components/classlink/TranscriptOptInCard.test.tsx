@@ -19,6 +19,7 @@ type Latest = {
     expectedBy?: string;
     deliveredAt?: string;
     deliveredCredentialUri?: string;
+    retrying?: true;
 };
 
 const mocks = vi.hoisted(() => ({
@@ -360,6 +361,25 @@ describe('TranscriptOptInCard', () => {
         render(<TranscriptOptInCard source="wallet" />);
         expect(screen.getByText(/Your school is preparing your transcript/)).toBeTruthy();
         expect(screen.queryByTestId('transcript-optin-stale')).toBeNull();
+    });
+
+    it('says the school is being retried, not that the request failed', () => {
+        mocks.latest = {
+            status: 'requested',
+            requestId: 'r1',
+            requestedAt: new Date().toISOString(),
+            retrying: true,
+        };
+        render(<TranscriptOptInCard source="wallet" />);
+        expect(screen.getByTestId('transcript-optin-retrying').textContent).toBe(
+            "We're getting your transcript from your school. We'll let you know."
+        );
+        expect(screen.queryByRole('alert')).toBeNull();
+        cleanup();
+        render(<TranscriptOptInCard source="wallet" variant="banner" />);
+        expect(
+            screen.getByText("We're getting your transcript from your school. We'll let you know.")
+        ).toBeTruthy();
     });
 
     it('shows the arrived state as soon as the server linked a delivery', () => {

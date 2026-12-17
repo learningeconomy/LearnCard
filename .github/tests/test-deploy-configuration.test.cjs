@@ -93,6 +93,7 @@ for (const name of [
     'seedMigration',
     'accountDeletionRetry',
     'transcriptDeliveryReconciler',
+    'transcriptIssuerRetry',
 ]) {
     assert.equal(
         lcaServerless.functions[name].environment,
@@ -113,6 +114,7 @@ assert.deepEqual(functionsWithRole(undefined), [
     'escrowHoldReminders',
     'swagger',
     'transcriptDeliveryReconciler',
+    'transcriptIssuerRetry',
 ]);
 assert.deepEqual(functionsWithRole('SigningAuthorityExecutionRole'), [
     'api',
@@ -127,6 +129,7 @@ for (const name of [
     'escrowBlobRewrap',
     'accountDeletionRetry',
     'transcriptDeliveryReconciler',
+    'transcriptIssuerRetry',
 ]) {
     const fn = lcaServerless.functions[name];
     assert.equal(Object.hasOwn(fn, 'role'), false, name);
@@ -156,6 +159,11 @@ assert.deepEqual(deletionRetry.events, [{ schedule: 'rate(5 minutes)' }]);
 const deliveryReconciler = lcaServerless.functions.transcriptDeliveryReconciler;
 assert.equal(deliveryReconciler.handler, 'lambda.transcriptDeliveryReconcilerHandler');
 assert.deepEqual(deliveryReconciler.events, [{ schedule: 'rate(15 minutes)' }]);
+// Starts new issuer attempts only in its first 30s, so a 15s issuer timeout fits in 60s.
+const issuerRetry = lcaServerless.functions.transcriptIssuerRetry;
+assert.equal(issuerRetry.handler, 'lambda.transcriptIssuerRetryHandler');
+assert.equal(issuerRetry.timeout, 60);
+assert.deepEqual(issuerRetry.events, [{ schedule: 'rate(1 minute)' }]);
 const runtimeStatement = {
     Effect: 'Allow',
     Action: 'secretsmanager:GetSecretValue',

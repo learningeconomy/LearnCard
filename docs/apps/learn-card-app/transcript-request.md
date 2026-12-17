@@ -106,6 +106,12 @@ If both are valid, `expectedInSeconds` wins; a malformed field is ignored withou
 
 Respond within 15 seconds. Return `202` as soon as the request is queued and do the work afterwards. If LearnCard gets no response in time (or the connection drops after the request was sent), it cannot tell whether you accepted the request, so it keeps the request pending and keeps waiting for a transcript that echoes that `request_id`. Treat `request_id` as idempotent: process each one at most once.
 
+#### Retries
+
+If LearnCard cannot connect to your endpoint, or you answer `429`, `502`, `503` or `504`, LearnCard keeps the request pending and sends it again later, up to 6 attempts in all over roughly 20 minutes (30 seconds, then doubling, up to 8 minutes apart). A `Retry-After` header (seconds or an HTTP date) is honored between 30 seconds and 15 minutes. Each retry carries the **same `request_id` and `jti`** in a freshly signed assertion (new `iat` and `exp`), because the original assertion expires after 5 minutes. Answer a retry exactly as you would the first attempt. If you already have that `request_id` (an earlier attempt reached you after all), answer `202` `accepted` again or `409`; LearnCard treats `409` on a retry as "already received" and keeps waiting for the transcript. Any other answer (including `500`) ends the request as failed.
+
+The student sees "We're getting your transcript from your school" while retries are pending, never an error. Only requests you answered (`accepted`, `none_yet`, or no answer after sending) count toward the student's limit of 5 requests per hour; attempts that never reached you do not. A separate, higher limit caps raw attempts.
+
 ### Delivery
 
 Send the transcript credential to the student's DID (`sub`) through the LearnCard Network send API, from the LearnCard Network profile LearnCard has configured for your district (its profile ID). Sign it with the issuer DID LearnCard has configured for your district.
@@ -127,10 +133,13 @@ The app auto-accepts a transcript only when all of these hold:
 
 - It was sent by the configured LearnCard Network profile. The network authenticates the sender, and the app checks the sending profile's ID. It does not check the profile's DID, because the network reports every profile's DID as its own `did:web:<network>:users:<profileId>`.
 - The credential's own `issuer` is the configured issuer DID (for example your own `did:web:records.example.org`). This DID does not need to be the sending profile's DID.
-- The credential verifies, is a `ClrCredential`, and is for the student's current DID.
+- It is a `ClrCredential`, is signed, and is for the student's current DID.
+- Its verification shows no definitive problem: a bad signature, a revoked or suspended status, or an expired credential. A problem that may be temporary (your `did:web` host or status list briefly unreachable, a JSON-LD context that would not load) is checked again; if the transcript passes every other rule here, the app adds it after about 30 seconds of inconclusive checks, and the transcript view shows each record's verification status.
 - The LearnCard Network delivered it after the request. The app uses the time the network recorded the send (allowing 5 minutes of server clock difference), not the credential's own dates. `validFrom` and `proof.created` can be any time in the past, so you can re-send a CLR you signed earlier if its data has not changed, as long as its `credentialSubject.id` is the DID in this request's `sub`. A `validFrom` in the future does not stop the match: the app still accepts the transcript. We recommend setting `validFrom` no later than when you sign the CLR, though, because other verifiers treat a credential as not yet valid until that time.
 - If the credential echoes a request ID (the `urn:uuid:` evidence entry above, or `requestId` / `request_id` on `credentialSubject` or an evidence entry), it equals the student's current request. Do not add unrelated top-level evidence entries with a `urn:uuid:` ID: the app treats them as a mismatch.
 
-A transcript that does not match stays in the student's notifications for a manual accept. If the student accepts the requested transcript by hand, the app still recognises it (using the same rules) among the credentials already accepted from your profile and marks the request received.
+If something that passes the sender, issuer, type, delivery-time and request-ID rules fails definitively (the wrong student, no or a bad signature, revoked, suspended or expired), the app never adds it. It tells the student "We received a record from your school but couldn't confirm it. Contact your school or try again." and offers **Request Again**, which sends a new request in place of that one.
+
+Any other transcript that does not match stays in the student's notifications for a manual accept. If the student accepts the requested transcript by hand, the app still recognises it (using the same rules) among the credentials already accepted from your profile and marks the request received.
 
 `id` is a core Verifiable Credentials term. `Evidence` is defined by the Open Badges 3.0 and CLR 2.0 contexts that transcript credentials normally use; if you sign with a different context, check that it defines `Evidence` before signing. The app still accepts a transcript without it when the other rules hold. A CLR you re-send without re-signing cannot gain the evidence entry (it is part of the signed data), and that is fine.

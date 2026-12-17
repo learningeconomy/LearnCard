@@ -539,6 +539,8 @@ export type LCAPluginMethods = {
             deliveredAt?: string;
             /** Network URI of the delivered credential the server linked to this request. */
             deliveredCredentialUri?: string;
+            /** The issuer was unreachable; the server is retrying the request on a schedule. */
+            retrying?: true;
         };
     }>;
     transcriptsMarkReceived: (args: { requestId: string }) => Promise<{ success: true }>;
@@ -557,6 +559,8 @@ export type LCAPluginMethods = {
         requestedAt: string;
         /** ISO 8601 time the issuer expects to deliver the transcript, if it gave one. */
         expectedBy?: string;
+        /** The issuer was unreachable; the server is retrying the request on a schedule. */
+        retrying?: true;
     }>;
     getProofOfLoginVp: (
         token: string

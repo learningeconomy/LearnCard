@@ -268,7 +268,8 @@
             "title": "We couldn't confirm your transcript",
             "body": "We received a record from your school but couldn't confirm it. Contact your school or try again.",
             "banner": "We couldn't confirm the record from your school"
-        }
+        },
+        "retrying": "We're getting your transcript from your school. We'll let you know."
     },
     "consentUpdate": {
         "summary": {

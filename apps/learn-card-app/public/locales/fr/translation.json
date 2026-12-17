@@ -225,7 +225,8 @@
             "title": "Nous n'avons pas pu confirmer votre relevé de notes",
             "body": "Nous avons reçu un document de votre école, mais nous n'avons pas pu le confirmer. Contactez votre école ou réessayez.",
             "banner": "Nous n'avons pas pu confirmer le document de votre école"
-        }
+        },
+        "retrying": "Nous récupérons votre relevé de notes auprès de votre école. Nous vous préviendrons."
     },
     "consentUpdate": {
         "summary": {
