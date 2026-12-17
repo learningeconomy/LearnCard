@@ -1,3 +1,4 @@
+import { logSendDenial, type SendDenialReason } from '@helpers/send-denial-diagnostics';
 import { environment, getRecognitionOAuthRuntimeEnvironment } from '@environment';
 import http from 'node:http';
 
@@ -91,6 +92,9 @@ export type DidAuthVP = {
 };
 
 export type Context = {
+    /** Server-provided request ID, never derived from a client header. */
+    requestId?: string;
+    sendAuthFailure?: SendDenialReason;
     user?: {
         did: string;
         isChallengeValid: boolean;
@@ -172,7 +176,7 @@ export const t = initTRPC
         }),
     });
 
-export const createContext = async (
+const createContextInternal = async (
     options:
         | CreateAWSLambdaContextOptions<APIGatewayProxyEventV2>
         | CreateFastifyContextOptions
@@ -431,7 +435,7 @@ export const createContext = async (
                     scope = AUTH_GRANT_FULL_ACCESS_SCOPE;
                 }
 
-                Sentry.setUser({ id: did });
+                if (isChallengeValid && isHolderVerified) Sentry.setUser({ id: did });
 
                 return {
                     user: {
@@ -449,10 +453,65 @@ export const createContext = async (
                     sourceIp,
                 };
             }
+            return {
+                domain,
+                tenant,
+                _guardianApprovalToken,
+                sourceIp,
+                actAs,
+                sendAuthFailure: 'invalid_presentation',
+            };
         }
     }
 
     return { domain, tenant, _guardianApprovalToken, sourceIp, actAs };
+};
+
+/** Preserve trusted transport correlation independently of authentication outcome. */
+export const createContext = async (
+    options: Parameters<typeof createContextInternal>[0]
+): Promise<Context> => {
+    const event = 'event' in options ? options.event : options.req;
+    const requestId =
+        'requestContext' in event
+            ? event.requestContext.requestId
+            : (event as { lcRequestId?: string }).lcRequestId;
+    try {
+        const context = await createContextInternal(options);
+        const headers = event.headers;
+        const authorization =
+            'get' in headers
+                ? (headers as Map<string, string>).get('authorization')
+                : (headers as Record<string, string | undefined>).authorization;
+        return {
+            ...context,
+            ...(requestId !== undefined && { requestId }),
+            ...(!context.user &&
+                authorization && {
+                    sendAuthFailure: context.sendAuthFailure ?? ('authentication_failed' as const),
+                }),
+        };
+    } catch (error) {
+        // Context creation can fail before the tRPC error handler runs. Do not
+        // include exception text: SDK errors can contain request data.
+        const operationPath =
+            'rawPath' in event
+                ? event.rawPath
+                : 'url' in event
+                  ? event.url?.split('?')[0]
+                  : undefined;
+        const sendInTrpcBatch =
+            operationPath?.startsWith('/trpc/') &&
+            operationPath
+                .slice('/trpc/'.length)
+                .replace(/%2c/gi, ',')
+                .split(',')
+                .includes('boost.send');
+        if (operationPath === '/api/send' || operationPath === '/send' || sendInTrpcBatch) {
+            logSendDenial({ reason: 'context_error', requestId });
+        }
+        throw error;
+    }
 };
 
 const sentryTransactionNameMiddleware = t.middleware(({ ctx, next, path }) => {
@@ -544,6 +603,8 @@ const enforceDelegateBoundary = t.middleware(async ({ ctx, next, path, meta }) =
             }
         }
 
+        if (path === 'boost.send')
+            logSendDenial({ reason: 'delegate_denied', status: 401, requestId: ctx.requestId });
         throw new TRPCError({ code: 'UNAUTHORIZED', message: DELEGATE_REQUEST_REFUSED_MESSAGE });
     }
 
@@ -703,13 +764,19 @@ const resolveActAs = async (
         });
     }
 
-    Sentry.setUser({ id: target.profileId, username: target.displayName });
+    if (user.isHolderVerified) Sentry.setUser({ id: target.profileId });
     return { ...user, profile: target, did: target.did, onBehalfOf: profile.profileId };
 };
 
 const withDid = (base: typeof openRoute) =>
-    base.use(async ({ ctx, next }) => {
+    base.use(async ({ ctx, next, path }) => {
         if (!ctx.user?.did) {
+            if (path === 'boost.send')
+                logSendDenial({
+                    reason: ctx.sendAuthFailure ?? 'missing_bearer',
+                    status: 401,
+                    requestId: ctx.requestId,
+                });
             throw new TRPCError({ code: 'UNAUTHORIZED' });
         }
 
@@ -719,11 +786,32 @@ const withDid = (base: typeof openRoute) =>
 
         const profile = await resolveProfileFromContextDid(ctx.user.did, ctx.domain);
 
-        if (profile) Sentry.setUser({ id: profile.profileId, username: profile.displayName });
+        if (profile && ctx.user.isChallengeValid && ctx.user.isHolderVerified)
+            Sentry.setUser({ id: profile.profileId });
 
-        const user = ctx.user.isChallengeValid
-            ? await resolveActAs({ ...ctx.user, profile }, ctx.actAs, ctx.domain)
-            : { ...ctx.user, profile };
+        let user;
+        try {
+            user = ctx.user.isChallengeValid
+                ? await resolveActAs({ ...ctx.user, profile }, ctx.actAs, ctx.domain)
+                : { ...ctx.user, profile };
+        } catch (error) {
+            if (
+                path === 'boost.send' &&
+                error instanceof TRPCError &&
+                (error.code === 'BAD_REQUEST' ||
+                    error.code === 'NOT_FOUND' ||
+                    error.code === 'FORBIDDEN')
+            ) {
+                logSendDenial({
+                    reason: 'act_as_denied',
+                    status:
+                        error.code === 'BAD_REQUEST' ? 400 : error.code === 'NOT_FOUND' ? 404 : 403,
+                    requestId: ctx.requestId,
+                    profileId: ctx.user.isHolderVerified ? profile?.profileId : undefined,
+                });
+            }
+            throw error;
+        }
 
         return next({ ctx: { ...ctx, user } });
     });
@@ -731,15 +819,23 @@ const withDid = (base: typeof openRoute) =>
 export const didRoute = withDid(openRoute);
 
 const withChallenge = (base: typeof didRoute) =>
-    base.use(({ ctx, next }) => {
-        if (!ctx.user?.isChallengeValid) throw new TRPCError({ code: 'UNAUTHORIZED' });
+    base.use(({ ctx, next, path }) => {
+        if (!ctx.user?.isChallengeValid) {
+            if (path === 'boost.send')
+                logSendDenial({
+                    reason: 'invalid_challenge',
+                    status: 401,
+                    requestId: ctx.requestId,
+                });
+            throw new TRPCError({ code: 'UNAUTHORIZED' });
+        }
 
         return next({ ctx: { ...ctx, user: ctx.user } });
     });
 
 export const didAndChallengeRoute = withChallenge(didRoute);
 
-const requireMetaScope = t.middleware(({ ctx, next, meta }) => {
+const requireMetaScope = t.middleware(({ ctx, next, meta, path }) => {
     if (!meta?.requiredScope) {
         return next();
     }
@@ -749,6 +845,8 @@ const requireMetaScope = t.middleware(({ ctx, next, meta }) => {
     const hasRequiredScope = userHasRequiredScopes(userScope, meta.requiredScope);
 
     if (!hasRequiredScope) {
+        if (path === 'boost.send')
+            logSendDenial({ reason: 'missing_scope', status: 401, requestId: ctx.requestId });
         throw new TRPCError({
             code: 'UNAUTHORIZED',
             message: `This operation requires ${meta.requiredScope} scope`,
@@ -774,10 +872,12 @@ export const openProfileRoute = didRoute.use(async ({ ctx, next }) => {
 });
 
 const withProfile = (base: typeof didAndChallengeRoute) =>
-    base.use(async ({ ctx, next, meta }) => {
+    base.use(async ({ ctx, next, meta, path }) => {
         const { profile } = ctx.user;
 
         if (!profile) {
+            if (path === 'boost.send')
+                logSendDenial({ reason: 'missing_profile', status: 404, requestId: ctx.requestId });
             throw new TRPCError({
                 code: 'NOT_FOUND',
                 message: 'Profile not found. Please make a profile!',
@@ -793,6 +893,13 @@ const withProfile = (base: typeof didAndChallengeRoute) =>
         const hasRequiredScope = userHasRequiredScopes(userScope, meta.requiredScope);
 
         if (!hasRequiredScope) {
+            if (path === 'boost.send')
+                logSendDenial({
+                    reason: 'missing_scope',
+                    status: 401,
+                    requestId: ctx.requestId,
+                    profileId: ctx.user.isHolderVerified ? profile.profileId : undefined,
+                });
             throw new TRPCError({
                 code: 'UNAUTHORIZED',
                 message: `This operation requires ${meta.requiredScope} scope`,

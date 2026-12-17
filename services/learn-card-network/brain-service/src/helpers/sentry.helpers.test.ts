@@ -12,9 +12,10 @@ vi.mock('@sentry/serverless', () => ({
 }));
 vi.mock('@environment', () => ({ environment: { SENTRY_ENV: 'test' } }));
 
-import { handleTrpcError, sentryBeforeSend, shouldReportError } from './sentry.helpers';
+import { createTrpcErrorHandler, sentryBeforeSend, shouldReportError } from './sentry.helpers';
 
 const event: Parameters<typeof sentryBeforeSend>[0] = { event_id: 'event', type: undefined };
+const handleTrpcError = createTrpcErrorHandler(['boost.send', 'contracts.consentToContract']);
 
 describe('sentry helpers', () => {
     beforeEach(() => {
@@ -49,8 +50,68 @@ describe('sentry helpers', () => {
 
         expect(sentry.captureException).toHaveBeenCalledWith(
             error,
-            expect.objectContaining({ level: 'error' })
+            expect.objectContaining({
+                level: 'error',
+                extra: { path: 'contracts.consentToContract' },
+            })
         );
         expect(sentryBeforeSend(event, { originalException: error })).toBe(event);
+    });
+
+    it('captures only allowlisted diagnostic fields, never the request context', () => {
+        const error = new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'boom' });
+        const ctx = {
+            requestId: 'abc12345-Request_=',
+            user: {
+                isChallengeValid: true,
+                isHolderVerified: true,
+                profile: { profileId: 'issuer-123', email: 'private@example.com' },
+                did: 'private-did',
+                nonce: 'private-challenge',
+            },
+            headers: { authorization: 'Bearer secret-token' },
+            _guardianApprovalToken: 'private-guardian-token',
+            input: { recipient: 'private-recipient' },
+        };
+
+        handleTrpcError({ error, ctx, path: 'boost.send' });
+
+        expect(sentry.captureException).toHaveBeenCalledWith(error, {
+            extra: {
+                path: 'boost.send',
+                requestId: 'abc12345-Request_=',
+                profileId: 'issuer-123',
+            },
+            level: 'error',
+        });
+    });
+
+    it.each([
+        { isChallengeValid: false, isHolderVerified: true },
+        { isChallengeValid: true, isHolderVerified: false },
+        { isChallengeValid: true },
+    ])('omits unverified profile identities: %s', verification => {
+        const error = new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
+
+        handleTrpcError({
+            error,
+            ctx: {
+                requestId: 'bad id with spaces',
+                user: { ...verification, profile: { profileId: 'issuer-123' } },
+            },
+            path: 'client.suppliedSecret',
+        });
+
+        expect(sentry.captureException).toHaveBeenCalledWith(error, {
+            extra: {},
+            level: 'error',
+        });
+    });
+
+    it('keeps invalid-challenge unauthorized errors suppressed', () => {
+        const error = new TRPCError({ code: 'UNAUTHORIZED' });
+        handleTrpcError({ error, ctx: { user: { isChallengeValid: false } }, path: 'boost.send' });
+        expect(sentry.captureException).not.toHaveBeenCalled();
+        expect(sentry.setHttpStatus).toHaveBeenCalledWith(401);
     });
 });

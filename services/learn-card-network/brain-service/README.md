@@ -2,6 +2,12 @@
 
 This service exposes the LearnCard Network API and local Neo4j-backed skills flows.
 
+## Send authorization diagnostics
+
+The HTTP API access log records the gateway request ID, route key, method, status and timing. The route key is a catch-all; correlate it by request ID with `send_denied` application events to identify `boost.send` failures. The response exposes `X-Request-Id` for requests handled by the service. Gateway rejections before invocation may not include that header.
+
+`send_denied` records a fixed reason, the gateway ID when available, and the resolved profile ID only after successful identity verification and challenge validation. The `LearnCard/BrainApi` CloudWatch Embedded Metric Format counter `Denials` has only `stage`, `operation` and `reason` dimensions; `context_error` also counts failures during context creation. Custom and preview stages aggregate as `other`. The API and tRPC Lambdas use text logging so CloudWatch can extract these metrics. Monitor the counter by reason and establish an alert threshold from normal traffic. Access logs have a 30-day retention period. Never add tokens, request headers or bodies, challenge values, template contents, or recipient data to these events.
+
 ## Recoverable claim links
 
 `boost.claimBoostWithLink` accepts an optional `requestId`; `boost.claimBoostWithLinkStatus` reconciles the same authenticated recipient, Boost URI, challenge, and request ID. SDK consumers call `getClaimBoostWithLinkStatus`. Deploy this POST producer before an app that requires the status procedure; existing two-argument SDK claims remain supported.

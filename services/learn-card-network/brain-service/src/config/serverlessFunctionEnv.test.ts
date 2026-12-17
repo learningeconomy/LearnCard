@@ -35,6 +35,29 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('brain-service serverless provider environment', () => {
+    it('logs approved gateway metadata with Lambda text format for embedded metrics', () => {
+        const service = load(
+            readFileSync(new URL('../../serverless.yml', import.meta.url), 'utf8')
+        );
+        expect(JSON.parse(service.provider.logs.httpApi.format)).toEqual({
+            requestId: '$context.requestId',
+            requestTimeEpoch: '$context.requestTimeEpoch',
+            method: '$context.httpMethod',
+            routeKey: '$context.routeKey',
+            status: '$context.status',
+            integrationStatus: '$context.integrationStatus',
+            integrationLatency: '$context.integrationLatency',
+            responseLatency: '$context.responseLatency',
+        });
+        expect(service.resources.extensions.HttpApiLogGroup.Properties.RetentionInDays).toBe(30);
+        expect(service.provider.httpApi.cors.exposedResponseHeaders).toContain('X-Request-Id');
+        for (const lambda of ['ApiLambdaFunction', 'TrpcLambdaFunction']) {
+            expect(service.resources.extensions[lambda].Properties.LoggingConfig.LogFormat).toBe(
+                'Text'
+            );
+        }
+    });
+
     it('binds readable delivery to its retained KMS key and never forwards the local wrapping key', () => {
         const service = load(
             readFileSync(new URL('../../serverless.yml', import.meta.url), 'utf8')
