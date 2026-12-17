@@ -27,6 +27,7 @@ export default createVitestConfig(brainServicePreset, {
             'test/notificationMessages.spec.ts',
             'test/openapi.spec.ts',
             'src/helpers/posthog.helpers.test.ts',
+            'src/helpers/presentation-verification-diagnostics.helpers.test.ts',
             'src/helpers/rateLimit.helpers.test.ts',
             'src/helpers/invite-email.helpers.test.ts',
             'src/helpers/sentry.helpers.test.ts',

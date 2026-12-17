@@ -389,3 +389,70 @@ describe('recognition draft grant provisioning', () => {
         );
     });
 });
+
+describe('presentation verification diagnostics in createContext', () => {
+    it('logs a sanitized dependency failure and keeps the request unauthenticated', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            mocks.verifyPresentation.mockResolvedValue({
+                checks: [],
+                warnings: [],
+                errors: [
+                    'Unable to filter proofs: Unable to resolve: HTTP status server error (500 Internal Server Error) for url (https://secret.example/did.json)',
+                ],
+            });
+            const payload = Buffer.from(
+                JSON.stringify({ vp: { holder: manager.did }, nonce: 'nonce' })
+            ).toString('base64url');
+            const ctx = await createContext({
+                req: {
+                    headers: new Map([
+                        ['authorization', `Bearer e30.${payload}.signature`],
+                        ['x-request-id', 'untrusted-id'],
+                    ]),
+                },
+            });
+            expect(ctx.user).toBeUndefined();
+            await expect(inspectionRouter.createCaller(ctx).context()).rejects.toMatchObject({
+                code: 'UNAUTHORIZED',
+            });
+            expect(warn).toHaveBeenCalledWith(
+                JSON.stringify({
+                    event: 'presentation_verification_failure',
+                    category: 'did_resolution_dependency_failure',
+                })
+            );
+            expect(JSON.stringify(warn.mock.calls)).not.toContain('secret.example');
+            expect(JSON.stringify(warn.mock.calls)).not.toContain('untrusted-id');
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
+    it('rethrows a verifier exception without logging its contents', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const error = new Error('secret token');
+            mocks.verifyPresentation.mockRejectedValue(error);
+            const payload = Buffer.from(
+                JSON.stringify({ vp: { holder: manager.did }, nonce: 'nonce' })
+            ).toString('base64url');
+            await expect(
+                createContext({
+                    req: {
+                        headers: new Map([['authorization', `Bearer e30.${payload}.signature`]]),
+                    },
+                })
+            ).rejects.toBe(error);
+            expect(warn).toHaveBeenCalledWith(
+                JSON.stringify({
+                    event: 'presentation_verification_failure',
+                    category: 'verification_exception',
+                })
+            );
+            expect(JSON.stringify(warn.mock.calls)).not.toContain('secret token');
+        } finally {
+            warn.mockRestore();
+        }
+    });
+});
