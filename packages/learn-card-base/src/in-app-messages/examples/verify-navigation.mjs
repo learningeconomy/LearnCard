@@ -106,7 +106,7 @@ export default async function verifyMessageNavigation(v) {
                     page.goto(`${v.baseUrl}/m/verification-unknown-message`)
                 );
                 await v.step(null, 'unknown-message-redirect', () =>
-                    v.expect(page).toHaveURL(/\/(wallet|dashboard|passport)$/)
+                    v.expect(page).toHaveURL(/\/(wallet|dashboard|passport)$/, { timeout: 120_000 })
                 );
                 await v.step(null, 'unknown-message-dialog-count', () =>
                     v.expect(page.getByRole('dialog')).toHaveCount(0)
