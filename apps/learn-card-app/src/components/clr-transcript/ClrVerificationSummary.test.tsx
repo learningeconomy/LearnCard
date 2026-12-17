@@ -176,10 +176,7 @@ describe('CLR verification presentation', () => {
         expect(screen.getByText('Certification signature and status: Verified')).toBeVisible();
     });
 
-    it.each([
-        ['expired', 'Expired', 'Expired records: 1'],
-        ['not-yet-valid', 'Not yet valid', 'Records not yet valid: 1'],
-    ] as const)(
+    it.each([['expired', 'Expired', 'Expired records: 1']] as const)(
         'shows %s as a validity failure without offering a retry',
         (validity, label, count) => {
             const view = render(
@@ -201,6 +198,38 @@ describe('CLR verification presentation', () => {
             expect(outer).toHaveTextContent(`${label} · Issued by State agency`);
         }
     );
+
+    it('shows a future start date as a neutral note, not a failure', () => {
+        const view = render(
+            <ClrVerificationSummary
+                publisherDid={publisher}
+                retry={vi.fn()}
+                snapshot={snapshot({ record: node({ validity: 'not-yet-valid' }) })}
+            />
+        );
+        const outer = screen.getByTestId('clr-outer-verification');
+        expect(outer).toHaveTextContent('Verified · Issued by State agency');
+        expect(outer).not.toHaveTextContent('not yet valid');
+        view.rerender(
+            <ClrVerificationSummary
+                publisherDid={publisher}
+                snapshot={snapshot(
+                    {},
+                    { validity: 'not-yet-valid', validFrom: '2027-06-30T00:00:00Z' }
+                )}
+            />
+        );
+        expect(outer).toHaveTextContent(
+            'Verified · Valid from Jun 30, 2027 · Issued by State agency'
+        );
+        view.rerender(
+            <ClrVerificationSummary
+                publisherDid={publisher}
+                snapshot={snapshot({}, { validity: 'not-yet-valid' })}
+            />
+        );
+        expect(outer).toHaveTextContent('Verified · Not yet valid · Issued by State agency');
+    });
 
     it('does not upgrade an unsigned or invalid publisher with valid district records', () => {
         const view = render(
