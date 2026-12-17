@@ -198,7 +198,11 @@ describe('RecoveryBanner', () => {
             ],
         ]);
 
-        act(() => vi.advanceTimersByTime(4000));
+        act(() => vi.advanceTimersByTime(3999));
+        expect(screen.getByRole('status')).toBeVisible();
+        expect(screen.getByTestId('dashboard-recovery-prompt')).toHaveClass('opacity-100');
+        act(() => vi.advanceTimersByTime(1));
+        expect(screen.getByTestId('dashboard-recovery-prompt')).toHaveClass('opacity-0');
         act(() => vi.advanceTimersByTime(300));
         expect(screen.queryByTestId('dashboard-recovery-prompt')).not.toBeInTheDocument();
     });
