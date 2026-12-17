@@ -673,6 +673,8 @@
         "personalTitle": "Vous envoyez le badge",
         "personalDescription": "{{app}} peut préparer des badges depuis votre compte LearnCard personnel. Vous vérifiez et confirmez chaque envoi dans LearnCard.",
         "personalAllow": "Connecter les badges personnels",
+        "personalChatDescription": "Connectez {{app}} pour envoyer des badges personnels depuis votre compte LearnCard. Vous confirmerez chaque envoi dans le chat. LearnCard configurera une autorité de signature si nécessaire.",
+        "personalChatAllow": "Connecter l’envoi de badges",
         "loadMoreOrganizations": "Afficher plus d’organisations",
         "loadMoreBadges": "Afficher plus de badges",
         "description": "{{app}} peut préparer des nominations pour le badge que vous choisissez. Une personne examine et approuve chaque nomination avant que son destinataire puisse accepter le badge.",
@@ -3118,6 +3120,12 @@
     },
     "recognition": {
         "personalSend": {
+            "sendEmail": "Envoyer le badge par e-mail",
+            "emailDisclosure": "LearnCard signe le badge en votre nom. Si aucun service de signature n’est configuré, l’envoi de ce badge établit le service de LearnCard comme service par défaut. Les personnes qui ont déjà un compte peuvent accepter le badge dans leur boîte de réception. Les autres reçoivent un lien par e-mail.",
+            "emailPending": "L’envoi de l’e-mail a été demandé. Le destinataire peut l’ouvrir pour voir les prochaines étapes dans LearnCard.",
+            "emailLimit": "Vous avez atteint votre limite quotidienne d’envoi de badges par e-mail. Lancez un nouvel envoi après la réinitialisation de la limite.",
+            "emailRetry": "Nous n’avons pas pu confirmer l’envoi de cet e-mail. Vous pouvez réessayer d’envoyer le même badge en toute sécurité.",
+            "signingUnavailable": "Votre compte a besoin d’une autorité de signature principale pour envoyer ce badge par e-mail.",
             "title": "Vérifiez votre badge",
             "fromYou": "Vous envoyez le badge",
             "issuer": "Vous figurerez comme émetteur du badge.",

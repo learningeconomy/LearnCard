@@ -8,6 +8,7 @@ import { RECOGNITION_DRAFT_SCOPE } from './auth';
 import type { RecognitionSessionAwardEnrollment } from './batch-card';
 import { createRecognitionBrain, createRecognitionSessionDesignBrain } from './brain';
 import { parseRecognitionEndpoint } from './endpoint';
+import { createRecognitionPersonalChatBrain } from './personal-chat-brain';
 import { createStagingTokenVerifier } from './staging-token';
 
 const STAGING_BRAIN_URL = 'https://staging.network.learncard.com/trpc';
@@ -262,7 +263,11 @@ export const createRecognitionSelfServeApp = ({
         },
         brain,
         batchReview: { brain, siteOrigin },
-        personalSend: { siteOrigin },
+        personalSend: {
+            siteOrigin,
+            brokerKey,
+            chatBrain: createRecognitionPersonalChatBrain(brainUrl, brokerKey),
+        },
         sessionAward: sessionPilot && {
             grantId: sessionPilot.grantId,
             boostId: sessionPilot.boostId,

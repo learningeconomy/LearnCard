@@ -40,6 +40,8 @@ export type RecognitionOAuthClaims = {
     authorGrantId?: string;
     /** A personal connection can prepare a wallet preview, with no organization grant. */
     personalProfileId?: string;
+    /** Durable personal badge permission issued by LearnCard after separate consent. */
+    personalSendInChat?: true;
     scopes: readonly string[];
     /** OAuth expiration time in Unix seconds. */
     expiresAt: number;
@@ -49,13 +51,24 @@ export type RecognitionOAuthClaims = {
 type OAuthGrantBinding = Pick<RecognitionOAuthClaims, 'subject' | 'clientId'> & { grantId: string };
 
 type SessionDesignAuthorization = OAuthGrantBinding & Pick<RecognitionOAuthClaims, 'expiresAt'>;
+export type PersonalChatAuthorization = OAuthGrantBinding & {
+    expiresAt: number;
+    profileId: string;
+};
 const sessionDesignAuthorizations = new WeakMap<
     NonNullable<McpToolContext['authInfo']>,
     SessionDesignAuthorization
 >();
+const personalChatAuthorizations = new WeakMap<
+    NonNullable<McpToolContext['authInfo']>,
+    PersonalChatAuthorization
+>();
 
 export const getSessionDesignAuthorization = (context: McpToolContext) =>
     context.authInfo && sessionDesignAuthorizations.get(context.authInfo);
+
+export const getPersonalChatAuthorization = (context: McpToolContext) =>
+    context.authInfo && personalChatAuthorizations.get(context.authInfo);
 
 export type RecognitionMcpAuthOptions = Omit<
     OAuthProxyOptions,
@@ -202,6 +215,9 @@ export const createRecognitionMcpAuth = ({
                 Array.isArray(claims.scopes) && claims.scopes.includes(RECOGNITION_DRAFT_SCOPE);
             const hasAuthorScope =
                 Array.isArray(claims.scopes) && claims.scopes.includes(RECOGNITION_AUTHOR_SCOPE);
+            if (claims.personalSendInChat && claims.personalProfileId === undefined) {
+                throw new InvalidTokenError('Invalid Recognition personal connection');
+            }
             if (claims.personalProfileId !== undefined) {
                 if (
                     !allowPersonalSend ||
@@ -216,7 +232,7 @@ export const createRecognitionMcpAuth = ({
                     throw new InvalidTokenError('Invalid Recognition personal connection');
                 }
 
-                // A wallet preview carries no Brain grant that the nomination tools can use.
+                // Personal grants never enter the organization tools' authorization binding.
                 const authorization = {
                     token,
                     clientId: claims.clientId,
@@ -229,6 +245,18 @@ export const createRecognitionMcpAuth = ({
                     },
                 };
                 scopeChallenges.set(authorization, challenges);
+                if (claims.personalSendInChat) {
+                    if (!isIdentifier(claims.grantId) || !Number.isSafeInteger(claims.expiresAt)) {
+                        throw new InvalidTokenError('Invalid Recognition personal connection');
+                    }
+                    personalChatAuthorizations.set(authorization, {
+                        grantId: claims.grantId,
+                        subject: claims.subject,
+                        clientId: claims.clientId,
+                        expiresAt: claims.expiresAt,
+                        profileId: claims.personalProfileId,
+                    });
+                }
                 return authorization;
             }
 

@@ -19,6 +19,7 @@ import type { LCNClient } from '@learncard/network-brain-client';
 import * as m from '../../paraglide/messages.js';
 import useJoinLCNetworkModal from '../../components/network-prompts/hooks/useJoinLCNetworkModal';
 import { formatLocaleNumber } from '../../i18n/formatters';
+import { useSigningAuthority } from 'learn-card-base/hooks/useSigningAuthority';
 
 type RecognitionOAuth = LCNClient['recognitionOAuth'];
 type Consent = Awaited<ReturnType<RecognitionOAuth['getConsent']['query']>>;
@@ -28,6 +29,7 @@ type ConsentDecision =
     | { action: 'session'; sessionAward: string }
     | { action: 'sessionDesign'; sessionDesign: string }
     | { action: 'personal'; personalSend: true }
+    | { action: 'personalChat'; personalSendInChat: true }
     | { action: 'deny' };
 type ConsentIdentity = {
     accountId: string | undefined;
@@ -310,6 +312,7 @@ const RecognitionConsent = ({
     request: string;
     identity: ConsentIdentity;
 }) => {
+    const { getRegisteredSigningAuthority } = useSigningAuthority();
     const [organizationId, setOrganizationId] = useState('');
     const [boostId, setBoostId] = useState('');
     const [decision, setDecision] = useState<ConsentDecision['action']>();
@@ -360,6 +363,20 @@ const RecognitionConsent = ({
         setDecisionFailed(false);
 
         try {
+            if (action === 'personalChat') {
+                const wallet = identity.wallet;
+                getOAuthClient();
+                if (!(await wallet.invoke.getPrimaryRegisteredSigningAuthority())) {
+                    const registered = await wallet.invoke.getRegisteredSigningAuthorities();
+                    if (registered.length > 0) {
+                        throw new Error('Select a primary LearnCard signing authority first');
+                    }
+                    if (controller.signal.aborted) return;
+                    getOAuthClient();
+                    await getRegisteredSigningAuthority(wallet);
+                }
+            }
+            if (controller.signal.aborted) return;
             const { redirectUrl } = await getOAuthClient().decide.mutate(
                 { request, ...approval },
                 { signal: controller.signal }
@@ -388,6 +405,7 @@ const RecognitionConsent = ({
     const sessionAward = consent?.sessionAward;
     const sessionDesign = consent?.sessionDesign;
     const personalSend = consent?.personalSendAvailable;
+    const personalChat = consent?.personalSendInChatAvailable;
     const hasAlternativeConsent = Boolean(sessionAward || sessionDesign || personalSend);
     const showDraftConsent =
         consent &&
@@ -415,13 +433,27 @@ const RecognitionConsent = ({
             {consent && personalSend && (
                 <SessionConsentOption
                     title={m['recognitionConnect.personalTitle']()}
-                    description={m['recognitionConnect.personalDescription']({
-                        app: consent.clientName,
-                    })}
-                    allowLabel={m['recognitionConnect.personalAllow']()}
-                    pending={decision === 'personal'}
+                    description={
+                        personalChat
+                            ? m['recognitionConnect.personalChatDescription']({
+                                  app: consent.clientName,
+                              })
+                            : m['recognitionConnect.personalDescription']({
+                                  app: consent.clientName,
+                              })
+                    }
+                    allowLabel={
+                        personalChat
+                            ? m['recognitionConnect.personalChatAllow']()
+                            : m['recognitionConnect.personalAllow']()
+                    }
+                    pending={decision === 'personal' || decision === 'personalChat'}
                     disabled={Boolean(decision)}
-                    onAllow={() => void decide({ action: 'personal', personalSend: true })}
+                    onAllow={() =>
+                        void (personalChat
+                            ? decide({ action: 'personalChat', personalSendInChat: true })
+                            : decide({ action: 'personal', personalSend: true }))
+                    }
                 />
             )}
             {consent && sessionDesign && (

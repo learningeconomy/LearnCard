@@ -1,10 +1,11 @@
+import MemoryRedis from 'ioredis-mock';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const incr = vi.fn();
+const testCache = vi.hoisted(() => ({ incr: vi.fn(), node: {} }));
+vi.mock('@cache', () => ({ default: testCache }));
+const { incr } = testCache;
 
-vi.mock('@cache', () => ({ default: { incr: (...args: any[]) => incr(...args) } }));
-
-import { enforceRateLimits } from './rateLimit.helpers';
+import { enforceRateLimitOnce, enforceRateLimits } from './rateLimit.helpers';
 
 const window = (over: Partial<Parameters<typeof enforceRateLimits>[0][number]> = {}) => ({
     key: 'k',
@@ -77,5 +78,35 @@ describe('enforceRateLimits', () => {
         await enforceRateLimits([window({ key: 'a' }), window({ key: 'b' })]);
 
         expect(incr).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('enforceRateLimitOnce', () => {
+    it('debits concurrent retries once, then permits that request at the limit', async () => {
+        const node = new MemoryRedis();
+        testCache.node = node;
+        const limit = window({ key: 'badge-emails:sender', limit: 2 });
+
+        await Promise.all(
+            Array.from({ length: 6 }, () => enforceRateLimitOnce(limit, 'same-proposal', 60))
+        );
+        expect(await node.get(limit.key)).toBe('1');
+
+        await enforceRateLimitOnce(limit, 'second-proposal', 60);
+        await expect(enforceRateLimitOnce(limit, 'same-proposal', 60)).resolves.toBeUndefined();
+        await expect(enforceRateLimitOnce(limit, 'different-proposal', 60)).rejects.toMatchObject({
+            code: 'TOO_MANY_REQUESTS',
+        });
+        expect(await node.get(limit.key)).toBe('2');
+        expect(await node.exists(limit.key + ':admitted:different-proposal')).toBe(0);
+    });
+
+    it('fails closed when the admission debit cannot be confirmed', async () => {
+        testCache.node = { eval: vi.fn().mockRejectedValue(new Error('disconnected')) };
+
+        await expect(enforceRateLimitOnce(window(), 'proposal', 60)).rejects.toMatchObject({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: 'Rate limiting service unavailable',
+        });
     });
 });

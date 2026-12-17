@@ -75,6 +75,11 @@ import {
     readRecognitionSessionBrokerSubject,
 } from 'src/recognition/oauth/sessionDesignBroker';
 import {
+    readRecognitionPersonalSendAssertion,
+    RECOGNITION_PERSONAL_SEND_HEADER,
+    type RecognitionPersonalSendAssertion,
+} from 'src/recognition/oauth/personalSendBroker';
+import {
     getConfiguredSessionDesignGrantId,
     readSessionDesignGrant,
 } from 'src/recognition/sessionDesignPolicy';
@@ -117,6 +122,7 @@ export type Context = {
     recognitionFridayRunVerified?: boolean;
     recognitionAuthorGrant?: { id: string; profileId: string };
     recognitionSessionDesignGrant?: { id: string; profileId: string; learnerDid?: string };
+    recognitionPersonalSend?: RecognitionPersonalSendAssertion;
     actAs?: string;
     contactMethod?: ContactMethodType;
     /**
@@ -223,6 +229,18 @@ export const createContext = async (
     const tenant = resolveTenantFromRequest(
         rawHeaders as Record<string, string | string[] | undefined>
     );
+
+    const personalSendHeaders = headerEntries.filter(
+        ([name]) => name.toLowerCase() === RECOGNITION_PERSONAL_SEND_HEADER
+    );
+    if (personalSendHeaders.length) {
+        const context = { domain, tenant, sourceIp };
+        if (personalSendHeaders.length !== 1 || authHeader || actAs) return context;
+        const recognitionPersonalSend = readRecognitionPersonalSendAssertion(
+            personalSendHeaders[0]?.[1]
+        );
+        return { ...context, recognitionPersonalSend };
+    }
 
     if (authHeader && authHeader.split(' ').length === 2) {
         const [scheme, jwt] = authHeader.split(' ');
@@ -599,7 +617,10 @@ export const publicShareLinkCacheControlHeaders = (
     (paths ?? []).some(
         path =>
             path.startsWith(PUBLIC_SHARE_LINK_ROUTE_PREFIX) ||
+            path.startsWith('recognitionPersonalSend.') ||
             path.startsWith('readableDelivery.') ||
+            path === 'recognitionOAuth.openPersonalEmailProposal' ||
+            path === 'recognitionOAuth.confirmPersonalEmailProposal' ||
             path === 'campaigns.unsubscribe'
     )
         ? { 'Cache-Control': 'private, no-store' }

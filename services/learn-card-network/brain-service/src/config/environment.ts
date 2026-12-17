@@ -522,6 +522,8 @@ const recognitionOAuthRuntimeEnvironmentSchema = z.object({
     RECOGNITION_PILOT_SESSION_RECIPIENT_DID: optionalEnvironmentString,
     RECOGNITION_PILOT_CLIENT_ID: optionalEnvironmentString,
     RECOGNITION_PILOT_BOOST_ID: optionalEnvironmentString,
+    RECOGNITION_PERSONAL_CHAT_CLIENT_ID: optionalEnvironmentString,
+    RECOGNITION_PERSONAL_CHAT_SENDER_PROFILE_ID: optionalEnvironmentString,
 });
 
 export const getRecognitionOAuthRuntimeEnvironment = () =>

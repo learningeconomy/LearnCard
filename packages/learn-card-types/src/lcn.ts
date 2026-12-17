@@ -1905,18 +1905,41 @@ export const RecognitionPersonalWalletDidValidator = z
     .string()
     .regex(/^did:key:z[1-9A-HJ-NP-Za-km-z]+$/u);
 
-export const RecognitionPersonalBadgeProposalValidator = z.strictObject({
+const RecognitionPersonalBadgeProposalBaseValidator = z.strictObject({
     proposalId: z.uuid(),
     senderProfileId: RecognitionPersonalProfileIdValidator,
-    senderFingerprint: z.string().regex(/^[0-9a-f]{64}$/u),
-    recipientProfileId: RecognitionPersonalProfileIdValidator,
     name: z.string().trim().min(1).max(80),
     description: z.string().trim().min(1).max(400),
     expiresAt: z.int().positive(),
 });
+
+export const RecognitionPersonalEmailRecipientValidator = z
+    .string()
+    .trim()
+    .max(254)
+    .pipe(z.email());
+
+export const RecognitionPersonalBadgeProposalValidator =
+    RecognitionPersonalBadgeProposalBaseValidator.extend({
+        senderFingerprint: z.string().regex(/^[0-9a-f]{64}$/u),
+        recipientProfileId: RecognitionPersonalProfileIdValidator,
+    });
 export type RecognitionPersonalBadgeProposal = z.infer<
     typeof RecognitionPersonalBadgeProposalValidator
 >;
+
+export const RecognitionPersonalEmailBadgeProposalValidator =
+    RecognitionPersonalBadgeProposalBaseValidator.extend({
+        recipientEmail: RecognitionPersonalEmailRecipientValidator,
+    });
+export type RecognitionPersonalEmailBadgeProposal = z.infer<
+    typeof RecognitionPersonalEmailBadgeProposalValidator
+>;
+
+export const RecognitionPersonalEmailBadgeEnvelopeValidator =
+    RecognitionPersonalEmailBadgeProposalValidator.extend({
+        senderDid: RecognitionPersonalWalletDidValidator,
+    });
 
 export const RecognitionDraftReceiptValidator = z.object({
     draftId: z.uuid(),

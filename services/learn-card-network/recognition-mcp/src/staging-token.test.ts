@@ -96,6 +96,21 @@ describe('staging Recognition token verification', () => {
         });
     });
 
+    it('accepts the signed in-chat permission only on a personal token', async () => {
+        const verify = createStagingTokenVerifier(options);
+        await expect(
+            verify(
+                await issueFixture({
+                    personal_profile_id: 'alex-rivera',
+                    personal_send_in_chat: true,
+                })
+            )
+        ).resolves.toMatchObject({ personalSendInChat: true, personalProfileId: 'alex-rivera' });
+        await expect(
+            verify(await issueFixture({ personal_send_in_chat: true }))
+        ).resolves.toBeNull();
+    });
+
     it.each([
         ['wrong issuer', { iss: 'https://other-issuer.example' }],
         ['wrong audience', { aud: 'https://passport.example/' }],
