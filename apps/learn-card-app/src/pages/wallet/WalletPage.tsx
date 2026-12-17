@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { useFlags } from 'launchdarkly-react-client-sdk';
+import { useOpenDataSharingDrawer } from '../data-sharing/useOpenDataSharingDrawer';
 import * as m from '../../paraglide/messages.js';
 import { Link, useNavigate } from 'react-router';
 import { CapacitorUpdater } from '@capgo/capacitor-updater';
@@ -48,6 +49,7 @@ import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 const WalletPage: React.FC = () => {
     const flags = useFlags();
+    const openDataSharingDrawer = useOpenDataSharingDrawer();
     const { newModal, closeModal } = useModal({
         desktop: ModalTypes.Cancel,
         mobile: ModalTypes.Cancel,
@@ -220,7 +222,7 @@ const WalletPage: React.FC = () => {
 
                                         {flags?.shareMultipleEnabled === true && (
                                             <PassportSharingMenu
-                                                onViewShared={() => navigate('/privacy-and-data')}
+                                                onViewShared={() => openDataSharingDrawer()}
                                             />
                                         )}
 
