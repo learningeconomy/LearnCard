@@ -57,12 +57,13 @@ const input = (): CreateEscrowHoldInput => ({
 let server: MongoMemoryServer;
 let client: MongoClient;
 let model: typeof import('./EscrowHold');
+// A cold runner must download and unpack the MongoDB binary before startup.
 beforeAll(async () => {
     // Never uses MONGO_URI, the service environment, or a running/shared Mongo.
     server = await MongoMemoryServer.create({ instance: { ip: '127.0.0.1' } });
     client = new MongoClient(server.getUri());
     database.current = client.db('escrow_index_regression');
-});
+}, 60_000);
 beforeEach(async () => {
     await database.current?.dropDatabase();
     vi.resetModules();
