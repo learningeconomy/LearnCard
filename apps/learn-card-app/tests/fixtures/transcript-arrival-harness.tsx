@@ -117,6 +117,7 @@ const transcriptsGetStatus = async () => ({
 
 const getIncomingCredentials = async () => {
     if (scenario === 'non-matching-sender') {
+        credentialsByUri.set('lc:credential:wrong-sender', CLR_VC);
         return [{ uri: 'lc:credential:wrong-sender', from: OTHER_PROFILE_ID, sent: SENT_AT }];
     }
     if (scenario === 'requesting-arrived') {
