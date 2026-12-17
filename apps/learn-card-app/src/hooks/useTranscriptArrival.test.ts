@@ -91,9 +91,11 @@ vi.mock('./completeCredentialNotification', () => ({
     completeCredentialNotification: mocks.completeCredentialNotification,
 }));
 
-vi.mock('@analytics', () => ({
+vi.mock('@analytics', async () => ({
     useAnalytics: () => ({ track: mocks.track }),
-    AnalyticsEvents: { TRANSCRIPT_ARRIVED: 'transcript_arrived' },
+    AnalyticsEvents: (
+        await vi.importActual<typeof import('../analytics/events')>('../analytics/events')
+    ).AnalyticsEvents,
 }));
 
 // Like the real QueryClient, the same instance on every render.
@@ -121,6 +123,7 @@ vi.mock('@capacitor/push-notifications', () => ({
 }));
 
 import {
+    assessTranscriptCandidate,
     evaluateTranscriptCandidate,
     getEchoedRequestIds,
     isMatchingTranscript,
@@ -133,6 +136,12 @@ import type {
     UseTranscriptArrivalParams,
 } from './useTranscriptArrival';
 import { claimTranscriptOnce } from './transcriptClaim';
+import {
+    TRANSCRIPT_EVENT_SCHEMA,
+    getTranscriptRequestRef,
+    getUnconfirmedReason,
+} from './transcriptTelemetry';
+import { expectPayloadMatchesSchema } from './transcriptTelemetry.testUtils';
 import { readTranscriptReceipt } from './transcriptReceipt';
 
 /** The partner's own signing DID, as documented for TRANSCRIPT_ISSUERS[*].did. */
@@ -736,7 +745,9 @@ describe('useTranscriptArrival', () => {
 
         expect(mocks.claimIncomingCredential).toHaveBeenCalledTimes(1);
         expect(mocks.wallet.invoke.transcriptsMarkReceived).toHaveBeenCalledTimes(1);
-        expect(mocks.track).toHaveBeenCalledTimes(1);
+        expect(
+            mocks.track.mock.calls.filter(([event]) => event === 'transcript_arrived')
+        ).toHaveLength(1);
     });
 
     it('never claims a transcript the notification deep link already claimed', async () => {
@@ -1630,5 +1641,385 @@ describe('useTranscriptArrival', () => {
             expect(mocks.claimIncomingCredential).toHaveBeenCalledTimes(1);
             expect(mocks.wallet.invoke.transcriptsMarkReceived).toHaveBeenCalledTimes(1);
         });
+    });
+});
+
+describe('assessTranscriptCandidate reason codes', () => {
+    const assess = (overrides: Partial<EvaluateTranscriptCandidateParams> = {}) =>
+        assessTranscriptCandidate({
+            vc: VALID_VC,
+            senderProfileId: ISSUER_PROFILE_ID,
+            expectedSenderProfileId: ISSUER_PROFILE_ID,
+            expectedIssuerDid: ISSUER_DID,
+            userDid: USER_DID,
+            requestedAt: REQUESTED_AT,
+            sentAt: SENT_AFTER_REQUEST,
+            expectedRequestId: 'req-1',
+            wallet,
+            ...overrides,
+        });
+    const { proof: _proof, ...UNSIGNED } = VALID_VC as unknown as Record<string, unknown>;
+
+    beforeEach(() => {
+        mocks.wallet.invoke.verifyCredential
+            .mockReset()
+            .mockResolvedValue({ warnings: [], errors: [] });
+    });
+
+    it.each([
+        ['wrong_sender', 'reject', { senderProfileId: 'someone-else' }],
+        ['wrong_sender', 'reject', { expectedSenderProfileId: '' }],
+        ['issuer_mismatch', 'reject', { vc: { ...VALID_VC, issuer: 'did:web:other.example' } }],
+        ['issuer_mismatch', 'reject', { expectedIssuerDid: '' }],
+        ['not_clr', 'reject', { vc: { ...VALID_VC, type: ['VerifiableCredential'] } }],
+        ['delivered_before_request', 'reject', { sentAt: '2023-12-01T00:00:00.000Z' }],
+        [
+            'request_id_mismatch',
+            'reject',
+            { vc: { ...VALID_VC, credentialSubject: { id: USER_DID, requestId: 'req-2' } } },
+        ],
+        ['subject_mismatch', 'invalid', { vc: { ...VALID_VC, credentialSubject: { id: 'x' } } }],
+        ['proof_missing', 'invalid', { vc: UNSIGNED }],
+    ] as const)('reports %s for a %s decided before verification', async (reason, result, o) => {
+        await expect(assess(o as Partial<EvaluateTranscriptCandidateParams>)).resolves.toEqual({
+            result,
+            reason,
+        });
+    });
+
+    it('reports the verification outcome, with the definitive problem as an enum', async () => {
+        await expect(assess()).resolves.toEqual({ result: 'match', reason: 'verified' });
+
+        mocks.wallet.invoke.verifyCredential.mockResolvedValue({
+            warnings: [],
+            errors: ['expiration error: Credential is not valid yet'],
+        });
+        await expect(assess()).resolves.toEqual({
+            result: 'match',
+            reason: 'not_yet_valid_ignored',
+        });
+
+        mocks.wallet.invoke.verifyCredential.mockResolvedValue({
+            warnings: [],
+            errors: ['Credential is revoked'],
+        });
+        await expect(assess()).resolves.toEqual({
+            result: 'invalid',
+            reason: 'verification_definitive',
+            verificationProblem: 'revoked',
+        });
+
+        mocks.wallet.invoke.verifyCredential.mockResolvedValue({
+            warnings: [],
+            errors: ['invalid signature'],
+        });
+        await expect(assess()).resolves.toMatchObject({ verificationProblem: 'invalid_proof' });
+
+        mocks.wallet.invoke.verifyCredential.mockResolvedValue({
+            warnings: [],
+            errors: ['Unable to resolve DID: did:web host unreachable'],
+        });
+        await expect(assess()).resolves.toEqual({
+            result: 'retry',
+            reason: 'verification_inconclusive',
+        });
+
+        mocks.wallet.invoke.verifyCredential.mockRejectedValue(new Error('offline'));
+        await expect(assess()).resolves.toEqual({ result: 'retry', reason: 'verification_threw' });
+    });
+
+    it('agrees with evaluateTranscriptCandidate on every result', async () => {
+        for (const overrides of [
+            {},
+            { senderProfileId: 'someone-else' },
+            { vc: UNSIGNED as unknown as VC },
+        ] as Partial<EvaluateTranscriptCandidateParams>[]) {
+            const { result } = await assess(overrides);
+            await expect(
+                evaluateTranscriptCandidate({
+                    vc: VALID_VC,
+                    senderProfileId: ISSUER_PROFILE_ID,
+                    expectedSenderProfileId: ISSUER_PROFILE_ID,
+                    expectedIssuerDid: ISSUER_DID,
+                    userDid: USER_DID,
+                    requestedAt: REQUESTED_AT,
+                    sentAt: SENT_AFTER_REQUEST,
+                    expectedRequestId: 'req-1',
+                    wallet,
+                    ...overrides,
+                })
+            ).resolves.toBe(result);
+        }
+    });
+});
+
+describe('useTranscriptArrival telemetry', () => {
+    /** Values that identify a student, a request or a credential in these tests. */
+    const IDENTIFYING = [
+        USER_DID,
+        ISSUER_DID,
+        ISSUER_PROFILE_ID,
+        'req-1',
+        'u1',
+        'uri-linked',
+        'uri-real',
+    ];
+
+    const eventsNamed = (name: string): Array<Record<string, unknown>> =>
+        mocks.track.mock.calls
+            .filter(([event]) => event === name)
+            .map(([, payload]) => payload as Record<string, unknown>);
+
+    const params: UseTranscriptArrivalParams = {
+        status: 'requested',
+        issuerDid: ISSUER_DID,
+        issuerProfileId: ISSUER_PROFILE_ID,
+        requestId: 'req-1',
+        requestedAt: REQUESTED_AT,
+        receivedAt: undefined,
+    };
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        // A day after the request, so `since_request` is a fixed bucket.
+        vi.setSystemTime(new Date('2024-01-01T12:00:00.000Z'));
+        localStorage.clear();
+        resetTranscriptArrivalSessionState();
+        mocks.unstableWalletFns = false;
+        mocks.initWallet.mockReset().mockResolvedValue(wallet);
+        mocks.wallet.read.get.mockReset().mockResolvedValue(VALID_VC);
+        mocks.wallet.index.LearnCloud.get
+            .mockReset()
+            .mockImplementation(async ({ uri }: { uri: string }) => [{ id: 'rec', uri }]);
+        mocks.wallet.invoke.verifyCredential
+            .mockReset()
+            .mockResolvedValue({ warnings: [], errors: [] });
+        mocks.wallet.invoke.transcriptsMarkReceived.mockReset().mockResolvedValue(undefined);
+        mocks.wallet.invoke.getReceivedCredentials.mockReset().mockResolvedValue([]);
+        mocks.claimIncomingCredential
+            .mockReset()
+            .mockResolvedValue({ added: true, accepted: true });
+        mocks.track.mockClear();
+        mocks.incomingCredentials.data = undefined;
+    });
+
+    afterEach(() => {
+        // Every payload this suite produced satisfies the privacy schema.
+        for (const [event, payload] of mocks.track.mock.calls) {
+            if (event === 'transcript_arrived') continue;
+            const schema = (TRANSCRIPT_EVENT_SCHEMA as Record<string, Record<string, unknown>>)[
+                event as string
+            ];
+            expect(schema, `unknown transcript event ${String(event)}`).toBeDefined();
+            expectPayloadMatchesSchema(event as string, payload as Record<string, unknown>);
+            const serialized = JSON.stringify(payload);
+            for (const value of IDENTIFYING) expect(serialized).not.toContain(`"${value}"`);
+            expect(serialized).not.toMatch(/did:|urn:|https?:/);
+        }
+        vi.useRealTimers();
+    });
+
+    it('reports a match, its claim, and the scan that found it', async () => {
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+            { uri: 'other', from: 'another-sender', sent: SENT_AFTER_REQUEST },
+        ];
+
+        renderHook(() => useTranscriptArrival(params));
+        await vi.waitFor(() => expect(eventsNamed('transcript_fallback_scan')).toHaveLength(1));
+
+        const [evaluated] = eventsNamed('transcript_candidate_evaluated');
+        expect(evaluated).toEqual({
+            request_ref: expect.stringMatching(/^tr_[0-9a-f]{12}$/),
+            path: 'incoming',
+            result: 'match',
+            reason: 'verified',
+            decision: 'claim',
+            since_request: 'lt_1d',
+        });
+        expect(eventsNamed('transcript_fallback_scan')[0]).toEqual({
+            request_ref: evaluated.request_ref,
+            mode: 'no_link',
+            outcome: 'claimed',
+            reason: 'verified',
+            evaluated_count: 1,
+            skipped_count: 0,
+            since_request: 'lt_1d',
+        });
+    });
+
+    it('counts credentials skipped unread, without reporting each one', async () => {
+        mocks.incomingCredentials.data = [
+            { uri: 'a', from: 'another-sender', sent: SENT_AFTER_REQUEST },
+            { uri: 'b', from: 'another-sender', sent: SENT_AFTER_REQUEST },
+        ];
+
+        renderHook(() => useTranscriptArrival(params));
+        await vi.waitFor(() => expect(eventsNamed('transcript_fallback_scan')).toHaveLength(1));
+        expect(eventsNamed('transcript_candidate_evaluated')).toHaveLength(0);
+        expect(eventsNamed('transcript_fallback_scan')[0]).toMatchObject({
+            outcome: 'nothing_found',
+            evaluated_count: 0,
+            skipped_count: 2,
+        });
+
+        // Rejections are cached, so later empty polls report nothing more.
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(eventsNamed('transcript_fallback_scan')).toHaveLength(1);
+    });
+
+    it('reports the linked delivery: claimed, or rejected with its reason then a fallback scan', async () => {
+        mocks.incomingCredentials.data = [
+            { uri: 'uri-linked', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
+        const linked = renderHook(() =>
+            useTranscriptArrival({ ...params, deliveredCredentialUri: 'uri-linked' })
+        );
+        await vi.waitFor(() => expect(eventsNamed('transcript_linked_outcome')).toHaveLength(1));
+        expect(eventsNamed('transcript_candidate_evaluated')[0]).toMatchObject({
+            path: 'linked',
+            result: 'match',
+        });
+        expect(eventsNamed('transcript_linked_outcome')[0]).toMatchObject({
+            outcome: 'claimed',
+            reason: 'verified',
+        });
+        expect(eventsNamed('transcript_fallback_scan')).toHaveLength(0);
+        linked.unmount();
+
+        resetTranscriptArrivalSessionState();
+        mocks.track.mockClear();
+        mocks.incomingCredentials.data = [
+            { uri: 'uri-linked', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+            { uri: 'uri-real', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
+        mocks.wallet.read.get.mockImplementation(async (uri: string) =>
+            uri === 'uri-linked' ? { ...VALID_VC, type: ['VerifiableCredential'] } : VALID_VC
+        );
+        renderHook(() => useTranscriptArrival({ ...params, deliveredCredentialUri: 'uri-linked' }));
+        await vi.waitFor(() => expect(eventsNamed('transcript_linked_outcome')).toHaveLength(1));
+        expect(eventsNamed('transcript_linked_outcome')[0]).toMatchObject({
+            outcome: 'rejected',
+            reason: 'not_clr',
+        });
+
+        await vi.advanceTimersByTimeAsync(5_000);
+        await vi.waitFor(() =>
+            expect(eventsNamed('transcript_fallback_scan').at(-1)).toMatchObject({
+                mode: 'link_rejected',
+                outcome: 'claimed',
+            })
+        );
+    });
+
+    it('reports an invalid record with its reason and definitive problem', async () => {
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
+        mocks.wallet.invoke.verifyCredential.mockResolvedValue({
+            warnings: [],
+            errors: ['Credential is revoked'],
+        });
+
+        renderHook(() => useTranscriptArrival(params));
+        await vi.waitFor(() => expect(eventsNamed('transcript_fallback_scan')).toHaveLength(1));
+        expect(eventsNamed('transcript_candidate_evaluated')[0]).toMatchObject({
+            result: 'invalid',
+            reason: 'verification_definitive',
+            verification_problem: 'revoked',
+            decision: 'show_invalid',
+        });
+        expect(eventsNamed('transcript_fallback_scan')[0]).toMatchObject({
+            outcome: 'invalid',
+            reason: 'verification_definitive',
+        });
+        expect(getUnconfirmedReason('req-1')).toBe('verification_definitive');
+    });
+
+    it('reports each inconclusive check, then the acceptance after the bounded wait', async () => {
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
+        mocks.wallet.invoke.verifyCredential.mockResolvedValue({
+            warnings: [],
+            errors: ['Unable to resolve DID: did:web host unreachable'],
+        });
+
+        renderHook(() => useTranscriptArrival(params));
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(5_000 + 10_000 + 20_000);
+        await vi.waitFor(() =>
+            expect(mocks.wallet.invoke.transcriptsMarkReceived).toHaveBeenCalled()
+        );
+
+        const decisions = eventsNamed('transcript_candidate_evaluated').map(e => [
+            e.decision,
+            e.inconclusive_attempts,
+        ]);
+        expect(decisions).toEqual([
+            ['wait', 1],
+            ['wait', 2],
+            ['wait', 3],
+            ['claim_after_inconclusive', 4],
+        ]);
+        expect(eventsNamed('transcript_fallback_scan').at(-1)).toMatchObject({
+            outcome: 'claimed',
+            reason: 'accepted_after_inconclusive',
+        });
+    });
+
+    it('reports a failed acknowledgement and its recovery', async () => {
+        mocks.incomingCredentials.data = [
+            { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+        ];
+        mocks.wallet.invoke.transcriptsMarkReceived.mockRejectedValueOnce(new Error('offline'));
+
+        renderHook(() => useTranscriptArrival(params));
+        await vi.waitFor(() => expect(eventsNamed('transcript_mark_received')).toHaveLength(1));
+        expect(eventsNamed('transcript_mark_received')[0]).toMatchObject({
+            outcome: 'failed',
+            attempt: 1,
+        });
+
+        await vi.advanceTimersByTimeAsync(5_000 + 10_000);
+        await vi.waitFor(() => expect(eventsNamed('transcript_mark_received')).toHaveLength(2));
+        expect(eventsNamed('transcript_mark_received')[1]).toMatchObject({
+            outcome: 'recovered',
+            attempt: 2,
+        });
+    });
+
+    it('reports an exhausted poll window once, and again after checkAgain', async () => {
+        mocks.incomingCredentials.data = [];
+        const { result } = renderHook(() => useTranscriptArrival(params));
+        await act(() => vi.advanceTimersByTimeAsync(31 * 60_000));
+        expect(result.current.isPollingExhausted).toBe(true);
+        expect(eventsNamed('transcript_poll_exhausted')).toEqual([
+            {
+                request_ref: expect.stringMatching(/^tr_/),
+                had_link: false,
+                invalid_seen: false,
+                pending_inconclusive_count: 0,
+                since_request: 'lt_1d',
+            },
+        ]);
+
+        // A remount in the same session does not report it again...
+        renderHook(() => useTranscriptArrival(params));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(eventsNamed('transcript_poll_exhausted')).toHaveLength(1);
+
+        // ...but a new window that runs out does.
+        await act(() => result.current.checkAgain());
+        await act(() => vi.advanceTimersByTimeAsync(31 * 60_000));
+        expect(eventsNamed('transcript_poll_exhausted')).toHaveLength(2);
+    });
+
+    it('uses one opaque ref per request, never derived from it', async () => {
+        const first = getTranscriptRequestRef('req-1');
+        expect(getTranscriptRequestRef('req-1')).toBe(first);
+        expect(getTranscriptRequestRef('req-2')).not.toBe(first);
+        resetTranscriptArrivalSessionState();
+        expect(getTranscriptRequestRef('req-1')).not.toBe(first);
     });
 });

@@ -2,6 +2,9 @@ import React from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { getLogger } from 'learn-card-base/logging/logger';
 import { getClrFallbackSummary } from './clrFallbackSummary';
+import { useOptionalTrack } from '../../analytics/useOptionalTrack';
+import { AnalyticsEvents } from '../../analytics/events';
+import { emitTranscriptEvent, toClrFallbackErrorKind } from '../../hooks/transcriptTelemetry';
 import * as m from '../../paraglide/messages.js';
 
 const log = getLogger('clr-renderer');
@@ -81,17 +84,24 @@ export const ClrRenderBoundary: React.FC<ClrRenderBoundaryProps> = ({
     credential,
     resetKeys,
     children,
-}) => (
-    <ErrorBoundary
-        resetKeys={resetKeys}
-        fallbackRender={() => <ClrRenderFallback credential={credential} />}
-        onError={(error, info) => {
-            log.error(CLR_RENDER_FAILED, toReportableClrError(error), {
-                // Component names only; no props or values.
-                componentStack: info.componentStack ?? undefined,
-            });
-        }}
-    >
-        {children}
-    </ErrorBoundary>
-);
+}) => {
+    const track = useOptionalTrack();
+    return (
+        <ErrorBoundary
+            resetKeys={resetKeys}
+            fallbackRender={() => <ClrRenderFallback credential={credential} />}
+            onError={(error, info) => {
+                // Only the error's class, as a closed enum; never its message.
+                emitTranscriptEvent(track, AnalyticsEvents.CLR_VIEWER_FALLBACK_RENDERED, {
+                    error_kind: toClrFallbackErrorKind(error),
+                });
+                log.error(CLR_RENDER_FAILED, toReportableClrError(error), {
+                    // Component names only; no props or values.
+                    componentStack: info.componentStack ?? undefined,
+                });
+            }}
+        >
+            {children}
+        </ErrorBoundary>
+    );
+};

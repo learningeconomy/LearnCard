@@ -16,7 +16,9 @@ import { CLR_RENDER_FAILED } from './ClrRenderBoundary';
 const mocks = vi.hoisted(() => ({
     verify: vi.fn(),
     logError: vi.fn(),
+    track: vi.fn(),
 }));
+vi.mock('../../analytics/useOptionalTrack', () => ({ useOptionalTrack: () => mocks.track }));
 vi.mock('learn-card-base/helpers/walletHelpers', () => ({
     getBespokeLearnCard: async () => ({ invoke: { verifyCredential: mocks.verify } }),
 }));
@@ -120,6 +122,24 @@ describe('CLR render fallback', () => {
             .getAllByRole('listitem')
             .map(item => item.textContent);
         expect(items).toEqual(['Dual Enrollment Writing', 'Geometry', 'Art Studio']);
+        vi.mocked(console.error).mockRestore();
+    });
+
+    it('reports that the fallback rendered with only the error class', () => {
+        mocks.track.mockClear();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        render(
+            <ClrRenderer
+                model={brokenModel()}
+                boost={credential as unknown as VC}
+                options={{ viewer: 'student', surface: ClrTranscriptSurface.Full }}
+            />
+        );
+        expect(screen.getByTestId('clr-render-fallback')).toBeTruthy();
+        expect(mocks.track).toHaveBeenCalledWith('clr_viewer_fallback_rendered', {
+            error_kind: 'type_error',
+        });
+        expect(JSON.stringify(mocks.track.mock.calls)).not.toContain('Sample Student');
         vi.mocked(console.error).mockRestore();
     });
 

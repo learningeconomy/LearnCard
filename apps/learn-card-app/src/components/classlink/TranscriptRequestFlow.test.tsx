@@ -266,6 +266,11 @@ describe('TranscriptRequestFlow', () => {
         renderFlow();
         await ask();
         expect(screen.getByTestId('transcript-flow-unconfirmed')).toBeTruthy();
+        // Reported once, with only enum values and the opaque request ref.
+        expect(mocks.track).toHaveBeenCalledWith('transcript_invalid_record_shown', {
+            request_ref: expect.stringMatching(/^tr_[0-9a-f]{12}$/),
+            surface: 'request_flow',
+        });
         expect(
             screen.getByText(
                 "We received a record from your school but couldn't confirm it. Contact your school or try again."

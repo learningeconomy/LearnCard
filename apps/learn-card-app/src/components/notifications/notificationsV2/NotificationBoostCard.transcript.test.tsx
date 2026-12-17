@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => ({
     claimIncomingCredential: vi.fn(),
     evaluateTranscriptCandidate: vi.fn(),
     noteUnconfirmedTranscript: vi.fn(),
+    track: vi.fn(),
     markReceived: vi.fn(),
     invalidateQueries: vi.fn(),
     wallet: undefined as unknown,
@@ -83,8 +84,21 @@ vi.mock('./NotificationCardContainer', () => ({ NOTIFICATION_TYPES: {} }));
 vi.mock('./notificationDuplicateLookup', () => ({
     getNotificationDuplicateLookup: () => undefined,
 }));
+/** Reason codes the real assessment gives for each result, so telemetry sees real values. */
+const REASON_FOR_RESULT = {
+    match: 'verified',
+    reject: 'request_id_mismatch',
+    invalid: 'subject_mismatch',
+    retry: 'verification_inconclusive',
+} as const;
+vi.mock('../../../analytics/useOptionalTrack', () => ({ useOptionalTrack: () => mocks.track }));
 vi.mock('../../../hooks/useTranscriptArrival', () => ({
-    evaluateTranscriptCandidate: mocks.evaluateTranscriptCandidate,
+    assessTranscriptCandidate: async (params: unknown) => {
+        const result = (await mocks.evaluateTranscriptCandidate(
+            params
+        )) as keyof typeof REASON_FOR_RESULT;
+        return { result, reason: REASON_FOR_RESULT[result] };
+    },
     noteUnconfirmedTranscript: mocks.noteUnconfirmedTranscript,
     getTranscriptPendingReceivedKey: (did: string, id: string) => `pending:${did}:${id}`,
 }));
@@ -119,6 +133,7 @@ vi.mock('learn-card-base', () => ({
 
 import NotificationBoostCard from './NotificationBoostCard';
 import { claimTranscriptOnce, resetTranscriptClaims } from '../../../hooks/transcriptClaim';
+import { expectPayloadMatchesSchema } from '../../../hooks/transcriptTelemetry.testUtils';
 
 const TRANSCRIPT_VC = { type: ['VerifiableCredential', 'ClrCredential'], issuer: ISSUER_DID };
 
@@ -339,7 +354,23 @@ describe('NotificationBoostCard claim deep link', () => {
         await waitFor(() =>
             expect(mocks.replace).toHaveBeenCalledWith('/school-connect?view=transcript')
         );
-        expect(mocks.noteUnconfirmedTranscript).toHaveBeenCalledWith('req-1', CRED_URI);
+        expect(mocks.noteUnconfirmedTranscript).toHaveBeenCalledWith(
+            'req-1',
+            CRED_URI,
+            'subject_mismatch'
+        );
+        // The decision is reported with enum values only: no URI, DID or request ID.
+        expect(mocks.track).toHaveBeenCalledWith('transcript_candidate_evaluated', {
+            request_ref: expect.stringMatching(/^tr_[0-9a-f]{12}$/),
+            path: 'notification',
+            result: 'invalid',
+            reason: 'subject_mismatch',
+            decision: 'show_invalid',
+            since_request: expect.any(String),
+        });
+        const [[event, payload]] = mocks.track.mock.calls;
+        expectPayloadMatchesSchema(event, payload);
+        expect(JSON.stringify(payload)).not.toMatch(/req-1|did:|lc:/);
         expect(mocks.newModal).not.toHaveBeenCalled();
         expect(mocks.claimIncomingCredential).not.toHaveBeenCalled();
         expect(mocks.markReceived).not.toHaveBeenCalled();
