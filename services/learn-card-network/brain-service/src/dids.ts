@@ -219,7 +219,13 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
                 );
             }
         } catch (e) {
-            console.error(e);
+            console.error(
+                JSON.stringify({
+                    event: 'did_document_key_assembly_failed',
+                    stage: 'signing_authorities',
+                })
+            );
+            return reply.status(503).send();
         }
 
         let finalDoc = { ...replacedDoc, controller: profile.did };
@@ -319,7 +325,10 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
                 );
             }
         } catch (error) {
-            console.error(error);
+            console.error(
+                JSON.stringify({ event: 'did_document_key_assembly_failed', stage: 'managers' })
+            );
+            return reply.status(503).send();
         }
 
         const extraMetadata = await getDidMetadataForProfile(profileId);
@@ -443,7 +452,13 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
                 })
             );
         } catch (e) {
-            console.error(e);
+            console.error(
+                JSON.stringify({
+                    event: 'did_document_key_assembly_failed',
+                    stage: 'app_signing_authorities',
+                })
+            );
+            return reply.status(503).send();
         }
 
         let finalDoc: DidDocument = { ...replacedDoc, controller: authorityDid };

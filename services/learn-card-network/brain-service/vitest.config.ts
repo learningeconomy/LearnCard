@@ -56,6 +56,7 @@ export default createVitestConfig(brainServicePreset, {
             'src/helpers/notification-delivery-boundary.helpers.test.ts',
             'src/helpers/inbox-batch-http.helpers.test.ts',
             'src/cache/atomic-counter.test.ts',
+            'src/dids-cache.test.ts',
             'src/helpers/credential-refresh-auth.helpers.test.ts',
             'src/helpers/delegate-auth-grant.helpers.test.ts',
             'src/helpers/delegate-auth-grant.schema.test.ts',

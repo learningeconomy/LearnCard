@@ -106,10 +106,10 @@ const clearProfileDidDocumentCache = async (profileId: string): Promise<void> =>
 
     try {
         await redis.connect();
-        await redis.del(`did-doc:${profileId}`);
+        await redis.del(`profile-did-doc-v2:${profileId}`);
     } catch {
         console.warn(
-            `Could not clear did-doc:${profileId} at ${REDIS_HOST}:${REDIS_PORT}; delete that Redis key manually, or restart the brain service if it uses an in-memory cache.`
+            `Could not clear profile-did-doc-v2:${profileId} at ${REDIS_HOST}:${REDIS_PORT}; delete that Redis key manually, or restart the brain service if it uses an in-memory cache.`
         );
     } finally {
         redis.disconnect();
