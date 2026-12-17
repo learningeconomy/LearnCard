@@ -264,7 +264,7 @@ describe('message host impressions', () => {
             const { onEvent } = await start([{ anchor: 'missing', title: 'Missing' }]);
             expect(screen.queryByRole('dialog')).toBeNull();
             await act(async () => {
-                await vi.advanceTimersByTimeAsync(3000);
+                await vi.advanceTimersByTimeAsync(20_000);
             });
             expect(screen.queryByText('Skip')).toBeNull();
             expect(getMessageLastSeen('tour', 'alice')).toBeFalsy();
@@ -277,7 +277,7 @@ describe('message host impressions', () => {
                 [inAppMessageValidator.parse({ id: 'next', title: 'Another message' })]
             );
             await act(async () => {
-                await vi.advanceTimersByTimeAsync(3000);
+                await vi.advanceTimersByTimeAsync(20_000);
             });
             expect(screen.getByText('Another message')).toBeTruthy();
             expect(getMessageLastSeen('tour', 'alice')).toBeFalsy();
@@ -289,7 +289,7 @@ describe('message host impressions', () => {
                 if (action === 'Skip') fireEvent.click(screen.getByText('Skip'));
                 else fireEvent.keyDown(window, { key: 'Escape' });
                 await act(async () => {
-                    await vi.advanceTimersByTimeAsync(3000);
+                    await vi.advanceTimersByTimeAsync(20_000);
                 });
                 expect(screen.queryByText('Skip')).toBeNull();
                 expect(onEvent).not.toHaveBeenCalled();
@@ -416,6 +416,12 @@ describe('message host impressions', () => {
             expect(router.location.pathname).toBe('/launchpad');
             await act(async () => {
                 await vi.advanceTimersByTimeAsync(3200);
+            });
+            expect(screen.getByRole('status').textContent).toBe('Cargando…');
+            expect(screen.queryByText('Last')).toBeNull();
+            expect(activate).not.toHaveBeenCalled();
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(17_000);
             });
             expect(screen.getByText('3 of 3')).toBeTruthy();
             expect(screen.getByText('Last')).toBeTruthy();
