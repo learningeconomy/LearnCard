@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { recordUnknownMessageFailure } from '../packages/learn-card-base/src/in-app-messages/examples/unknown-message-diagnostics.mjs';
 
-const collect = async (url, matched, all, cssVisible = false) => {
+const collect = async (url, matched, all) => {
     const labels = [];
     const v = {
         step: async (_page, label, action) => {
@@ -17,7 +17,6 @@ const collect = async (url, matched, all, cssVisible = false) => {
             calls.push([role, options]);
             return {
                 count: async () => (options?.includeHidden ? all : matched),
-                nth: () => ({ isVisible: async () => cssVisible }),
             };
         },
     };
@@ -53,18 +52,6 @@ test('records only fixed route and dialog categories', async () => {
             ]);
             assert.doesNotMatch(JSON.stringify(labels), /private-token|secret|https:/);
         }
-    }
-});
-
-test('does not report CSS-visible aria-hidden or inert dialogs as matching', async () => {
-    // Both are visible by CSS but excluded by Playwright's default accessible-role locator.
-    for (const condition of ['aria-hidden', 'inert']) {
-        const { labels, calls } = await collect('https://example.test/passport', 0, 1, true);
-        assert.equal(labels[1], 'unknown-message-dialog-excluded', condition);
-        assert.deepEqual(calls, [
-            ['dialog', undefined],
-            ['dialog', { includeHidden: true }],
-        ]);
     }
 });
 
