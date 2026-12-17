@@ -917,8 +917,7 @@ log.info('User consent records:', userConsentData.records);`,
 
                 <button
                     onClick={onComplete}
-                    disabled={templates.length === 0}
-                    className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-indigo-500 text-white rounded-xl font-medium hover:bg-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-indigo-500 text-white rounded-xl font-medium hover:bg-indigo-600 transition-colors"
                 >
                     {m['developerPortal.guides.consentFlow.sendCredentialsStep.continueButton']()}
                     <ArrowRight className="w-4 h-4" />
@@ -1308,7 +1307,9 @@ const ConsentFlowGuide: React.FC<GuideProps> = ({ selectedIntegration }) => {
                         m['developerPortal.guides.consentFlow.goLive.completedItems0'](),
                         m['developerPortal.guides.consentFlow.goLive.completedItems1'](),
                         m['developerPortal.guides.consentFlow.goLive.completedItems2'](),
-                        m['developerPortal.guides.consentFlow.goLive.completedItems3'](),
+                        ...(templates.length > 0
+                            ? [m['developerPortal.guides.consentFlow.goLive.completedItems3']()]
+                            : []),
                         m['developerPortal.guides.consentFlow.goLive.completedItems4'](),
                     ]}
                     title={m['developerPortal.guides.consentFlow.goLive.title']()}
