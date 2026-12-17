@@ -291,7 +291,12 @@ const certificationVerdict = (credential: ClrJsonObject, result: VerificationChe
         credential,
         result
     );
-    if (proof === 'invalid' || lifecycle === 'revoked' || lifecycle === 'suspended' || validity)
+    if (
+        proof === 'invalid' ||
+        lifecycle === 'revoked' ||
+        lifecycle === 'suspended' ||
+        validity === 'expired'
+    )
         return 'failed';
     return proof === 'verified' && lifecycle !== 'unavailable' && !result.errors.length
         ? 'verified'
@@ -340,11 +345,15 @@ export const classifyClrVerification = (
         : result.checks.includes('proof') && !proofErrors.length && !result.warnings.length
           ? 'verified'
           : 'unavailable';
+    const startDate = credential.validFrom ?? credential.issuanceDate;
     return {
         ...initial,
         proof,
         lifecycle,
         validity,
+        ...(validity === 'not-yet-valid' && typeof startDate === 'string'
+            ? { validFrom: startDate }
+            : {}),
         checks: result.checks,
         warnings: result.warnings,
         errors: result.errors,
@@ -369,16 +378,20 @@ export const isClrPublisherVerified = (snapshot?: ClrVerificationSnapshot): bool
         snapshot?.complete &&
         snapshot.outer.proof === 'verified' &&
         snapshot.outer.lifecycle !== 'revoked' &&
-        !snapshot.outer.validity &&
+        snapshot.outer.validity !== 'expired' &&
         snapshot.outer.lifecycle !== 'suspended' &&
         snapshot.outer.lifecycle !== 'unavailable'
     );
 
-/** Whether this occurrence and all signed descendants have a complete, attributable all-clear. */
+/**
+ * Whether this occurrence and all signed descendants have a complete, attributable all-clear.
+ * A start date still in the future does not count against it: the signature is still checked,
+ * and the date is shown as a neutral note (some issuers set it from term or course dates).
+ */
 export const isClrRecordConfirmed = (node: ClrCredentialVerification): boolean =>
     node.proof === 'verified' &&
     node.lifecycle !== 'revoked' &&
-    !node.validity &&
+    node.validity !== 'expired' &&
     node.lifecycle !== 'suspended' &&
     node.lifecycle !== 'unavailable' &&
     node.binding !== 'mismatch' &&

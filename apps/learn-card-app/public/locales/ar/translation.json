@@ -11238,6 +11238,7 @@
         "signatureUnconfirmed": "تعذر تأكيد التوقيع",
         "credentialExpired": "منتهي الصلاحية",
         "notYetValid": "غير صالح بعد",
+        "validFromDate": "صالح اعتبارًا من {{date}}",
         "recordsExpired": "السجلات منتهية الصلاحية: {{count}}",
         "recordsNotYetValid": "السجلات غير الصالحة بعد: {{count}}",
         "revoked": "ملغاة",
