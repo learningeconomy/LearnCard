@@ -423,7 +423,7 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
             replacedDoc.verificationMethod[0].controller = did;
         }
 
-        let saDocs: Record<string, any>[] = [];
+        let saDocs: Record<string, any>[];
         try {
             const additionalSigningAuthorities = signingAuthorities.filter(
                 sa =>
