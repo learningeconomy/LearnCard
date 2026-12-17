@@ -7,11 +7,19 @@ import {
 } from '@accesslayer/recognition/personal-template';
 import { getBoostUri } from '@helpers/boost.helpers';
 import { neogma } from '@instance';
+import { modelSchemaInitialization } from '@models';
 
 import { getUser } from './helpers/getClient';
 
 describe('personal recognition template persistence', () => {
-    it('keeps a save replay private to the stable profile and outside the Boost graph', async () => {
+    it('keeps concurrent saves private to the stable profile and outside the Boost graph', async () => {
+        await modelSchemaInitialization;
+        const constraint = await neogma.queryRunner.run(
+            'SHOW CONSTRAINTS YIELD name WHERE name = $name RETURN name',
+            { name: 'personal_recognition_template_id_unique' }
+        );
+        expect(constraint.records).toHaveLength(1);
+
         const first = await getUser('a'.repeat(64));
         const second = await getUser('b'.repeat(64));
         const initialHandle = 'template-owner';
@@ -31,12 +39,16 @@ describe('personal recognition template persistence', () => {
         await expect(
             saveOwnedPersonalRecognitionTemplate({ ...owner, did: secondDid }, templateId, template)
         ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        const receipt = { templateId, template };
         await expect(
-            saveOwnedPersonalRecognitionTemplate(owner, templateId, template)
-        ).resolves.toEqual({
-            templateId,
-            template,
-        });
+            Promise.all([
+                saveOwnedPersonalRecognitionTemplate(owner, templateId, template),
+                saveOwnedPersonalRecognitionTemplate(owner, templateId, template),
+            ])
+        ).resolves.toEqual([receipt, receipt]);
+        await expect(
+            listOwnedPersonalRecognitionTemplates(owner, { templateId, limit: 2 })
+        ).resolves.toEqual([receipt]);
         await expect(
             saveOwnedPersonalRecognitionTemplate(owner, templateId, {
                 ...template,

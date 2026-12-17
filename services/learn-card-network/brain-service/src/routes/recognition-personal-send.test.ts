@@ -228,37 +228,72 @@ describe('confirmed personal badge delivery', () => {
         expect(deps.sendBoost).not.toHaveBeenCalled();
     });
 
-    it('recovers the same saved template when the confirmation receipt write was interrupted', async () => {
+    it('retries the same template save after a graph write failure', async () => {
         enableTemplates();
         const api = caller();
         const proposal = await api.prepareTemplate({ template });
-        const quotaExceeded = new TRPCError({ code: 'TOO_MANY_REQUESTS' });
-        deps.enforceRateLimits.mockResolvedValueOnce(undefined).mockRejectedValue(quotaExceeded);
-        const kv = deps.getRecognitionOAuthKv();
-        vi.spyOn(kv, 'set').mockRejectedValueOnce(new Error('interrupted receipt write'));
+        deps.saveOwnedPersonalRecognitionTemplate.mockRejectedValueOnce(
+            new Error('interrupted template write')
+        );
+
         await expect(api.saveTemplate(confirmation(proposal))).rejects.toMatchObject({
             code: 'INTERNAL_SERVER_ERROR',
         });
-        deps.listOwnedPersonalRecognitionTemplates.mockResolvedValueOnce([
-            { templateId: proposal.proposalId, template },
-        ]);
         await expect(api.saveTemplate(confirmation(proposal))).resolves.toEqual({
             templateId: proposal.proposalId,
             template,
         });
-        expect(deps.listOwnedPersonalRecognitionTemplates).toHaveBeenCalledWith(sender, {
-            templateId: proposal.proposalId,
-            limit: 1,
+        expect(deps.saveOwnedPersonalRecognitionTemplate.mock.calls).toEqual([
+            [sender, proposal.proposalId, template],
+            [sender, proposal.proposalId, template],
+        ]);
+        expect(deps.enforceRateLimitOnce).toHaveBeenCalledTimes(2);
+        expect(deps.enforceRateLimitOnce).toHaveBeenNthCalledWith(
+            1,
+            {
+                key: `recognitionPersonalTemplateSave|${sender.profileId}`,
+                limit: 10,
+                windowSeconds: 24 * 60 * 60,
+                description: 'personal badge template saves for this account',
+            },
+            proposal.proposalId,
+            24 * 60 * 60
+        );
+        expect(deps.enforceRateLimitOnce.mock.calls[1]).toEqual(
+            deps.enforceRateLimitOnce.mock.calls[0]
+        );
+    });
+
+    it('recovers the same saved template when the confirmation receipt write was interrupted', async () => {
+        enableTemplates();
+        const api = caller();
+        const proposal = await api.prepareTemplate({ template });
+        const kv = deps.getRecognitionOAuthKv();
+        vi.spyOn(kv, 'set').mockRejectedValueOnce(new Error('interrupted receipt write'));
+
+        await expect(api.saveTemplate(confirmation(proposal))).rejects.toMatchObject({
+            code: 'INTERNAL_SERVER_ERROR',
         });
-        expect(deps.saveOwnedPersonalRecognitionTemplate).toHaveBeenCalledTimes(1);
-        expect(deps.enforceRateLimits).toHaveBeenCalledTimes(2);
+        const result = { templateId: proposal.proposalId, template };
+        await expect(api.saveTemplate(confirmation(proposal))).resolves.toEqual(result);
+        await expect(api.saveTemplate(confirmation(proposal))).resolves.toEqual(result);
+        expect(deps.saveOwnedPersonalRecognitionTemplate.mock.calls).toEqual([
+            [sender, proposal.proposalId, template],
+            [sender, proposal.proposalId, template],
+        ]);
+        expect(deps.enforceRateLimitOnce.mock.calls).toHaveLength(2);
+        expect(deps.enforceRateLimitOnce.mock.calls[1]).toEqual(
+            deps.enforceRateLimitOnce.mock.calls[0]
+        );
     });
 
     it('allows retrying the same confirmed save after a pre-write quota rejection', async () => {
         enableTemplates();
         const api = caller();
         const proposal = await api.prepareTemplate({ template });
-        deps.enforceRateLimits.mockRejectedValueOnce(new TRPCError({ code: 'TOO_MANY_REQUESTS' }));
+        deps.enforceRateLimitOnce.mockRejectedValueOnce(
+            new TRPCError({ code: 'TOO_MANY_REQUESTS' })
+        );
         await expect(api.saveTemplate(confirmation(proposal))).rejects.toMatchObject({
             code: 'TOO_MANY_REQUESTS',
         });

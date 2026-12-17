@@ -100,7 +100,6 @@ const proposalKey = (id: string): string => `personal-send:proposal:${id}`;
 const attemptKey = (id: string): string => `personal-send:attempt:${id}`;
 const receiptKey = (id: string): string => `personal-send:receipt:${id}`;
 const templateProposalKey = (id: string): string => `personal-template:proposal:${id}`;
-const templateAttemptKey = (id: string): string => `personal-template:attempt:${id}`;
 const templateReceiptKey = (id: string): string => `personal-template:receipt:${id}`;
 const readRecord = <T>(value: string | null, schema: z.ZodType<T>): T | undefined =>
     value === null ? undefined : schema.parse(JSON.parse(value));
@@ -116,11 +115,6 @@ const unknownResult = () =>
     });
 const templateUnavailable = () =>
     new TRPCError({ code: 'NOT_FOUND', message: 'This personal badge template is unavailable.' });
-const templateSavePending = () =>
-    new TRPCError({
-        code: 'CONFLICT',
-        message: 'The template save could not be confirmed yet. Try this preview again.',
-    });
 const requireTemplateAccess = (templatesEnabled: boolean): void => {
     if (!templatesEnabled) {
         throw new TRPCError({
@@ -221,7 +215,6 @@ const isConfirmationFor = (
     timingSafeEqual(Buffer.from(record.tokenDigest, 'hex'), Buffer.from(digest(token), 'hex'));
 
 type Template = z.infer<typeof RecognitionPersonalTemplateValidator>;
-type TemplateReceipt = z.infer<typeof RecognitionPersonalTemplateReceiptValidator>;
 
 const isApprovedArtwork = (image?: string): boolean => {
     if (!image) return true;
@@ -309,6 +302,12 @@ export const recognitionPersonalSendRouter = t.router({
             requireTemplateAccess(templatesEnabled);
             const matches = (record: z.infer<typeof confirmationBinding>): boolean =>
                 isConfirmationFor(record, grantId, sender, ctx.domain, token);
+            // Saving writes the receipt before removing the proposal. Read in this order
+            // so a concurrent completion can still return its receipt.
+            const proposal = readRecord(
+                await kv.get(templateProposalKey(proposalId)),
+                templateProposalRecord
+            );
             const previous = readRecord(
                 await kv.get(templateReceiptKey(proposalId)),
                 templateReceiptRecord
@@ -318,48 +317,28 @@ export const recognitionPersonalSendRouter = t.router({
                 requireApprovedArtwork(previous.receipt.template.image);
                 return previous.receipt;
             }
-            const proposal = readRecord(
-                await kv.get(templateProposalKey(proposalId)),
-                templateProposalRecord
-            );
             if (!proposal || !matches(proposal)) throw templateUnavailable();
             requireApprovedArtwork(proposal.template.image);
 
-            let result: TemplateReceipt;
-            if (
-                await kv.setIfAbsent(templateAttemptKey(proposalId), 'started', RECEIPT_TTL_SECONDS)
-            ) {
-                try {
-                    await enforceRateLimits([
-                        {
-                            key: `recognitionPersonalTemplateSave|${sender.profileId}`,
-                            limit: 10,
-                            windowSeconds: 24 * 60 * 60,
-                            description: 'personal badge template saves for this account',
-                        },
-                    ]);
-                    requireTemplateAccess((await requirePersonalSend(ctx)).templatesEnabled);
-                } catch (error) {
-                    // The attempt has not written a template yet. A later retry can try again.
-                    await kv.delete(templateAttemptKey(proposalId));
-                    throw error;
-                }
-                result = await saveOwnedPersonalRecognitionTemplate(
-                    sender,
-                    proposalId,
-                    proposal.template
-                );
-            } else {
-                // The save and its Redis receipt are separate writes. Find the owner’s
-                // persisted template when the confirmation response was interrupted.
-                const [saved] = await listOwnedPersonalRecognitionTemplates(sender, {
-                    templateId: proposalId,
-                    limit: 1,
-                });
-                if (!saved) throw templateSavePending();
-                requireApprovedArtwork(saved.template.image);
-                result = saved;
-            }
+            await enforceRateLimitOnce(
+                {
+                    key: `recognitionPersonalTemplateSave|${sender.profileId}`,
+                    limit: 10,
+                    windowSeconds: 24 * 60 * 60,
+                    description: 'personal badge template saves for this account',
+                },
+                proposalId,
+                RECEIPT_TTL_SECONDS
+            );
+            requireTemplateAccess((await requirePersonalSend(ctx)).templatesEnabled);
+            // The graph upserts the same immutable, owner-bound design on each attempt,
+            // including when a previous write succeeded and its response was lost.
+            const result = await saveOwnedPersonalRecognitionTemplate(
+                sender,
+                proposalId,
+                proposal.template
+            );
+            requireApprovedArtwork(result.template.image);
             await kv.set(
                 templateReceiptKey(proposalId),
                 JSON.stringify({
