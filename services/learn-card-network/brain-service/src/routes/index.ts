@@ -298,9 +298,11 @@ export const createContext = async (
 
             const learnCard = await getEmptyLearnCard();
 
-            // Only the API Gateway event carries a trusted transport request ID.
+            // The REST shim copies this from the gateway context, never a client header.
             const requestId =
-                'event' in options ? options.event.requestContext?.requestId : undefined;
+                'event' in options
+                    ? options.event.requestContext?.requestId
+                    : (options.req as { lcRequestId?: unknown }).lcRequestId;
             const result = await verifyPresentationWithDiagnostics(
                 () => learnCard.invoke.verifyPresentation(jwt, { proofFormat: 'jwt' }),
                 typeof requestId === 'string' && /^[A-Za-z0-9_=-]{1,128}$/.test(requestId)

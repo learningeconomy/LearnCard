@@ -112,6 +112,8 @@ const createRequestFromEvent = (event: AWSAPIGatewayEvent): IncomingMessage => {
         },
         // Set the parsed body directly
         body: parsedBody,
+        // Server-provided context, never derived from client-controlled headers.
+        lcRequestId: event.requestContext?.requestId,
         // Add required methods for incomingMessageToRequest
         once: () => {},
         on: () => {},
