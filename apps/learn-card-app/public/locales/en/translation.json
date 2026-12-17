@@ -269,7 +269,11 @@
             "body": "We received a record from your school but couldn't confirm it. Contact your school or try again.",
             "banner": "We couldn't confirm the record from your school"
         },
-        "retrying": "We're getting your transcript from your school. We'll let you know."
+        "retrying": "We're getting your transcript from your school. We'll let you know.",
+        "addedToPassportToast": "Your transcript was added to your Passport.",
+        "checking": "Checking…",
+        "notHereYet": "Not here yet. We'll keep watching.",
+        "staleRequestAgain": "Still nothing after a day? Your school may not have sent it yet. You can ask for it again."
     },
     "consentUpdate": {
         "summary": {

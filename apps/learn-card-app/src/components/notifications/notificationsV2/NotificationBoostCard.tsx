@@ -48,8 +48,9 @@ import { useGetVCInfo } from 'learn-card-base';
 import * as m from '../../../paraglide/messages.js';
 import { getNotificationDuplicateLookup } from './notificationDuplicateLookup';
 import {
+    evaluateTranscriptCandidate,
     getTranscriptPendingReceivedKey,
-    isMatchingTranscript,
+    noteUnconfirmedTranscript,
 } from '../../../hooks/useTranscriptArrival';
 import { claimTranscriptOnce } from '../../../hooks/transcriptClaim';
 import { ensureTranscriptInWallet } from '../../../hooks/ensureTranscriptInWallet';
@@ -374,7 +375,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
             try {
                 const wallet = await initWallet();
                 const userDid = wallet.id.did();
-                const isMatch = await isMatchingTranscript({
+                const result = await evaluateTranscriptCandidate({
                     vc: resolvedCred,
                     senderProfileId,
                     expectedSenderProfileId: issuerProfileId,
@@ -386,7 +387,18 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                     expectedRequestId: requestId,
                     wallet,
                 });
-                if (!isMatch) {
+                if (result === 'invalid' || result === 'retry') {
+                    // It is the school's answer to this request, so the transcript card is
+                    // the place for it, not the generic claim screen: an invalid record is
+                    // explained there with a way to ask again, and an inconclusive one is
+                    // re-checked and added on the card's bounded schedule.
+                    if (result === 'invalid') noteUnconfirmedTranscript(requestId, credentialUri);
+                    navigate('/school-connect?view=transcript', { replace: true });
+                    return;
+                }
+                if (result !== 'match') {
+                    // From the school, but not this request's transcript (another request, or
+                    // sent before it): the student reviews it like any other credential.
                     openClaimModalRef.current();
                     return;
                 }
@@ -430,6 +442,10 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                     queryClient.invalidateQueries({ queryKey: ['transcriptStatus'] }),
                     queryClient.invalidateQueries({ queryKey: ['useGetCredentials'] }),
                 ]);
+                presentToast(m['transcriptOptIn.addedToPassportToast'](), {
+                    type: ToastTypeEnum.Success,
+                    hasDismissButton: true,
+                });
                 navigate('/school-connect?view=transcript', { replace: true });
             } catch (error) {
                 log.error('transcript.auto-claim.failed', error);

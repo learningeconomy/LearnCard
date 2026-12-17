@@ -133,6 +133,16 @@ const getRejectedUris = (requestId: string): Set<string> => {
 export const getTranscriptPendingReceivedKey = (userDid: string, requestId: string): string =>
     `transcript_pending_received:${userDid}:${requestId}`;
 
+/**
+ * Records that `uri` is a record the school sent for `requestId` that failed definitively
+ * (`evaluateTranscriptCandidate` returned `invalid`) when a one-shot path such as a notification
+ * tap found it, so every mounted transcript card says so without re-reading it.
+ */
+export const noteUnconfirmedTranscript = (requestId: string, uri: string): void => {
+    getRejectedUris(requestId).add(uri);
+    getInvalidUris(requestId).add(uri);
+};
+
 /** Test-only: clears the per-session polling window, rejection and claim state. */
 export const resetTranscriptArrivalSessionState = (): void => {
     pollWindowStartedAt.clear();

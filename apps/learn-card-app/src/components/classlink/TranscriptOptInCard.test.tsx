@@ -551,6 +551,130 @@ describe('TranscriptOptInCard', () => {
         expect(screen.getByTestId('transcript-optin-stale')).toBeTruthy();
     });
 
+    describe('manual checks', () => {
+        const waiting = (requestedAgoMs = 0, requestId = 'r1'): void => {
+            mocks.latest = {
+                status: 'requested',
+                requestId,
+                requestedAt: new Date(Date.now() - requestedAgoMs).toISOString(),
+            };
+        };
+
+        it('shows that Check now is working, then says nothing has arrived yet', async () => {
+            let finish: () => void = () => undefined;
+            mocks.checkAgain.mockReturnValueOnce(new Promise<void>(resolve => (finish = resolve)));
+            waiting();
+            render(<TranscriptOptInCard source="wallet" />);
+
+            const button = screen.getByTestId('transcript-optin-check-now') as HTMLButtonElement;
+            fireEvent.click(button);
+            expect(mocks.checkAgain).toHaveBeenCalledTimes(1);
+            expect(mocks.refetchStatus).toHaveBeenCalledTimes(1);
+            expect(button.disabled).toBe(true);
+            expect(button.getAttribute('aria-busy')).toBe('true');
+            expect(button.textContent).toBe('Checking…');
+            // A second tap while checking is ignored.
+            fireEvent.click(button);
+            expect(mocks.checkAgain).toHaveBeenCalledTimes(1);
+
+            await act(async () => finish());
+            const notYet = await screen.findByTestId(
+                'transcript-optin-not-here-yet',
+                {},
+                { timeout: 3000 }
+            );
+            expect(notYet.getAttribute('role')).toBe('status');
+            expect(notYet.textContent).toBe("Not here yet. We'll keep watching.");
+            expect(button.disabled).toBe(false);
+            expect(button.textContent).toBe('Check now');
+        });
+
+        it('treats a failed check as not here yet rather than an error', async () => {
+            mocks.checkAgain.mockRejectedValueOnce(new Error('offline'));
+            mocks.refetchStatus.mockRejectedValueOnce(new Error('offline'));
+            waiting(TRANSCRIPT_STALE_AFTER_MS + 1000);
+            render(<TranscriptOptInCard source="wallet" />);
+            fireEvent.click(screen.getByTestId('transcript-optin-check-again'));
+            expect(
+                await screen.findByTestId('transcript-optin-not-here-yet', {}, { timeout: 3000 })
+            ).toBeTruthy();
+        });
+
+        it('forgets the last check when a new request replaces the old one', async () => {
+            waiting();
+            const view = render(<TranscriptOptInCard source="wallet" />);
+            fireEvent.click(screen.getByTestId('transcript-optin-check-now'));
+            await screen.findByTestId('transcript-optin-not-here-yet', {}, { timeout: 3000 });
+
+            waiting(0, 'r2');
+            view.rerender(<TranscriptOptInCard source="wallet" />);
+            await waitFor(() =>
+                expect(screen.queryByTestId('transcript-optin-not-here-yet')).toBeNull()
+            );
+        });
+
+        it('offers to request again once a day has passed with nothing', async () => {
+            mocks.request.mockResolvedValue({
+                status: 'requested',
+                requestId: 'r2',
+                requestedAt: new Date().toISOString(),
+            });
+            waiting(TRANSCRIPT_STALE_AFTER_MS + 1000);
+            render(<TranscriptOptInCard source="wallet" />);
+            expect(screen.getByTestId('transcript-optin-stale-request')).toBeTruthy();
+            // Consent stays behind an explicit choice, so the waiting state is not a form.
+            expect(screen.queryByTestId('transcript-optin-submit')).toBeNull();
+
+            fireEvent.click(screen.getByTestId('transcript-optin-stale-request-reveal'));
+            fireEvent.click(screen.getByRole('checkbox'));
+            fireEvent.click(screen.getByTestId('transcript-optin-submit'));
+            await waitFor(() =>
+                expect(mocks.request).toHaveBeenCalledExactlyOnceWith({ replaceRequestId: 'r1' })
+            );
+        });
+
+        it('asks to reconnect before a stale request again when ClassLink auth aged out', () => {
+            mocks.reason = 'reauth_required';
+            waiting(TRANSCRIPT_STALE_AFTER_MS + 1000);
+            render(<TranscriptOptInCard source="wallet" />);
+            fireEvent.click(screen.getByTestId('transcript-optin-stale-request-reveal'));
+            expect(screen.getByTestId('transcript-optin-reauth')).toBeTruthy();
+            expect(screen.queryByTestId('transcript-optin-submit')).toBeNull();
+        });
+
+        it('does not offer a stale request again before a day, or while the server retries', () => {
+            mocks.isPollingExhausted = true;
+            waiting();
+            const view = render(<TranscriptOptInCard source="wallet" />);
+            expect(screen.getByTestId('transcript-optin-stale')).toBeTruthy();
+            expect(screen.queryByTestId('transcript-optin-stale-request')).toBeNull();
+            view.unmount();
+
+            mocks.latest = {
+                status: 'requested',
+                requestId: 'r1',
+                requestedAt: new Date(Date.now() - TRANSCRIPT_STALE_AFTER_MS - 1000).toISOString(),
+                retrying: true,
+            };
+            render(<TranscriptOptInCard source="wallet" />);
+            expect(screen.queryByTestId('transcript-optin-stale-request')).toBeNull();
+        });
+
+        it('points a long-unadded delivery to notifications as well as Check again', () => {
+            mocks.isPollingExhausted = true;
+            mocks.latest = {
+                status: 'requested',
+                requestId: 'r1',
+                requestedAt: new Date().toISOString(),
+                deliveredAt: new Date().toISOString(),
+                deliveredCredentialUri: 'lc:network:example:credential:1',
+            };
+            render(<TranscriptOptInCard source="wallet" />);
+            fireEvent.click(screen.getByTestId('transcript-optin-open-notifications'));
+            expect(mocks.push).toHaveBeenCalledWith('/notifications');
+        });
+    });
+
     describe('with a delivery estimate from the school', () => {
         const pending = (requestedAgoMs: number, expectedInMs: number): Latest => {
             const now = Date.now();

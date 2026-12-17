@@ -116,6 +116,7 @@ import {
     evaluateTranscriptCandidate,
     getEchoedRequestIds,
     isMatchingTranscript,
+    noteUnconfirmedTranscript,
     resetTranscriptArrivalSessionState,
     useTranscriptArrival,
 } from './useTranscriptArrival';
@@ -1017,6 +1018,16 @@ describe('useTranscriptArrival', () => {
             const second = renderHook(() => useTranscriptArrival(activeParams));
             await act(() => vi.advanceTimersByTimeAsync(0));
             expect(second.result.current.hasUnconfirmedRecord).toBe(true);
+            expect(mocks.claimIncomingCredential).not.toHaveBeenCalled();
+        });
+
+        it('shows a record a notification tap found invalid, without re-reading it', async () => {
+            noteUnconfirmedTranscript('req-1', 'u1');
+
+            const { result } = renderHook(() => useTranscriptArrival(activeParams));
+            await act(() => vi.advanceTimersByTimeAsync(0));
+            expect(result.current.hasUnconfirmedRecord).toBe(true);
+            expect(mocks.wallet.read.get).not.toHaveBeenCalled();
             expect(mocks.claimIncomingCredential).not.toHaveBeenCalled();
         });
 

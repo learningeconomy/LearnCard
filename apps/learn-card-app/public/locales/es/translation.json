@@ -226,7 +226,11 @@
             "body": "Recibimos un registro de tu escuela, pero no pudimos confirmarlo. Comunícate con tu escuela o inténtalo de nuevo.",
             "banner": "No pudimos confirmar el registro de tu escuela"
         },
-        "retrying": "Estamos obteniendo tu expediente académico de tu escuela. Te avisaremos."
+        "retrying": "Estamos obteniendo tu expediente académico de tu escuela. Te avisaremos.",
+        "addedToPassportToast": "Tu expediente académico se agregó a tu Pasaporte.",
+        "checking": "Comprobando…",
+        "notHereYet": "Todavía no ha llegado. Seguiremos atentos.",
+        "staleRequestAgain": "¿Sigue sin llegar después de un día? Es posible que tu escuela aún no lo haya enviado. Puedes volver a solicitarlo."
     },
     "consentUpdate": {
         "summary": {
