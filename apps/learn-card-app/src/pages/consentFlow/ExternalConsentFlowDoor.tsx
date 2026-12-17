@@ -91,9 +91,15 @@ const ExternalConsentFlowDoor: React.FC = () => {
     const { data: consentedContracts, isLoading: consentedContractLoading } =
         useConsentedContracts();
     // Only consent still in effect counts. Withdrawn or used-up consent means consenting again,
-    // and needs_reconsent/suspended terms must go through /consent-flow/review (via sync-data).
+    // and needs_reconsent/suspended terms go through /consent-flow/review first (below).
     const consentedContract = consentedContracts?.find(
         c => c?.contract?.uri === uri && c?.status === 'live'
+    );
+    // Terms the person must review before the partner can use them again.
+    const contractToReview = consentedContracts?.find(
+        c =>
+            c?.contract?.uri === uri &&
+            (c?.status === 'needs_reconsent' || c?.status === 'suspended')
     );
 
     const [step, setStep] = useState(Step.landing);
@@ -145,6 +151,20 @@ const ExternalConsentFlowDoor: React.FC = () => {
 
         const handleNavigation = async () => {
             const hasCredentialFrontDoor = contractDetails?.frontDoorBoostUri;
+
+            // Changed or suspended terms: review first. The review sends them back to returnTo
+            // once their consent is live again.
+            if (contractToReview && typeof uri === 'string') {
+                navigate(
+                    `/consent-flow/review?${queryString.stringify({
+                        uri,
+                        returnTo,
+                        challenge,
+                        domain,
+                    })}`
+                );
+                return;
+            }
 
             // User already consented - redirect to returnTo with credentials. Without this,
             // they land on the post-consent screen, which has no way back to the partner app.
@@ -201,6 +221,7 @@ const ExternalConsentFlowDoor: React.FC = () => {
         userClickedContinue,
         consentedContractLoading,
         consentedContract,
+        contractToReview,
         returnTo,
         contractDetails,
         uri,

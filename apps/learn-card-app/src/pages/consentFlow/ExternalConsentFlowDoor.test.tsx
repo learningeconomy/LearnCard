@@ -569,8 +569,30 @@ describe('ExternalConsentFlowDoor', () => {
             );
         });
 
-        it.each(['withdrawn', 'consumed', 'needs_reconsent', 'suspended'])(
-            'does not send the person back when the earlier consent is %s',
+        it.each(['needs_reconsent', 'suspended'])(
+            'sends %s terms to the review before going back',
+            async status => {
+                consentedWith(status);
+                renderDoor();
+                fireEvent.click(screen.getByRole('button', { name: /continue as/i }));
+
+                await waitFor(() =>
+                    expect(mockPush).toHaveBeenCalledWith(
+                        expect.stringContaining('/consent-flow/review?')
+                    )
+                );
+                expect(queryString.stringify).toHaveBeenCalledWith(
+                    expect.objectContaining({ uri: contractUri, returnTo })
+                );
+                expect(mockPush).not.toHaveBeenCalledWith(
+                    expect.stringContaining('consent-flow-sync-data')
+                );
+                expect(window.location.href).toBe('http://localhost/consent-flow');
+            }
+        );
+
+        it.each(['withdrawn', 'consumed'])(
+            'asks for consent again when the earlier consent is %s',
             async status => {
                 consentedWith(status);
                 renderDoor();

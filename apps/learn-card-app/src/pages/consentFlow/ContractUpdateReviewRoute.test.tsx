@@ -1,13 +1,14 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ContractHelpers from '@learncard/helpers';
 import ContractUpdateReviewRoute from './ContractUpdateReviewRoute';
 vi.mock('../../i18n', () => ({ useLocale: () => 'en' }));
 
 type RouteRecord = {
     uri: string;
+    status?: string;
     consentedVersion: number;
     newOptionsUntil?: string;
     terms: { read: { credentials: { categories: Record<string, unknown> } } };
@@ -28,6 +29,7 @@ type RouteRecord = {
 type ReviewTestProps = {
     preview: { headline: string };
     onAccept: (keys: string[]) => Promise<void>;
+    onClose: () => void;
 };
 
 const state = vi.hoisted(() => ({
@@ -38,6 +40,9 @@ const state = vi.hoisted(() => ({
     status: { status: 'live', consentedVersion: 0, currentVersion: 2 },
     mutateAsync: vi.fn(),
     refetch: vi.fn(),
+    initWallet: vi.fn(),
+    didAuthRedirect: vi.fn(),
+    navigate: vi.fn(),
 }));
 
 vi.mock('learn-card-base', () => ({
@@ -60,7 +65,7 @@ vi.mock('learn-card-base', () => ({
         currentLCNUserLoading: state.profileLoading,
     }),
     useUpdateTerms: () => ({ mutateAsync: state.mutateAsync }),
-    useWallet: () => ({ initWallet: vi.fn() }),
+    useWallet: () => ({ initWallet: state.initWallet }),
 }));
 vi.mock('learn-card-base/stores/walletStore', () => ({
     walletStore: {
@@ -97,12 +102,22 @@ vi.mock('../../hooks/useGuardianGate', () => ({
         isChildProfile: false,
     }),
 }));
+vi.mock('./issueConsentFlowDidAuth', () => ({
+    getConsentFlowDidAuthRedirect: (...args: unknown[]) => state.didAuthRedirect(...args),
+}));
+vi.mock('react-router', async importOriginal => ({
+    ...(await importOriginal<typeof import('react-router')>()),
+    useNavigate: () => state.navigate,
+}));
 vi.mock('./ContractUpdateReview', () => ({
     default: (props: ReviewTestProps) => (
         <div>
             <p>{props.preview.headline}</p>
             <button type="button" onClick={() => void props.onAccept([]).catch(() => {})}>
                 Accept
+            </button>
+            <button type="button" onClick={props.onClose}>
+                Close
             </button>
         </div>
     ),
@@ -135,9 +150,9 @@ const makeRecord = (toVersion: number, includeOptional = false): RouteRecord => 
     };
 };
 
-const showRoute = () =>
+const showRoute = (search = '?uri=contract-uri') =>
     render(
-        <MemoryRouter initialEntries={['/consent-flow/review?uri=contract-uri']}>
+        <MemoryRouter initialEntries={[`/consent-flow/review${search}`]}>
             <ContractUpdateReviewRoute />
         </MemoryRouter>
     );
@@ -149,6 +164,9 @@ beforeEach(() => {
     state.walletReady = true;
     state.status = { status: 'live', consentedVersion: 0, currentVersion: 2 };
     state.mutateAsync.mockReset().mockResolvedValue(true);
+    state.initWallet.mockReset().mockResolvedValue({ id: { did: () => 'did:key:review' } });
+    state.didAuthRedirect.mockReset().mockResolvedValue('https://partner.example/back?did=x');
+    state.navigate.mockReset();
     state.refetch.mockReset().mockImplementation(async () => ({
         status: 'success',
         data: state.records,
@@ -198,5 +216,77 @@ describe('ContractUpdateReviewRoute', () => {
         showRoute();
         expect(within(screen.getByRole('main')).getByRole('progressbar')).toBeTruthy();
         expect(screen.queryByText('This update is no longer available.')).toBeNull();
+    });
+
+    describe('opened by a partner app with returnTo', () => {
+        const returnTo = 'https://partner.example/back';
+        const search = `?uri=contract-uri&returnTo=${encodeURIComponent(returnTo)}`;
+        const originalLocation = window.location;
+
+        beforeEach(() => {
+            Object.defineProperty(window, 'location', {
+                configurable: true,
+                value: { ...originalLocation, href: 'http://localhost/consent-flow/review' },
+            });
+        });
+        afterEach(() => {
+            Object.defineProperty(window, 'location', {
+                configurable: true,
+                value: originalLocation,
+            });
+        });
+
+        it('sends the person back once their consent is live again', async () => {
+            showRoute(search);
+            fireEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+            await waitFor(() => expect(state.mutateAsync).toHaveBeenCalledOnce());
+            state.records = [{ ...makeRecord(2), status: 'live' }];
+
+            fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+            await waitFor(() =>
+                expect(window.location.href).toBe('https://partner.example/back?did=x')
+            );
+            expect(state.didAuthRedirect).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    contractUri: 'contract-uri',
+                    ownerDid: 'did:example:owner',
+                    returnTo,
+                })
+            );
+            expect(state.navigate).not.toHaveBeenCalled();
+        });
+
+        it.each(['needs_reconsent', 'suspended', 'withdrawn'])(
+            'stays in LearnCard when the consent is still %s',
+            async status => {
+                state.records = [{ ...makeRecord(2), status }];
+                showRoute(search);
+                fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+
+                await waitFor(() => expect(state.navigate).toHaveBeenCalled());
+                expect(state.didAuthRedirect).not.toHaveBeenCalled();
+                expect(window.location.href).toBe('http://localhost/consent-flow/review');
+            }
+        );
+
+        it('stays in LearnCard when the callback is refused', async () => {
+            state.records = [{ ...makeRecord(2), status: 'live' }];
+            state.didAuthRedirect.mockRejectedValue(new Error('Invalid DID Auth domain'));
+            showRoute(search);
+            fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+
+            await waitFor(() => expect(state.navigate).toHaveBeenCalled());
+            expect(window.location.href).toBe('http://localhost/consent-flow/review');
+        });
+    });
+
+    it('closes in-app as before when no partner sent the person here', async () => {
+        state.records = [{ ...makeRecord(2), status: 'live' }];
+        showRoute();
+        fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+
+        await waitFor(() => expect(state.navigate).toHaveBeenCalled());
+        expect(state.didAuthRedirect).not.toHaveBeenCalled();
     });
 });
