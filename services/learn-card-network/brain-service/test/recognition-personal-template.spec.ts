@@ -1,6 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import { getBoostById } from '@accesslayer/boost/read';
+import { deleteProfile } from '@accesslayer/profile/delete';
+import { getProfileByProfileId } from '@accesslayer/profile/read';
 import {
     listOwnedPersonalRecognitionTemplates,
     saveOwnedPersonalRecognitionTemplate,
@@ -20,15 +22,18 @@ describe('personal recognition template persistence', () => {
         );
         expect(constraint.records).toHaveLength(1);
 
-        const first = await getUser('a'.repeat(64));
-        const second = await getUser('b'.repeat(64));
-        const initialHandle = 'template-owner';
-        const renamedHandle = 'template-owner-renamed';
-        const secondHandle = 'template-other';
+        const first = await getUser(randomBytes(32).toString('hex'));
+        const second = await getUser(randomBytes(32).toString('hex'));
+        const fixtureId = randomUUID().slice(0, 8);
+        const initialHandle = `template-owner-${fixtureId}`;
+        const renamedHandle = `${initialHandle}-renamed`;
+        const secondHandle = `template-other-${fixtureId}`;
         const owner = { profileId: initialHandle, did: first.learnCard.id.did() };
         const secondDid = second.learnCard.id.did();
         await first.clients.fullAuth.profile.createProfile({ profileId: initialHandle });
         await second.clients.fullAuth.profile.createProfile({ profileId: secondHandle });
+        const originalOwner = await getProfileByProfileId(initialHandle);
+        if (!originalOwner) throw new Error('Expected a saved template owner profile');
 
         const templateId = randomUUID();
         const template = {
@@ -64,14 +69,12 @@ describe('personal recognition template persistence', () => {
 
         await first.clients.fullAuth.profile.updateProfile({ profileId: renamedHandle });
         await second.clients.fullAuth.profile.updateProfile({ profileId: initialHandle });
+        const newHandleOwner = { profileId: initialHandle, did: secondDid };
         await expect(
-            listOwnedPersonalRecognitionTemplates(
-                { ...owner, did: secondDid },
-                {
-                    templateId,
-                    limit: 1,
-                }
-            )
+            listOwnedPersonalRecognitionTemplates(newHandleOwner, {
+                templateId,
+                limit: 1,
+            })
         ).resolves.toEqual([]);
         await expect(
             listOwnedPersonalRecognitionTemplates(
@@ -83,7 +86,20 @@ describe('personal recognition template persistence', () => {
             )
         ).resolves.toEqual([{ templateId, template }]);
 
-        await first.clients.fullAuth.profile.deleteProfile();
+        const otherReceipt = await saveOwnedPersonalRecognitionTemplate(
+            newHandleOwner,
+            randomUUID(),
+            template
+        );
+        // A request can still have the old handle after another owner claims it.
+        await deleteProfile(originalOwner);
+        await expect(getProfileByProfileId(renamedHandle)).resolves.toBeNull();
+        await expect(getProfileByProfileId(initialHandle)).resolves.toMatchObject({
+            did: secondDid,
+        });
+        await expect(
+            listOwnedPersonalRecognitionTemplates(newHandleOwner, { limit: 1 })
+        ).resolves.toEqual([otherReceipt]);
         const stored = await neogma.queryRunner.run(
             'MATCH (t:PersonalRecognitionTemplate {id: $templateId}) RETURN t',
             { templateId }
