@@ -2187,15 +2187,18 @@
             "fallbackPhrase": "SUPPRIMER"
         },
         "export": {
-            "title": "Phrase d'exportation de semences",
+            "revealPrivacy": "Assurez-vous que personne ne peut voir votre écran. Affichez votre phrase uniquement lorsque vous êtes prêt à la noter.",
+            "typeToContinue": "Saisissez <0>{{phrase}}</0> pour continuer.",
+            "confirmAccount": "Confirmez votre compte",
+            "title": "Exporter la phrase de récupération",
             "warning": "Avertissement!",
-            "masterKeyWarning": "Il s'agit de la clé principale de votre {{brand}}. Toute personne ayant accès à cette phrase peut contrôler votre {{brand}} et votre identité. - Ne le partagez PAS. - Ne le stockez PAS en ligne et ne prenez pas de captures d'écran. - Notez-le et stockez-le hors ligne. - Si vous le perdez, vous risquez de perdre définitivement l'accès. <0>Êtes-vous sûr de vouloir continuer ?</0>",
+            "masterKeyWarning": "Toute personne qui connaît votre phrase de récupération peut contrôler votre compte {{brand}}. Notez-la et conservez-la hors ligne. Ne la partagez pas, ne la stockez pas en ligne et ne faites pas de capture d’écran.",
             "confirmByTyping": "Confirmez en tapant",
             "below": "ci-dessous.",
             "phonePlaceholder": "Numéro de téléphone...",
             "emailPlaceholder": "E-mail...",
-            "button": "Phrase d'exportation de semences",
-            "revealPrompt": "Je comprends - Révéler ma graine",
+            "button": "Continuer",
+            "revealPrompt": "Afficher la phrase de récupération ?",
             "confirm": "Confirmer",
             "cancel": "Annuler",
             "fallbackPhrase": "EXPORTER"

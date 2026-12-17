@@ -887,7 +887,8 @@ const UserProfileUpdateForm: React.FC<UserProfileUpdateFormProps> = ({
                                 aria-haspopup="dialog"
                                 onClick={() =>
                                     newModal(<ExportSeedPhraseModal />, {
-                                        sectionClassName: 'max-w-[450px]!',
+                                        sectionClassName: 'max-w-lg!',
+                                        hideButton: true,
                                     })
                                 }
                                 className="flex items-center justify-between px-5 py-4 hover:bg-grayscale-50/50 transition-colors rounded-t-[20px]"

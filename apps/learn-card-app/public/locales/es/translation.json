@@ -2187,15 +2187,18 @@
             "fallbackPhrase": "ELIMINAR"
         },
         "export": {
-            "title": "Exportar frase inicial",
+            "revealPrivacy": "Asegúrate de que nadie pueda ver tu pantalla. Muestra la frase solo cuando estés listo para anotarla.",
+            "typeToContinue": "Escribe <0>{{phrase}}</0> para continuar.",
+            "confirmAccount": "Confirma tu cuenta",
+            "title": "Exportar frase semilla",
             "warning": "¡Advertencia!",
-            "masterKeyWarning": "Esta es la clave maestra de tu {{brand}}. Cualquiera que tenga acceso a esta frase puede controlar su {{brand}} y su identidad. - NO lo compartas. - NO lo almacene en línea ni tome capturas de pantalla. - Anótelo y guárdelo sin conexión. - Si lo pierdes, es posible que pierdas el acceso de forma permanente. <0>¿Está seguro de que desea continuar?</0>",
+            "masterKeyWarning": "Cualquiera que tenga tu frase semilla puede controlar tu cuenta de {{brand}}. Anótala y guárdala sin conexión. No la compartas, no la guardes en línea ni hagas capturas de pantalla.",
             "confirmByTyping": "Confirmar escribiendo",
             "below": "abajo.",
             "phonePlaceholder": "Número de teléfono...",
             "emailPlaceholder": "Correo electrónico...",
-            "button": "Exportar frase inicial",
-            "revealPrompt": "Entiendo - Revela Mi Semilla",
+            "button": "Continuar",
+            "revealPrompt": "¿Mostrar la frase semilla?",
             "confirm": "Confirmar",
             "cancel": "Cancelar",
             "fallbackPhrase": "EXPORTAR"
