@@ -1651,6 +1651,27 @@ it('searches later index pages without resolving offscreen titled credentials', 
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
 });
 
+it('shows a centered spinner until the first wallet page is ready', async () => {
+    let resolveFirst!: (page: unknown) => void;
+    mocks.wallet.index.LearnCloud.getPage.mockReturnValueOnce(
+        new Promise(resolve => {
+            resolveFirst = resolve;
+        })
+    );
+    render(<ShareLinkCreate onDismiss={() => {}} />);
+    const spinner = screen.getByRole('progressbar', { name: 'Loading credentials…' });
+    expect(spinner.parentElement).toHaveClass('items-center', 'justify-center');
+    expect(screen.queryByText('Loading credentials…')).not.toBeInTheDocument();
+    await act(async () => {
+        resolveFirst({
+            records: [{ uri: 'private:first', title: 'First credential' }],
+            hasMore: false,
+        });
+    });
+    await actionableCheckbox();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+});
+
 it('makes the first page actionable before later pages or legacy titles resolve', async () => {
     let resolveTail!: (page: unknown) => void;
     const tail = new Promise(resolve => {

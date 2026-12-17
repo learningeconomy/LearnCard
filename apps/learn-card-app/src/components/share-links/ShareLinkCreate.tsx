@@ -1,4 +1,4 @@
-import { ShareCredentialPicker } from './ShareCredentialPicker';
+import { ShareCredentialPicker, ShareCredentialsLoading } from './ShareCredentialPicker';
 import { downloadSharePdf } from './sharePdf';
 import { ShareCredentialsIllustration } from './ShareCredentialsIllustration';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -1258,9 +1258,7 @@ export const ShareLinkCreate = (props: ShareLinkCreateProps) => {
                 {walletError ? (
                     <div role="alert">{m['shareLinks.error']()}</div>
                 ) : (
-                    <div role="status">
-                        <Busy>{m['shareLinks.loading']()}</Busy>
-                    </div>
+                    <ShareCredentialsLoading />
                 )}
                 <div className="flex gap-3">
                     <button type="button" className={secondary} onClick={props.onDismiss}>
