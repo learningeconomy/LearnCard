@@ -674,6 +674,7 @@
         "personalDescription": "يمكن لتطبيق {{app}} إعداد شارات من حسابك الشخصي في LearnCard. ستراجع كل عملية إرسال وتؤكدها في LearnCard.",
         "personalAllow": "ربط الشارات الشخصية",
         "personalChatDescription": "اربط {{app}} لإرسال شارات شخصية من حسابك في LearnCard. ستؤكد كل عملية إرسال في المحادثة. سيُعدّ LearnCard جهة توقيع للشارات إذا لزم الأمر.",
+        "personalTemplatesOptIn": "السماح لهذا التطبيق بتصميم قوالب شاراتي الشخصية وحفظها والعثور عليها.",
         "personalChatAllow": "ربط إرسال الشارات",
         "loadMoreOrganizations": "تحميل المزيد من المؤسسات",
         "loadMoreBadges": "تحميل المزيد من الشارات",

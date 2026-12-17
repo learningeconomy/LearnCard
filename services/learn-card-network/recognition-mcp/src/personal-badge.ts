@@ -7,6 +7,7 @@ import {
     RecognitionPersonalEmailRecipientValidator,
 } from '@learncard/types';
 import { CompactEncrypt } from 'jose';
+import { z } from 'zod';
 
 import { getPersonalChatAuthorization, isPersonalSenderDid, RECOGNITION_DRAFT_SCOPE } from './auth';
 import { buildRecognitionCardHtml } from './card-shell';
@@ -14,30 +15,46 @@ import { parseRecognitionEndpoint } from './endpoint';
 import {
     personalChatConfirmation,
     personalChatReceipt,
+    personalTemplateRecord,
     type PersonalChatBrain,
 } from './personal-chat-brain';
+import {
+    isApprovedPersonalBadgeArtwork,
+    personalBadgeDesignSource,
+    personalBadgeDesignStyles,
+} from './personal-template';
 
 const PERSONAL_BADGE_PREVIEW_TTL_SECONDS = 10 * 60;
 const PERSONAL_BADGE_REVIEW_PATH = '/recognition/send';
 
-const personalBadgeInput = RecognitionPersonalBadgeProposalValidator.pick({
+const recipientInput = {
+    recipientProfileId:
+        RecognitionPersonalBadgeProposalValidator.shape.recipientProfileId.optional(),
+    recipientEmail: RecognitionPersonalEmailRecipientValidator.optional(),
+};
+const badgeContent = RecognitionPersonalBadgeProposalValidator.pick({
     name: true,
     description: true,
-})
-    .extend({
-        recipientProfileId:
-            RecognitionPersonalBadgeProposalValidator.shape.recipientProfileId.optional(),
-        recipientEmail: RecognitionPersonalEmailRecipientValidator.optional(),
+}).shape;
+const templateIdInput = personalTemplateRecord.shape.templateId.optional();
+const personalBadgeInput = z
+    .strictObject({
+        ...recipientInput,
+        name: badgeContent.name.optional(),
+        description: badgeContent.description.optional(),
+        templateId: templateIdInput,
     })
     .refine(
-        ({ recipientProfileId, recipientEmail }) =>
-            Boolean(recipientProfileId) !== Boolean(recipientEmail)
+        ({ recipientProfileId, recipientEmail, name, description, templateId }) =>
+            Boolean(recipientProfileId) !== Boolean(recipientEmail) &&
+            (templateId ? !name && !description : Boolean(name && description))
     );
 
 export const createPersonalBadgePreview = (
     siteOrigin: string,
     brokerKey?: Buffer,
-    chatBrain?: PersonalChatBrain
+    chatBrain?: PersonalChatBrain,
+    artworkOrigin?: string
 ) => {
     const walletOrigin = parseRecognitionEndpoint(siteOrigin, 'LearnCard wallet origin').origin;
     const emailKey =
@@ -50,6 +67,7 @@ export const createPersonalBadgePreview = (
         uri: 'ui://learncard-recognition/personal-badge.html',
         name: 'Personal badge preview',
         redirectDomains: [walletOrigin],
+        ...(artworkOrigin ? { resourceDomains: [artworkOrigin] } : {}),
         html: buildRecognitionCardHtml(
             'Personal badge preview',
             String.raw`
@@ -60,6 +78,7 @@ const element = (tag, text, className) => {
     if (className) node.className = className;
     return node;
 };
+${personalBadgeDesignSource(artworkOrigin)}
 const render = (result, metadata) => {
     const badge = result?.proposal;
     const review = typeof result?.reviewUrl === 'string' ? URL.parse(result.reviewUrl) : null;
@@ -90,12 +109,14 @@ const render = (result, metadata) => {
         return;
     }
 
+    if (badge.image !== undefined && !approvedBadgeArtworkUrl(badge.image)) {
+        cardRoot.textContent = 'The badge artwork cannot be previewed. Choose a different design.';
+        return;
+    }
+
     const top = element('div', '', 'badge-top');
-    const mark = element('div', '★', 'badge-mark');
-    mark.setAttribute('aria-hidden', 'true');
     const heading = element('div');
     heading.append(element('p', 'Sends from you', 'eyebrow'), element('h1', badge.name));
-    top.append(mark, heading);
 
     const people = element('dl', '', 'badge-people');
     people.append(
@@ -111,6 +132,7 @@ const render = (result, metadata) => {
     button.type = 'button';
     const feedback = element('p', '', 'badge-feedback');
     feedback.setAttribute('role', 'status');
+    top.append(makeBadgeMark(badge.image, button, feedback), heading);
     button.onclick = async (event) => {
         if (button.disabled || (inChat && !event.isTrusted)) return;
         button.disabled = true;
@@ -152,10 +174,9 @@ const render = (result, metadata) => {
             button.disabled = false;
         }
     };
-    cardRoot.replaceChildren(
-        top,
-        people,
-        element('p', badge.description, 'badge-description'),
+    cardRoot.replaceChildren(top, people, element('p', badge.description, 'badge-description'));
+    appendCriteria(cardRoot, badge.criteria);
+    cardRoot.append(
         element('p', inChat
             ? emailOffer
                 ? 'LearnCard will deliver this badge on your behalf. The recipient will find it in LearnCard or receive a claim email.'
@@ -165,15 +186,12 @@ const render = (result, metadata) => {
         feedback
     );
 };`,
-            `
-    h1, .badge-description, .badge-people dd { overflow-wrap: anywhere; }
+            `${personalBadgeDesignStyles}
+    .badge-people dd { overflow-wrap: anywhere; }
     .badge-people { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; margin: 18px 0 12px; }
     .badge-people dt { font-weight: 600; }
     .badge-people dd { margin: 0; }
-    .badge-description { white-space: pre-wrap; }
     .badge-disclosure { margin: 16px 0 12px; }
-    .badge-feedback:empty { display: none; }
-    .badge-feedback:not(:empty) { margin-top: 8px; }
 `
         ),
     };
@@ -192,14 +210,14 @@ const render = (result, metadata) => {
             openWorldHint: false,
         },
         inputSchema: {
-            recipientProfileId: personalBadgeInput.shape.recipientProfileId.describe(
+            recipientProfileId: recipientInput.recipientProfileId.describe(
                 'The recipient’s exact LearnCard username, without @. Provide this or recipientEmail.'
             ),
-            recipientEmail: personalBadgeInput.shape.recipientEmail.describe(
+            recipientEmail: recipientInput.recipientEmail.describe(
                 'The recipient’s exact email address supplied by the user. Provide this or recipientProfileId.'
             ),
-            name: personalBadgeInput.shape.name.describe('The badge title'),
-            description: personalBadgeInput.shape.description.describe(
+            name: badgeContent.name.describe('The badge title'),
+            description: badgeContent.description.describe(
                 'What the sender is thanking or recognizing the recipient for'
             ),
         },
@@ -241,8 +259,16 @@ const render = (result, metadata) => {
                 );
             }
 
-            const { recipientEmail, recipientProfileId, name, description } = input.data;
-            if (recipientEmail) {
+            const { recipientEmail, recipientProfileId, name, description, templateId } =
+                input.data;
+            const chatAuthorization = getPersonalChatAuthorization(context);
+            if (templateId && (!chatBrain || !chatAuthorization?.templatesEnabled)) {
+                throw new McpToolError(
+                    'forbidden',
+                    'Allow access to personal badge templates in LearnCard first.'
+                );
+            }
+            if (recipientEmail && name && description) {
                 const address = recipientEmail.toLowerCase();
                 if (
                     name.toLowerCase().includes(address) ||
@@ -255,12 +281,14 @@ const render = (result, metadata) => {
                 }
             }
 
-            const chatAuthorization = getPersonalChatAuthorization(context);
             if (chatAuthorization) {
                 const chatRecipient = recipientEmail
                     ? { recipientEmail }
                     : recipientProfileId && { recipientProfileId };
-                if (!chatBrain || !chatRecipient) {
+                const design = templateId
+                    ? { templateId }
+                    : name && description && { name, description };
+                if (!chatBrain || !chatRecipient || !design) {
                     throw new McpToolError(
                         'upstream_unavailable',
                         'Sending in chat is temporarily unavailable. Try again later.'
@@ -268,7 +296,7 @@ const render = (result, metadata) => {
                 }
                 const prepared = await chatBrain.prepare(
                     chatAuthorization,
-                    { ...chatRecipient, name, description },
+                    { ...chatRecipient, ...design },
                     signal
                 );
                 const preparedAddress =
@@ -285,6 +313,12 @@ const render = (result, metadata) => {
                         'The badge preview is unavailable.'
                     );
                 }
+                if (!isApprovedPersonalBadgeArtwork(prepared.image, artworkOrigin)) {
+                    throw new McpToolError(
+                        'upstream_unavailable',
+                        'The badge artwork cannot be previewed. Choose a different design.'
+                    );
+                }
                 const { confirmationToken, ...badge } = prepared;
                 const publicProposal =
                     'recipientEmail' in badge
@@ -293,6 +327,8 @@ const render = (result, metadata) => {
                               senderProfileId: badge.senderProfileId,
                               name: badge.name,
                               description: badge.description,
+                              ...(badge.criteria ? { criteria: badge.criteria } : {}),
+                              ...(badge.image ? { image: badge.image } : {}),
                               recipientAddressedByEmail: true,
                           }
                         : badge;
@@ -310,6 +346,9 @@ const render = (result, metadata) => {
                 };
             }
 
+            if (!name || !description) {
+                throw new McpToolError('invalid_request', 'Check the badge title and description.');
+            }
             const proposalDetails = {
                 proposalId: randomUUID(),
                 senderProfileId: senderProfileId.data,
@@ -353,6 +392,21 @@ const render = (result, metadata) => {
         },
     });
 
+    const templatePreviewTool = defineMcpTool({
+        ...tool,
+        description:
+            tool.description +
+            ' To reuse a saved personal design, find it with list_personal_badge_templates and provide only its templateId and the recipient. For a new one-off badge, provide the name and description instead.',
+        inputSchema: {
+            ...tool.inputSchema,
+            templateId: templateIdInput.describe('A saved personal template ID'),
+            name: personalBadgeInput.shape.name.describe('A title for a new one-off badge'),
+            description: personalBadgeInput.shape.description.describe(
+                'What a new one-off badge recognizes'
+            ),
+        },
+    });
+
     const sendTool =
         chatBrain &&
         defineMcpTool({
@@ -391,5 +445,5 @@ const render = (result, metadata) => {
             },
         });
 
-    return { tool, sendTool, resource };
+    return { tool, templatePreviewTool, sendTool, resource };
 };

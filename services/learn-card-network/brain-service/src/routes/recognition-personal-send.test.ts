@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { resolveTenantFromRequest } from '@learncard/email-templates';
 import { TRPCError } from '@trpc/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMemoryKv, type OAuthKv } from '../oauth/kv';
 import { createContext, type Context } from './index';
@@ -14,11 +14,13 @@ const deps = vi.hoisted(() => ({
     getPrimarySigningAuthorityForUser: vi.fn(),
     isRelationshipBlocked: vi.fn(),
     createBoost: vi.fn(),
+    listOwnedPersonalRecognitionTemplates: vi.fn(),
+    saveOwnedPersonalRecognitionTemplate: vi.fn(),
     sendBoost: vi.fn(),
     issueKeyedInboxCredential: vi.fn(),
-    enforceRateLimits: vi.fn(),
     enforceRateLimitOnce: vi.fn(),
     issueCredentialWithSigningAuthority: vi.fn(),
+    enforceRateLimits: vi.fn(),
     readPersonalSendGrant: vi.fn(),
     isPersonalChatPilot: vi.fn(),
     getRecognitionOAuthKv: vi.fn<() => OAuthKv>(),
@@ -48,6 +50,10 @@ vi.mock('@helpers/connection.helpers', async importOriginal => ({
 vi.mock('@accesslayer/boost/create', async importOriginal => ({
     ...(await importOriginal<typeof import('@accesslayer/boost/create')>()),
     createBoost: deps.createBoost,
+}));
+vi.mock('@accesslayer/recognition/personal-template', () => ({
+    listOwnedPersonalRecognitionTemplates: deps.listOwnedPersonalRecognitionTemplates,
+    saveOwnedPersonalRecognitionTemplate: deps.saveOwnedPersonalRecognitionTemplate,
 }));
 vi.mock('@helpers/boost.helpers', async importOriginal => ({
     ...(await importOriginal<typeof import('@helpers/boost.helpers')>()),
@@ -94,6 +100,14 @@ const emailInput = {
     description: input.description,
 };
 const canonicalEmail = 'taylor@example.test';
+const templateId = 'b49a539d-c00d-498e-97d5-c4428237b171';
+const template = {
+    name: 'Bread Mentor',
+    description: 'For helping someone understand when bread dough is ready to bake.',
+    criteria: 'Explain how the poke test tells you whether dough has proofed.',
+    image: 'https://assets.example.test/bread-mentor.png',
+};
+const savedTemplate = { templateId, template };
 
 const context = (): Context => ({
     recognitionPersonalSend: { grantId, clientId, subject: sender.did, expiresAt: expiresAt() },
@@ -115,6 +129,7 @@ const confirmation = ({
 describe('confirmed personal badge delivery', () => {
     beforeEach(() => {
         vi.resetAllMocks();
+        vi.stubEnv('RECOGNITION_RESOURCE_URL', 'https://assets.example.test/');
         deps.getRecognitionOAuthKv.mockReturnValue(createMemoryKv());
         deps.readRecognitionBrokerKey.mockReturnValue(brokerKey);
         deps.isPersonalChatPilot.mockReturnValue(true);
@@ -134,10 +149,229 @@ describe('confirmed personal badge delivery', () => {
             relationship: { name: 'primary', did: 'did:key:signer' },
         });
         deps.isRelationshipBlocked.mockResolvedValue(false);
-        deps.createBoost.mockResolvedValue({ dataValues: { id: 'personal-boost' } });
+        deps.createBoost.mockResolvedValue({ id: templateId, dataValues: { id: templateId } });
+        deps.listOwnedPersonalRecognitionTemplates.mockResolvedValue([]);
+        deps.saveOwnedPersonalRecognitionTemplate.mockImplementation(
+            async (_sender, id, design) => ({ templateId: id, template: design })
+        );
         deps.issueCredentialWithSigningAuthority.mockResolvedValue('test-signed-credential');
         deps.sendBoost.mockResolvedValue('test-credential-uri');
         deps.issueKeyedInboxCredential.mockResolvedValue({ status: 'PENDING' });
+    });
+
+    afterEach(() => vi.unstubAllEnvs());
+
+    const enableTemplates = () =>
+        deps.readPersonalSendGrant.mockResolvedValue({
+            grantId,
+            clientId,
+            subject: sender.did,
+            profileId: sender.profileId,
+            templatesEnabled: true,
+        });
+
+    it('keeps all template operations behind a current personal template grant', async () => {
+        const api = caller();
+        await expect(api.prepareTemplate({ template })).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        });
+        await expect(api.listTemplates({})).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        await expect(
+            api.prepare({ templateId, recipientProfileId: recipient.profileId })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        expect(deps.listOwnedPersonalRecognitionTemplates).not.toHaveBeenCalled();
+        enableTemplates();
+        const preview = await api.prepareTemplate({ template });
+        deps.readPersonalSendGrant.mockResolvedValue({
+            grantId,
+            clientId,
+            subject: sender.did,
+            profileId: sender.profileId,
+        });
+        await expect(api.saveTemplate(confirmation(preview))).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        });
+        expect(deps.createBoost).not.toHaveBeenCalled();
+    });
+
+    it('saves only the confirmed proposal, without issuing or delivering a badge', async () => {
+        enableTemplates();
+        const api = caller();
+        await expect(
+            api.prepareTemplate({
+                template: { ...template, image: 'http://assets.example.test/bread.png' },
+            })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+        await expect(
+            api.prepareTemplate({
+                template: { ...template, image: 'https://another-host.example.test/bread.png' },
+            })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+        const proposal = await api.prepareTemplate({ template });
+        expect(deps.createBoost).not.toHaveBeenCalled();
+        await expect(
+            api.saveTemplate({
+                ...confirmation(proposal),
+                confirmationToken: randomBytes(32).toString('base64url'),
+            })
+        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        const result = await api.saveTemplate(confirmation(proposal));
+        expect(result).toEqual({ templateId: proposal.proposalId, template });
+        await expect(api.saveTemplate(confirmation(proposal))).resolves.toEqual(result);
+        expect(deps.saveOwnedPersonalRecognitionTemplate).toHaveBeenCalledExactlyOnceWith(
+            sender,
+            proposal.proposalId,
+            template
+        );
+        expect(deps.createBoost).not.toHaveBeenCalled();
+        expect(deps.issueCredentialWithSigningAuthority).not.toHaveBeenCalled();
+        expect(deps.sendBoost).not.toHaveBeenCalled();
+    });
+
+    it('retries the same template save after a graph write failure', async () => {
+        enableTemplates();
+        const api = caller();
+        const proposal = await api.prepareTemplate({ template });
+        deps.saveOwnedPersonalRecognitionTemplate.mockRejectedValueOnce(
+            new Error('interrupted template write')
+        );
+
+        await expect(api.saveTemplate(confirmation(proposal))).rejects.toMatchObject({
+            code: 'INTERNAL_SERVER_ERROR',
+        });
+        await expect(api.saveTemplate(confirmation(proposal))).resolves.toEqual({
+            templateId: proposal.proposalId,
+            template,
+        });
+        expect(deps.saveOwnedPersonalRecognitionTemplate.mock.calls).toEqual([
+            [sender, proposal.proposalId, template],
+            [sender, proposal.proposalId, template],
+        ]);
+        expect(deps.enforceRateLimitOnce).toHaveBeenCalledTimes(2);
+        expect(deps.enforceRateLimitOnce).toHaveBeenNthCalledWith(
+            1,
+            {
+                key: `recognitionPersonalTemplateSave|${sender.profileId}`,
+                limit: 10,
+                windowSeconds: 24 * 60 * 60,
+                description: 'personal badge template saves for this account',
+            },
+            proposal.proposalId,
+            24 * 60 * 60
+        );
+        expect(deps.enforceRateLimitOnce.mock.calls[1]).toEqual(
+            deps.enforceRateLimitOnce.mock.calls[0]
+        );
+    });
+
+    it('recovers the same saved template when the confirmation receipt write was interrupted', async () => {
+        enableTemplates();
+        const api = caller();
+        const proposal = await api.prepareTemplate({ template });
+        const kv = deps.getRecognitionOAuthKv();
+        vi.spyOn(kv, 'set').mockRejectedValueOnce(new Error('interrupted receipt write'));
+
+        await expect(api.saveTemplate(confirmation(proposal))).rejects.toMatchObject({
+            code: 'INTERNAL_SERVER_ERROR',
+        });
+        const result = { templateId: proposal.proposalId, template };
+        await expect(api.saveTemplate(confirmation(proposal))).resolves.toEqual(result);
+        await expect(api.saveTemplate(confirmation(proposal))).resolves.toEqual(result);
+        expect(deps.saveOwnedPersonalRecognitionTemplate.mock.calls).toEqual([
+            [sender, proposal.proposalId, template],
+            [sender, proposal.proposalId, template],
+        ]);
+        expect(deps.enforceRateLimitOnce.mock.calls).toHaveLength(2);
+        expect(deps.enforceRateLimitOnce.mock.calls[1]).toEqual(
+            deps.enforceRateLimitOnce.mock.calls[0]
+        );
+    });
+
+    it('allows retrying the same confirmed save after a pre-write quota rejection', async () => {
+        enableTemplates();
+        const api = caller();
+        const proposal = await api.prepareTemplate({ template });
+        deps.enforceRateLimitOnce.mockRejectedValueOnce(
+            new TRPCError({ code: 'TOO_MANY_REQUESTS' })
+        );
+        await expect(api.saveTemplate(confirmation(proposal))).rejects.toMatchObject({
+            code: 'TOO_MANY_REQUESTS',
+        });
+        expect(deps.saveOwnedPersonalRecognitionTemplate).not.toHaveBeenCalled();
+        await expect(api.saveTemplate(confirmation(proposal))).resolves.toEqual({
+            templateId: proposal.proposalId,
+            template,
+        });
+        expect(deps.saveOwnedPersonalRecognitionTemplate).toHaveBeenCalledTimes(1);
+    });
+
+    it('looks up only the sender’s templates and sends the exact previewed design', async () => {
+        enableTemplates();
+        const api = caller();
+        deps.listOwnedPersonalRecognitionTemplates.mockResolvedValueOnce([savedTemplate]);
+        await expect(api.listTemplates({ query: 'bread' })).resolves.toEqual([
+            { templateId, template },
+        ]);
+        expect(deps.listOwnedPersonalRecognitionTemplates).toHaveBeenLastCalledWith(sender, {
+            query: 'bread',
+            limit: 25,
+        });
+        const send = { templateId, recipientProfileId: recipient.profileId };
+        await expect(api.prepare(send)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        deps.listOwnedPersonalRecognitionTemplates.mockResolvedValueOnce([savedTemplate]);
+        const proposal = await api.prepare(send);
+        expect(proposal).toMatchObject(template);
+        expect(deps.listOwnedPersonalRecognitionTemplates).toHaveBeenLastCalledWith(sender, {
+            templateId,
+            limit: 1,
+        });
+        await expect(api.confirm(confirmation(proposal))).resolves.toMatchObject({
+            status: 'sent',
+        });
+        expect(deps.issueCredentialWithSigningAuthority.mock.calls[0]?.[1]).toMatchObject({
+            issuer: 'did:web:example.test:users:alice',
+            credentialSubject: {
+                id: recipient.did,
+                achievement: {
+                    achievementType: 'Badge',
+                    criteria: { narrative: template.criteria },
+                    image: { id: template.image },
+                },
+            },
+        });
+        expect(deps.sendBoost).toHaveBeenCalledTimes(1);
+    });
+
+    it('cannot send an already previewed template when template authorization is withdrawn', async () => {
+        enableTemplates();
+        deps.listOwnedPersonalRecognitionTemplates.mockResolvedValueOnce([savedTemplate]);
+        const api = caller();
+        const proposal = await api.prepare({ templateId, recipientProfileId: recipient.profileId });
+        deps.readPersonalSendGrant.mockResolvedValue({
+            grantId,
+            clientId,
+            subject: sender.did,
+            profileId: sender.profileId,
+        });
+        await expect(api.confirm(confirmation(proposal))).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+        });
+        expect(deps.sendBoost).not.toHaveBeenCalled();
+    });
+
+    it('does not expose older artwork after its host is removed from the pilot configuration', async () => {
+        enableTemplates();
+        const api = caller();
+        const send = { templateId, recipientProfileId: recipient.profileId };
+        deps.listOwnedPersonalRecognitionTemplates.mockResolvedValue([savedTemplate]);
+        const proposal = await api.prepare(send);
+        vi.stubEnv('RECOGNITION_RESOURCE_URL', 'https://replacement.example.test/');
+        await expect(api.listTemplates({})).resolves.toEqual([]);
+        await expect(api.prepare(send)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        await expect(api.confirm(confirmation(proposal))).rejects.toMatchObject({
+            code: 'BAD_REQUEST',
+        });
+        expect(deps.sendBoost).not.toHaveBeenCalled();
     });
 
     it('previews the exact person without sending, then replays a receipt for the approved send', async () => {

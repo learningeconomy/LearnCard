@@ -1,7 +1,10 @@
 import 'dotenv/config';
 
 import { z } from 'zod';
-import { RecognitionFridayRunSecretValidator } from '@learncard/types';
+import {
+    RecognitionFridayRunSecretValidator,
+    RecognitionPersonalArtworkOriginValidator,
+} from '@learncard/types';
 import {
     DEFAULT_SKILL_EMBEDDING_DIMENSION,
     DEFAULT_SKILL_EMBEDDING_REGION,
@@ -514,6 +517,10 @@ export type BrainServiceEnvironment = z.output<typeof brainServiceEnvironmentSch
 const recognitionOAuthRuntimeEnvironmentSchema = z.object({
     RECOGNITION_OAUTH_ISSUER_URL: optionalEnvironmentUrl,
     RECOGNITION_RESOURCE_URL: optionalEnvironmentUrl,
+    RECOGNITION_PERSONAL_ARTWORK_ORIGIN: z.preprocess(
+        value => (value === '' ? undefined : value),
+        RecognitionPersonalArtworkOriginValidator.optional()
+    ),
     RECOGNITION_SITE_URL: optionalEnvironmentUrl,
     RECOGNITION_OAUTH_BROKER_KEY: optionalEnvironmentString,
     RECOGNITION_OAUTH_SIGNING_KEY: optionalEnvironmentString,

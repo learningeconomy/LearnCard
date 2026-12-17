@@ -149,7 +149,7 @@ describe('Recognition CIMD OAuth server', () => {
         profileId: 'learner',
     };
 
-    const openChatGrant = async () => {
+    const openChatGrant = async (templatesEnabled?: true) => {
         const allow = vi.fn(
             (client: string, subject: string, profileId: string) =>
                 client === clientId &&
@@ -158,7 +158,11 @@ describe('Recognition CIMD OAuth server', () => {
         );
         await closeIssuer();
         await startIssuer(allow);
-        const grantId = await createPersonalSendGrant(kv, chatBinding, Math.floor(now / 1000));
+        const grantId = await createPersonalSendGrant(
+            kv,
+            { ...chatBinding, templatesEnabled },
+            Math.floor(now / 1000)
+        );
         const verifier = createCodeVerifier();
         const ticket = await startConsent(verifier);
         const decision = await issuer.completeConsent(ticket, async () => ({
@@ -236,6 +240,7 @@ describe('Recognition CIMD OAuth server', () => {
             scope: RECOGNITION_OAUTH_SCOPE,
         });
 
+        expect(payload).not.toHaveProperty('personal_templates_enabled');
         const replay = await refreshAccess(initial.refresh_token);
         expect(await replay.json()).toEqual({ error: 'invalid_grant' });
         await expect(readPersonalSendGrant(kv, initial.grantId)).resolves.toBeUndefined();
@@ -281,6 +286,27 @@ describe('Recognition CIMD OAuth server', () => {
         ]);
         expect(responses.map(response => response.status).sort()).toEqual([200, 400]);
         await expect(readPersonalSendGrant(kv, initial.grantId)).resolves.toBeUndefined();
+    });
+
+    it('preserves opted-in template permission across token refresh', async () => {
+        const initial = await openChatGrant(true);
+        const rotated = await refreshAccess(initial.refresh_token);
+        expect(rotated.status).toBe(200);
+        const refreshed = (await rotated.json()) as { access_token: string };
+        const keys = createLocalJWKSet(await createRecognitionSigner(privateKey.toString()).jwks());
+
+        for (const token of [initial.access_token, refreshed.access_token]) {
+            const { payload } = await jwtVerify(token, keys, {
+                issuer: issuerUrl,
+                audience: resourceUrl,
+                currentDate: new Date(now),
+            });
+            expect(payload).toMatchObject({
+                personal_send_in_chat: true,
+                personal_templates_enabled: true,
+                scope: RECOGNITION_OAUTH_SCOPE,
+            });
+        }
     });
 
     it('caps access and refresh at the consent expiry', async () => {

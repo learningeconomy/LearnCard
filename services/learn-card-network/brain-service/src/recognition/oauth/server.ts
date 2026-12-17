@@ -406,6 +406,7 @@ export const createRecognitionOAuthServer = (
                 }),
                 ...(approval.sessionDesignOptIn && { session_design_opt_in: true }),
                 ...(grant && { personal_send_in_chat: true }),
+                ...(grant?.templatesEnabled && { personal_templates_enabled: true }),
                 scope: RECOGNITION_OAUTH_SCOPE,
                 iat: issuedAt,
                 exp: expiresAt,

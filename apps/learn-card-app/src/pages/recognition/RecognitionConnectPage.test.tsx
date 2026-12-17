@@ -319,6 +319,31 @@ describe('Recognition connection consent', () => {
         expect(mocks.registerSigner).toHaveBeenCalledExactlyOnceWith(mocks.wallet);
     });
 
+    it('includes template permission only when the sender opts in', async () => {
+        getConsent.mockResolvedValue({
+            clientName: 'ChatGPT',
+            actorProfileId: 'owner',
+            organizations: [],
+            personalSendAvailable: true,
+            personalSendInChatAvailable: true,
+        });
+        mocks.wallet.invoke.getPrimaryRegisteredSigningAuthority.mockResolvedValue({});
+        decide.mockReturnValue(new Promise(() => undefined));
+        show();
+
+        const option = await screen.findByRole('checkbox', { name: /my personal badge templates/ });
+        expect(option).not.toBeChecked();
+        fireEvent.click(option);
+        fireEvent.click(screen.getByRole('button', { name: 'Connect badge sending' }));
+
+        await waitFor(() =>
+            expect(decide).toHaveBeenCalledExactlyOnceWith(
+                { request, personalSendInChat: true, personalTemplates: true },
+                expect.objectContaining({ signal: expect.any(AbortSignal) })
+            )
+        );
+    });
+
     it('uses only personal consent when organization and session choices are also available', async () => {
         getConsent.mockResolvedValue({
             clientName: 'ChatGPT',

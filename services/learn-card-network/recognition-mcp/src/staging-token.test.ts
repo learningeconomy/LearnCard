@@ -131,6 +131,20 @@ describe('staging Recognition token verification', () => {
         await expect(verify(await issueFixture(claims))).resolves.toBeNull();
     });
 
+    it('maps personal template authority only on a signed personal chat token', async () => {
+        const verify = createStagingTokenVerifier(options);
+        const extras = { personal_profile_id: 'learner', personal_templates_enabled: true };
+
+        await expect(verify(await issueFixture(extras))).resolves.toBeNull();
+        await expect(
+            verify(await issueFixture({ ...extras, personal_send_in_chat: true }))
+        ).resolves.toMatchObject({
+            personalProfileId: 'learner',
+            personalSendInChat: true,
+            templatesEnabled: true,
+        });
+    });
+
     describe('session design opt-in', () => {
         const now = 1_800_000_000;
 

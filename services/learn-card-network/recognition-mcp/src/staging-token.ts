@@ -77,7 +77,11 @@ export const createStagingTokenVerifier = ({
             }
             const sessionDesignOptIn = payload.session_design_opt_in === true;
             const personalSendInChat = payload.personal_send_in_chat === true;
-            if (personalSendInChat && (personalProfileId === undefined || sessionDesignOptIn)) {
+            const templatesEnabled = payload.personal_templates_enabled === true;
+            if (
+                (personalSendInChat && (personalProfileId === undefined || sessionDesignOptIn)) ||
+                (templatesEnabled && !personalSendInChat)
+            ) {
                 return null;
             }
             // Allow issuer clock skew on iat while leaving jwtVerify's expiration check strict.
@@ -105,6 +109,7 @@ export const createStagingTokenVerifier = ({
                 expiresAt,
                 ...(sessionDesignOptIn && { sessionDesignOptIn: true as const }),
                 ...(personalSendInChat && { personalSendInChat: true as const }),
+                ...(templatesEnabled && { templatesEnabled: true as const }),
             };
         } catch (error) {
             if (

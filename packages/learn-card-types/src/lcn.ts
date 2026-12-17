@@ -1913,6 +1913,34 @@ const RecognitionPersonalBadgeProposalBaseValidator = z.strictObject({
     expiresAt: z.int().positive(),
 });
 
+export const RecognitionPersonalArtworkOriginValidator = z
+    .url({ protocol: /^https$/u })
+    .refine(value => {
+        const url = URL.parse(value);
+        return Boolean(url && (value === url.origin || value === url.origin + '/'));
+    }, 'Use a public HTTPS origin without a path, query, or credentials.')
+    .transform(value => new URL(value).origin);
+
+export const RecognitionPersonalTemplateValidator = z.strictObject({
+    name: RecognitionPersonalBadgeProposalBaseValidator.shape.name,
+    description: RecognitionPersonalBadgeProposalBaseValidator.shape.description,
+    criteria: RecognitionTemplateText.max(500),
+    image: z
+        .url({ protocol: /^https$/u })
+        .max(2048)
+        .refine(value => {
+            if (!URL.canParse(value)) return false;
+            const { username, password } = new URL(value);
+            return !username && !password;
+        }, 'Use an HTTPS artwork URL without credentials.')
+        .optional(),
+});
+
+export const RecognitionPersonalTemplateReceiptValidator = z.strictObject({
+    templateId: z.uuid(),
+    template: RecognitionPersonalTemplateValidator,
+});
+
 export const RecognitionPersonalEmailRecipientValidator = z
     .string()
     .trim()

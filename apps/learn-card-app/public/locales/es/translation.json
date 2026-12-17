@@ -674,6 +674,7 @@
         "personalDescription": "{{app}} puede preparar insignias de tu cuenta personal de LearnCard. Revisarás y confirmarás cada envío en LearnCard.",
         "personalAllow": "Conectar insignias personales",
         "personalChatDescription": "Conecta {{app}} para enviar insignias personales desde tu cuenta de LearnCard. Confirmarás cada envío en el chat. LearnCard configurará una autoridad de firma si la necesitas.",
+        "personalTemplatesOptIn": "Permitir que esta aplicación diseñe, guarde y busque mis plantillas de insignias personales.",
         "personalChatAllow": "Conectar envío de insignias",
         "loadMoreOrganizations": "Cargar más organizaciones",
         "loadMoreBadges": "Cargar más insignias",
