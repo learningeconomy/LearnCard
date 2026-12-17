@@ -11229,7 +11229,13 @@
         "publisherDetails": "Détails de l’organisme de publication",
         "includedRecordAttention": "Des relevés inclus nécessitent une attention particulière",
         "signatureCheckFailedExplanation": "La signature de ce relevé n’a pas pu être validée. Celle de l’organisme de publication est vérifiée séparément.",
-        "verificationIncompleteExplanation": "Cette vérification n’a pas pu aboutir. Vérifiez votre connexion et réessayez."
+        "verificationIncompleteExplanation": "Cette vérification n’a pas pu aboutir. Vérifiez votre connexion et réessayez.",
+        "fallback": {
+            "untitled": "Dossier d'apprentissage",
+            "issuedBy": "Délivré par {{issuer}}",
+            "notice": "Nous n'avons pas pu afficher ce dossier en entier, voici donc un résumé. Tout son contenu reste enregistré.",
+            "records": "Dossiers de cette attestation"
+        }
     },
     "schoolConnect": {
         "signInFirst": "Connectez-vous, puis reconnectez votre école.",

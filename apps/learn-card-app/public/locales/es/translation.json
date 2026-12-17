@@ -11229,7 +11229,13 @@
         "publisherDetails": "Detalles del publicador",
         "includedRecordAttention": "Los registros incluidos necesitan revisión",
         "signatureCheckFailedExplanation": "Este registro no superó la comprobación de firma. La firma del publicador se comprueba por separado.",
-        "verificationIncompleteExplanation": "No se pudo completar la comprobación. Revisa tu conexión y vuelve a intentarlo."
+        "verificationIncompleteExplanation": "No se pudo completar la comprobación. Revisa tu conexión y vuelve a intentarlo.",
+        "fallback": {
+            "untitled": "Registro de aprendizaje",
+            "issuedBy": "Emitido por {{issuer}}",
+            "notice": "No pudimos mostrar este registro completo, así que aquí tienes un resumen. Todo su contenido sigue guardado.",
+            "records": "Registros de esta credencial"
+        }
     },
     "schoolConnect": {
         "signInFirst": "Inicia sesión y vuelve a conectar tu escuela.",

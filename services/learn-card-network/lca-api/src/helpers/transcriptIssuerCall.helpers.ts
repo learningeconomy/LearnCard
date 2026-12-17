@@ -4,9 +4,10 @@ import { z } from 'zod';
 import { parseExpectedDelivery } from '@helpers/transcriptDelivery.helpers';
 
 /**
- * The issuer contract asks for an answer within 15 seconds. The API Lambda that sends the first
- * attempt has a 29-second budget (the API Gateway limit), so there is no room for a second
- * attempt inline; retries run from the scheduled `transcriptIssuerRetry` job instead.
+ * The issuer API (see the transcript-request docs) asks for an answer within 15 seconds.
+ * The API Lambda that sends the first attempt has a 29-second budget (the API Gateway
+ * limit), so there is no room for a second attempt inline; retries run from the scheduled
+ * `transcriptIssuerRetry` job instead.
  */
 export const ISSUER_REQUEST_TIMEOUT_MS = 15_000;
 /** Attempts per request, including the first one made while the student waits. */

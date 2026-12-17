@@ -11281,7 +11281,13 @@
         "publisherDetails": "Publisher details",
         "includedRecordAttention": "Included records need attention",
         "signatureCheckFailedExplanation": "This record did not pass the signature check. The publisher’s signature is checked separately.",
-        "verificationIncompleteExplanation": "This check could not finish. Check your connection and try again."
+        "verificationIncompleteExplanation": "This check could not finish. Check your connection and try again.",
+        "fallback": {
+            "untitled": "Learning record",
+            "issuedBy": "Issued by {{issuer}}",
+            "notice": "We couldn't show this record in full, so here is a summary. Everything in it is still saved.",
+            "records": "Records in this credential"
+        }
     },
     "schoolConnect": {
         "signInFirst": "Sign in, then connect your school again.",

@@ -11318,7 +11318,13 @@
         "publisherDetails": "تفاصيل الجهة الناشرة",
         "includedRecordAttention": "تحتاج السجلات المضمّنة إلى مراجعة",
         "signatureCheckFailedExplanation": "لم يجتز هذا السجل فحص التوقيع. يُفحص توقيع الجهة الناشرة بشكل منفصل.",
-        "verificationIncompleteExplanation": "تعذر إكمال هذا الفحص. تحقق من اتصالك وحاول مرة أخرى."
+        "verificationIncompleteExplanation": "تعذر إكمال هذا الفحص. تحقق من اتصالك وحاول مرة أخرى.",
+        "fallback": {
+            "untitled": "سجل التعلم",
+            "issuedBy": "صادر عن {{issuer}}",
+            "notice": "تعذّر علينا عرض هذا السجل كاملاً، لذا إليك ملخصاً. كل ما فيه لا يزال محفوظاً.",
+            "records": "السجلات في هذه الشهادة"
+        }
     },
     "schoolConnect": {
         "signInFirst": "قم بتسجيل الدخول، ثم قم بتوصيل مدرستك مرة أخرى.",
