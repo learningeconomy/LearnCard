@@ -486,6 +486,20 @@ describe('transcript requests', () => {
         await caller().request({ consent: true });
         expect(axios.post).toHaveBeenCalledTimes(2);
     });
+    it("replaces only the caller's own latest request inside the dedupe window", async () => {
+        const first = await caller().request({ consent: true });
+        // Any other ID is ignored: the latest request is returned as before.
+        expect(await caller().request({ consent: true, replaceRequestId: 'someone-else' })).toEqual(
+            first
+        );
+        expect(axios.post).toHaveBeenCalledTimes(1);
+
+        const second = await caller().request({ consent: true, replaceRequestId: first.requestId });
+        expect(second.requestId).not.toBe(first.requestId);
+        expect(second.status).toBe('requested');
+        expect(axios.post).toHaveBeenCalledTimes(2);
+        expect((await caller().getStatus()).latest?.requestId).toBe(second.requestId);
+    });
     it('deduplicates simultaneous calls with an atomic expiring lock', async () => {
         const results = await Promise.allSettled(
             Array.from({ length: 8 }, () => caller().request({ consent: true }))

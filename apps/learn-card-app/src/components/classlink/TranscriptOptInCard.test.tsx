@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
     checkAgain: vi.fn(),
     isPollingExhausted: false,
     isLinkRejected: false,
+    hasUnconfirmedRecord: false,
     newModal: vi.fn(),
     passportCard: vi.fn(),
     arrived: false,
@@ -129,6 +130,7 @@ vi.mock('../../hooks/useTranscriptArrival', () => ({
         return {
             isPollingExhausted: mocks.isPollingExhausted,
             isLinkRejected: mocks.isLinkRejected,
+            hasUnconfirmedRecord: mocks.hasUnconfirmedRecord,
             checkAgain: mocks.checkAgain,
         };
     },
@@ -170,6 +172,7 @@ beforeEach(() => {
     mocks.flagOn = true;
     mocks.isPollingExhausted = false;
     mocks.isLinkRejected = false;
+    mocks.hasUnconfirmedRecord = false;
     mocks.issuerDid = 'did:issuer';
     mocks.issuerProfileId = 'issuer-profile';
     mocks.recordType = undefined;
@@ -429,6 +432,62 @@ describe('TranscriptOptInCard', () => {
         ).toBeNull();
         fireEvent.click(screen.getByTestId('transcript-optin-check-again'));
         expect(mocks.checkAgain).toHaveBeenCalledTimes(1);
+    });
+
+    describe('when the school sent a record that could not be confirmed', () => {
+        beforeEach(() => {
+            mocks.hasUnconfirmedRecord = true;
+            mocks.latest = {
+                status: 'requested',
+                requestId: 'r1',
+                requestedAt: new Date().toISOString(),
+                deliveredAt: new Date().toISOString(),
+                deliveredCredentialUri: 'lc:network:example:credential:1',
+            };
+        });
+
+        it('says so instead of waiting, and requests again in place of that request', async () => {
+            mocks.request.mockResolvedValue({
+                status: 'requested',
+                requestId: 'r2',
+                requestedAt: new Date().toISOString(),
+            });
+            render(<TranscriptOptInCard source="wallet" />);
+            expect(screen.getByTestId('transcript-optin-unconfirmed')).toBeTruthy();
+            expect(
+                screen.getByText(
+                    "We received a record from your school but couldn't confirm it. Contact your school or try again."
+                )
+            ).toBeTruthy();
+            expect(screen.queryByTestId('transcript-optin-arrived')).toBeNull();
+            expect(screen.queryByTestId('transcript-optin-waiting')).toBeNull();
+
+            const again = screen.getByTestId('transcript-optin-submit') as HTMLButtonElement;
+            expect(again.textContent).toBe('Request Again');
+            expect(again.disabled).toBe(true);
+            fireEvent.click(screen.getByRole('checkbox'));
+            fireEvent.click(again);
+            await waitFor(() =>
+                expect(mocks.request).toHaveBeenCalledExactlyOnceWith({ replaceRequestId: 'r1' })
+            );
+        });
+
+        it('asks to reconnect first when ClassLink auth has aged out', () => {
+            mocks.reason = 'reauth_required';
+            render(<TranscriptOptInCard source="wallet" />);
+            expect(screen.getByTestId('transcript-optin-unconfirmed')).toBeTruthy();
+            expect(screen.getByTestId('transcript-optin-reauth')).toBeTruthy();
+            expect(screen.queryByTestId('transcript-optin-submit')).toBeNull();
+        });
+
+        it('shows the banner as needing attention', () => {
+            render(<TranscriptOptInCard source="wallet" variant="banner" />);
+            expect(
+                screen.getByText("We couldn't confirm the record from your school")
+            ).toBeTruthy();
+            fireEvent.click(screen.getByText('Try Again'));
+            expect(mocks.push).toHaveBeenCalledWith('/school-connect');
+        });
     });
 
     it('shows untrackable state when issuerDid or issuerProfileId is missing', () => {

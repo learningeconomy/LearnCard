@@ -227,7 +227,19 @@ export const transcriptsRouter = t.router({
             }
         }),
     request: accountRoute
-        .input(z.object({ consent: z.literal(true) }).strict())
+        .input(
+            z
+                .object({
+                    consent: z.literal(true),
+                    /**
+                     * The caller's own latest request, which the school answered with a record
+                     * the app could not confirm (wrong subject, bad signature, revoked). Lets a
+                     * new request replace it inside the dedupe window; budget and lock apply.
+                     */
+                    replaceRequestId: z.string().min(1).optional(),
+                })
+                .strict()
+        )
         .output(
             z.object({
                 status: z.enum(['requested', 'none_yet', 'failed']),
@@ -236,7 +248,7 @@ export const transcriptsRouter = t.router({
                 expectedBy: z.string().datetime().optional(),
             })
         )
-        .mutation(async ({ ctx }) => {
+        .mutation(async ({ ctx, input }) => {
             const redis = cache.redis ?? cache.node;
             let lockKey: string | undefined;
             const lockToken = randomUUID();
@@ -276,7 +288,10 @@ export const transcriptsRouter = t.router({
                     accountOwner(userKey, ownerFirebaseUids),
                     identity.state
                 );
-                if (recent(latest)) return project(latest);
+                const replacing = Boolean(
+                    input.replaceRequestId && latest?.jti === input.replaceRequestId
+                );
+                if (recent(latest) && !replacing) return project(latest);
                 if (!acquired)
                     throw new TRPCError({
                         code: 'CONFLICT',

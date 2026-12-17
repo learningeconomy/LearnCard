@@ -14,6 +14,7 @@ import {
     getLogger,
 } from 'learn-card-base';
 import type { BespokeLearnCard } from 'learn-card-base/types/learn-card';
+import { classifyVerificationProblems } from 'learn-card-base/helpers/credentials/clr/verification';
 import { useAnalytics, AnalyticsEvents } from '@analytics';
 import { storeTranscriptReceipt } from './transcriptReceipt';
 import { completeCredentialNotification } from './completeCredentialNotification';
@@ -42,10 +43,16 @@ export const POLL_WINDOW_MS = 30 * 60_000;
  */
 export const DELIVERY_SKEW_MS = 5 * 60_000;
 /**
- * The verifier's error for a credential whose `validFrom` (or `issuanceDate`) is still in
- * the future. On its own it does not stop a requested transcript from matching.
+ * A candidate that passed every identity check but whose verification stayed inconclusive
+ * (an issuer's did:web host briefly down, a status-list fetch timing out, a JSON-LD context
+ * that would not load) is accepted anyway once it has been checked at least this many times...
  */
-const NOT_VALID_YET_ERROR = 'expiration error: Credential is not valid yet';
+export const UNCONFIRMED_ACCEPT_ATTEMPTS = 3;
+/**
+ * ...over at least this long. With the poll schedule (5s, doubling) that is about 35 seconds
+ * after the transcript arrived. The viewer re-verifies and shows each record's status.
+ */
+export const UNCONFIRMED_ACCEPT_AFTER_MS = 30_000;
 
 /** Restoring an accepted transcript's wallet entry failed; retried with backoff. */
 class TranscriptWalletRestoreError extends Error {
@@ -59,17 +66,55 @@ export type TranscriptRequestStatus = 'requested' | 'none_yet' | 'failed' | unde
 
 /**
  * `match` — the credential is the requested transcript.
- * `reject` — it definitively is not (safe to never re-read it for this request).
- * `retry` — the decision depends on a transient condition (verification threw), so it
- * must be evaluated again later.
+ * `reject` — it is not this request's transcript (another sender, issuer, type, request, or
+ * sent before the request). Safe to never re-read it for this request.
+ * `invalid` — it looks like this request's transcript (sender profile, issuer DID,
+ * `ClrCredential`, sent after the request, no conflicting request ID) but definitively fails:
+ * it is for another subject, unsigned, has a bad signature, or is revoked, suspended or
+ * expired. Never claimed; the student is told the school's record could not be confirmed.
+ * `retry` — every identity check passed but verification was inconclusive (it threw, or
+ * returned only transient or unrecognized problems), so it must be evaluated again later.
  */
-export type TranscriptCandidateResult = 'match' | 'reject' | 'retry';
+export type TranscriptCandidateResult = 'match' | 'reject' | 'invalid' | 'retry';
 
 // Session-scoped state, deliberately module-level so it survives remounts of the
 // card (WalletPage and SchoolConnect both mount it) for the life of the app session,
 // and is shared by every mounted instance and the notification deep link.
 const pollWindowStartedAt = new Map<string, number>();
 const rejectedUrisByRequest = new Map<string, Set<string>>();
+/** Candidates that looked like the transcript but failed definitively, per request. */
+const invalidUrisByRequest = new Map<string, Set<string>>();
+/** Inconclusive verification attempts per candidate, per request. */
+const inconclusiveByRequest = new Map<string, Map<string, { attempts: number; firstAt: number }>>();
+
+const getInvalidUris = (requestId: string): Set<string> => {
+    let invalid = invalidUrisByRequest.get(requestId);
+    if (!invalid) {
+        invalid = new Set();
+        invalidUrisByRequest.set(requestId, invalid);
+    }
+    return invalid;
+};
+
+/**
+ * Records one inconclusive verification of `uri` and says whether it has now been
+ * inconclusive often and long enough ({@link UNCONFIRMED_ACCEPT_ATTEMPTS} over
+ * {@link UNCONFIRMED_ACCEPT_AFTER_MS}) to accept it as the transcript anyway.
+ */
+const noteInconclusive = (requestId: string, uri: string, now = Date.now()): boolean => {
+    let byUri = inconclusiveByRequest.get(requestId);
+    if (!byUri) {
+        byUri = new Map();
+        inconclusiveByRequest.set(requestId, byUri);
+    }
+    const seen = byUri.get(uri) ?? { attempts: 0, firstAt: now };
+    seen.attempts += 1;
+    byUri.set(uri, seen);
+    return (
+        seen.attempts >= UNCONFIRMED_ACCEPT_ATTEMPTS &&
+        now - seen.firstAt >= UNCONFIRMED_ACCEPT_AFTER_MS
+    );
+};
 
 const getRejectedUris = (requestId: string): Set<string> => {
     let rejected = rejectedUrisByRequest.get(requestId);
@@ -92,6 +137,8 @@ export const getTranscriptPendingReceivedKey = (userDid: string, requestId: stri
 export const resetTranscriptArrivalSessionState = (): void => {
     pollWindowStartedAt.clear();
     rejectedUrisByRequest.clear();
+    invalidUrisByRequest.clear();
+    inconclusiveByRequest.clear();
     resetTranscriptClaims();
 };
 
@@ -185,13 +232,20 @@ export const isDeliveredAfterRequest = (
 
 /**
  * The single, tested rule set for deciding whether an incoming credential is the
- * transcript a student asked for. The sender profile check is mandatory (network sends
- * are authenticated, so it cannot be spoofed); the credential's own `issuer` must
- * also be the expected issuer — in addition to, never instead of, the sender check.
- * It must have been delivered after the request (by the network's own `sent` time).
- * Verification runs last; failing it is a non-match and the credential is left for
- * manual review. The one exception is a start date that is still in the future, which
- * does not stop a match.
+ * transcript a student asked for, in two tiers:
+ *
+ * 1. Is it this request's transcript? The sender profile check is mandatory (network sends
+ *    are authenticated, so it cannot be spoofed); the credential's own `issuer` must also be
+ *    the expected issuer, in addition to, never instead of, the sender check. It must be a
+ *    `ClrCredential`, delivered after the request (by the network's own `sent` time), and any
+ *    request ID it echoes must be this one. Failing any of these is a `reject`.
+ * 2. How well does it verify? Once it is this request's transcript by those checks, a wrong
+ *    subject, a missing or bad signature, or a revoked, suspended or expired status is
+ *    `invalid` (shown to the student, never claimed). Problems that may be transient
+ *    (resolution, status-list fetch, network, JSON-LD context load, unrecognized errors, or
+ *    the verifier throwing) are `retry`, never cached as a rejection; the caller accepts it
+ *    after a bounded number of inconclusive checks. A start date that is still in the future
+ *    is not a problem.
  */
 export const evaluateTranscriptCandidate = async ({
     vc,
@@ -208,12 +262,6 @@ export const evaluateTranscriptCandidate = async ({
     if (!expectedIssuerDid) return 'reject';
     if (getIssuerId(vc) !== expectedIssuerDid) return 'reject';
     if (!vc.type?.includes('ClrCredential')) return 'reject';
-
-    const subject = Array.isArray(vc.credentialSubject)
-        ? vc.credentialSubject[0]
-        : vc.credentialSubject;
-    if (subject?.id !== userDid) return 'reject';
-
     if (!isDeliveredAfterRequest(sentAt, requestedAt)) return 'reject';
 
     const echoedRequestIds = getEchoedRequestIds(vc);
@@ -225,14 +273,35 @@ export const evaluateTranscriptCandidate = async ({
         return 'reject';
     }
 
+    // From here on it is the school's answer to this request; anything wrong with it is
+    // something the student should hear about rather than wait on.
+    const subject = Array.isArray(vc.credentialSubject)
+        ? vc.credentialSubject[0]
+        : vc.credentialSubject;
+    if (subject?.id !== userDid) {
+        log.warn('transcript-arrival.candidate.invalid', { reason: 'subject' });
+        return 'invalid';
+    }
+    if (!(vc as { proof?: unknown }).proof) {
+        log.warn('transcript-arrival.candidate.invalid', { reason: 'unsigned' });
+        return 'invalid';
+    }
+
     try {
         const verification = await wallet.invoke.verifyCredential(vc);
-        const problems = [...(verification?.warnings ?? []), ...(verification?.errors ?? [])];
-        // A start date in the future is still the transcript the student asked for: some
-        // issuers set `validFrom` from term or course dates, and a device clock can run a
-        // little behind. Every other check above still applies, and any other verification
-        // problem (proof, status, schema, expiry) is still a non-match.
-        if (problems.some(problem => problem !== NOT_VALID_YET_ERROR)) return 'reject';
+        const { verdict, reason } = classifyVerificationProblems({
+            errors: verification?.errors ?? [],
+            warnings: verification?.warnings ?? [],
+            status: verification?.status,
+        });
+        if (verdict === 'definitive') {
+            log.warn('transcript-arrival.candidate.invalid', { reason });
+            return 'invalid';
+        }
+        if (verdict === 'inconclusive') {
+            log.warn('transcript-arrival.verify.inconclusive');
+            return 'retry';
+        }
     } catch (error) {
         log.warn('transcript-arrival.verify.failed', error);
         return 'retry';
@@ -242,8 +311,8 @@ export const evaluateTranscriptCandidate = async ({
 };
 
 /**
- * Boolean form of `evaluateTranscriptCandidate` for one-shot callers (e.g. a
- * notification tap). A transient verification failure counts as no match.
+ * Boolean form of `evaluateTranscriptCandidate` for one-shot callers. Only a confirmed
+ * `match` is true: a transient verification failure or an invalid record counts as no match.
  */
 export const isMatchingTranscript = async (
     params: EvaluateTranscriptCandidateParams
@@ -279,8 +348,18 @@ export type UseTranscriptArrivalResult = {
      * saying the transcript is being added and offer a manual path.
      */
     isLinkRejected: boolean;
-    /** Restarts the polling window, forgets cached rejections, and re-checks now. */
-    checkAgain: () => void;
+    /**
+     * True when the school sent something that looks like this request's transcript but it
+     * failed definitively (wrong subject, bad or missing signature, revoked, suspended,
+     * expired). It is never claimed; callers should say so and offer to request again rather
+     * than keep waiting.
+     */
+    hasUnconfirmedRecord: boolean;
+    /**
+     * Restarts the polling window, forgets cached rejections, and re-checks now. Resolves
+     * once that check has run, so callers can show it was checked.
+     */
+    checkAgain: () => Promise<void>;
 };
 
 /**
@@ -298,6 +377,12 @@ export type UseTranscriptArrivalResult = {
  * index entry is still missing on a later check (network accept succeeded, wallet write
  * failed) it is re-added first, and the request is acknowledged only once the
  * transcript is in the wallet.
+ *
+ * Verification is tiered (see `evaluateTranscriptCandidate`): a candidate that passed every
+ * identity check but verified inconclusively is re-checked on the normal schedule and then
+ * accepted after {@link UNCONFIRMED_ACCEPT_ATTEMPTS} checks over
+ * {@link UNCONFIRMED_ACCEPT_AFTER_MS}, so a brief issuer outage never leaves the student
+ * waiting. A definitive problem is never claimed and is reported as `hasUnconfirmedRecord`.
  *
  * When the server has linked a delivery to the request (`deliveredCredentialUri`), only
  * that credential is read and claimed, still through `evaluateTranscriptCandidate` (issuer
@@ -342,6 +427,9 @@ export const useTranscriptArrival = ({
     const [isPollingExhausted, setIsPollingExhausted] = useState(false);
     const [isLinkRejected, setIsLinkRejected] = useState(false);
     const [pollGeneration, setPollGeneration] = useState(0);
+    const [unconfirmedRequestId, setUnconfirmedRequestId] = useState<string | undefined>(() =>
+        requestId && invalidUrisByRequest.get(requestId)?.size ? requestId : undefined
+    );
 
     const isActive = Boolean(
         status === 'requested' &&
@@ -360,6 +448,10 @@ export const useTranscriptArrival = ({
         retryRef.current = { delay: INITIAL_POLL_MS, at: 0 };
         setIsPollingExhausted(false);
         setIsLinkRejected(false);
+        // Another instance (or an earlier mount) may already have found an invalid record.
+        setUnconfirmedRequestId(
+            requestId && invalidUrisByRequest.get(requestId)?.size ? requestId : undefined
+        );
     }, [requestId]);
 
     useEffect(() => {
@@ -458,6 +550,8 @@ export const useTranscriptArrival = ({
             setIsLinkRejected(
                 Boolean(deliveredCredentialUri && rejected.has(deliveredCredentialUri))
             );
+            // Shared across instances: another card or the notification path may have found it.
+            if (invalidUrisByRequest.get(requestId)?.size) setUnconfirmedRequestId(requestId);
             const getReceived = () => wallet.invoke.getReceivedCredentials(issuerProfileId);
             let incoming = incomingCredentials;
             let received: Awaited<ReturnType<typeof getReceived>> | undefined;
@@ -507,6 +601,25 @@ export const useTranscriptArrival = ({
                     setIsLinkRejected(true);
                 }
             };
+            /**
+             * Applies a candidate result: caches a rejection, records an invalid record for
+             * the student to see, and turns an inconclusive candidate into a match once it
+             * has been inconclusive long enough. Returns whether to claim it now.
+             */
+            const settle = (uri: string, result: TranscriptCandidateResult): boolean => {
+                if (result === 'match') return true;
+                if (result === 'retry') {
+                    if (!noteInconclusive(requestId, uri)) return false;
+                    log.warn('transcript-arrival.match.unconfirmed');
+                    return true;
+                }
+                noteRejected(uri);
+                if (result === 'invalid') {
+                    getInvalidUris(requestId).add(uri);
+                    setUnconfirmedRequestId(requestId);
+                }
+                return false;
+            };
 
             for (const credInfo of incoming ?? []) {
                 // Another instance (or the notification deep link) is claiming or has
@@ -535,8 +648,7 @@ export const useTranscriptArrival = ({
                         expectedRequestId: requestId,
                         wallet,
                     });
-                    if (result === 'reject') noteRejected(credInfo.uri);
-                    if (result !== 'match') continue;
+                    if (!settle(credInfo.uri, result)) continue;
 
                     hasAcceptedRef.current = true;
                     log.info(
@@ -624,8 +736,7 @@ export const useTranscriptArrival = ({
                         expectedRequestId: requestId,
                         wallet,
                     });
-                    if (result === 'reject') noteRejected(credInfo.uri);
-                    if (result !== 'match') continue;
+                    if (!settle(credInfo.uri, result)) continue;
 
                     log.info('transcript-arrival.accepted-elsewhere.found');
                     hasAcceptedRef.current = true;
@@ -795,7 +906,7 @@ export const useTranscriptArrival = ({
         };
     }, [isActive, refetch, refreshStatusUntilLinked]);
 
-    const checkAgain = useCallback((): void => {
+    const checkAgain = useCallback(async (): Promise<void> => {
         if (!requestId) return;
         pollWindowStartedAt.delete(requestId);
         rejectedUrisByRequest.delete(requestId);
@@ -804,9 +915,16 @@ export const useTranscriptArrival = ({
         setIsPollingExhausted(false);
         setIsLinkRejected(false);
         setPollGeneration(generation => generation + 1);
-        void refetch();
-        void checkCredentialsRef.current();
+        await Promise.all([
+            Promise.resolve(refetch()).catch(() => undefined),
+            checkCredentialsRef.current(),
+        ]);
     }, [requestId, refetch]);
 
-    return { isPollingExhausted, isLinkRejected, checkAgain };
+    return {
+        isPollingExhausted,
+        isLinkRejected,
+        hasUnconfirmedRecord: Boolean(requestId && unconfirmedRequestId === requestId),
+        checkAgain,
+    };
 };

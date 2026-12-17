@@ -144,6 +144,7 @@ const VALID_VC = {
     issuer: { id: ISSUER_DID, name: 'Example State' },
     credentialSubject: { id: USER_DID },
     validFrom: '2024-01-02T00:00:00.000Z',
+    proof: { type: 'DataIntegrityProof', verificationMethod: `${ISSUER_DID}#key-1` },
 } as unknown as VC;
 
 const match = (overrides: Partial<EvaluateTranscriptCandidateParams>): Promise<boolean> =>
@@ -319,26 +320,35 @@ describe('isMatchingTranscript', () => {
             await expect(evaluate(vc)).resolves.toBe('match');
         });
 
-        it('still rejects a not-yet-valid credential that fails another check', async () => {
+        it('still refuses a not-yet-valid credential that fails another check', async () => {
             const vc = {
                 ...VALID_VC,
                 validFrom: '2024-07-01T00:00:00.000Z',
                 credentialSubject: { id: 'did:key:someone-else' },
             } as unknown as VC;
-            await expect(evaluate(vc)).resolves.toBe('reject');
+            await expect(evaluate(vc)).resolves.toBe('invalid');
         });
 
-        it('rejects when "not valid yet" comes with any other verification problem', async () => {
+        it('refuses when "not valid yet" comes with a definitive verification problem', async () => {
             mocks.wallet.invoke.verifyCredential.mockResolvedValue({
                 warnings: [],
-                errors: ['expiration error: Credential is not valid yet', 'bad proof'],
+                errors: ['expiration error: Credential is not valid yet', 'invalid signature'],
             });
             const vc = { ...VALID_VC, validFrom: '2024-01-02T00:00:03.000Z' } as unknown as VC;
-            await expect(evaluate(vc)).resolves.toBe('reject');
+            await expect(evaluate(vc)).resolves.toBe('invalid');
+        });
+
+        it('retries when "not valid yet" comes with an inconclusive problem', async () => {
+            mocks.wallet.invoke.verifyCredential.mockResolvedValue({
+                warnings: [],
+                errors: ['expiration error: Credential is not valid yet', 'Unable to resolve DID'],
+            });
+            const vc = { ...VALID_VC, validFrom: '2024-01-02T00:00:03.000Z' } as unknown as VC;
+            await expect(evaluate(vc)).resolves.toBe('retry');
         });
     });
 
-    it('rejects a credential that fails verification (errors)', async () => {
+    it('does not match a credential that fails verification (errors)', async () => {
         mocks.wallet.invoke.verifyCredential.mockResolvedValue({
             warnings: [],
             errors: ['bad proof'],
@@ -346,7 +356,7 @@ describe('isMatchingTranscript', () => {
         await expect(match({ vc: VALID_VC })).resolves.toBe(false);
     });
 
-    it('rejects a credential that fails verification (warnings)', async () => {
+    it('does not match a credential that fails verification (warnings)', async () => {
         mocks.wallet.invoke.verifyCredential.mockResolvedValue({
             warnings: ['revoked'],
             errors: [],
@@ -354,9 +364,109 @@ describe('isMatchingTranscript', () => {
         await expect(match({ vc: VALID_VC })).resolves.toBe(false);
     });
 
-    it('rejects a credential when verification throws', async () => {
+    it('does not match a credential when verification throws', async () => {
         mocks.wallet.invoke.verifyCredential.mockRejectedValue(new Error('network error'));
         await expect(match({ vc: VALID_VC })).resolves.toBe(false);
+    });
+});
+
+describe('evaluateTranscriptCandidate tiers', () => {
+    const evaluate = (overrides: Partial<EvaluateTranscriptCandidateParams> = {}) =>
+        evaluateTranscriptCandidate({
+            vc: VALID_VC,
+            senderProfileId: ISSUER_PROFILE_ID,
+            expectedSenderProfileId: ISSUER_PROFILE_ID,
+            expectedIssuerDid: ISSUER_DID,
+            userDid: USER_DID,
+            requestedAt: REQUESTED_AT,
+            sentAt: SENT_AFTER_REQUEST,
+            expectedRequestId: 'req-1',
+            wallet,
+            ...overrides,
+        });
+    const verifiesWith = (result: { errors?: string[]; warnings?: string[]; status?: unknown }) =>
+        mocks.wallet.invoke.verifyCredential.mockResolvedValue({
+            checks: ['proof'],
+            errors: [],
+            warnings: [],
+            ...result,
+        });
+
+    beforeEach(() => {
+        mocks.wallet.invoke.verifyCredential.mockReset();
+        verifiesWith({});
+    });
+
+    it.each([
+        ['DID resolution failed', { errors: ['Unable to resolve DID: did:web host unreachable'] }],
+        ['a status-list fetch timed out', { errors: ['Unable to fetch status list: timeout'] }],
+        ['a JSON-LD context failed to load', { errors: ['Unknown context: https://ctx.example'] }],
+        ['an unrecognized error', { errors: ['bad proof'] }],
+        ['a warning', { warnings: ['could not check status'] }],
+    ])('retries (never rejects) when %s', async (_case, result) => {
+        verifiesWith(result);
+        await expect(evaluate()).resolves.toBe('retry');
+    });
+
+    it('retries when verification throws', async () => {
+        mocks.wallet.invoke.verifyCredential.mockRejectedValue(new Error('offline'));
+        await expect(evaluate()).resolves.toBe('retry');
+    });
+
+    it.each([
+        [
+            'a bad signature',
+            { errors: ['signature error: Verification equation was not satisfied'] },
+        ],
+        ['revoked', { errors: ['Credential is revoked'] }],
+        ['suspended', { errors: ['Credential has been suspended'] }],
+        ['expired', { errors: ['expiration error: Credential is expired'] }],
+        [
+            'a set revocation bit',
+            {
+                status: [
+                    {
+                        entryType: 'BitstringStatusListEntry',
+                        statusPurpose: 'revocation',
+                        statusListCredential: 'https://status.example/list',
+                        statusListIndex: '3',
+                        isSet: true,
+                    },
+                ],
+            },
+        ],
+    ])('marks the transcript invalid when it is %s', async (_case, result) => {
+        verifiesWith(result);
+        await expect(evaluate()).resolves.toBe('invalid');
+    });
+
+    it('marks the transcript invalid for the wrong subject or with no signature', async () => {
+        await expect(
+            evaluate({ vc: { ...VALID_VC, credentialSubject: { id: 'did:other' } } as VC })
+        ).resolves.toBe('invalid');
+        const { proof: _proof, ...unsigned } = VALID_VC as unknown as Record<string, unknown>;
+        await expect(evaluate({ vc: unsigned as unknown as VC })).resolves.toBe('invalid');
+    });
+
+    it("rejects (silently) anything that is not this request's transcript", async () => {
+        await expect(evaluate({ senderProfileId: 'someone-else' })).resolves.toBe('reject');
+        await expect(
+            evaluate({ vc: { ...VALID_VC, issuer: 'did:web:other.example' } as VC })
+        ).resolves.toBe('reject');
+        await expect(
+            evaluate({ vc: { ...VALID_VC, type: ['VerifiableCredential'] } as VC })
+        ).resolves.toBe('reject');
+        await expect(evaluate({ sentAt: '2023-12-01T00:00:00.000Z' })).resolves.toBe('reject');
+        // Wrong subject AND another request's echo: an answer to a different request.
+        await expect(
+            evaluate({
+                vc: {
+                    ...VALID_VC,
+                    credentialSubject: { id: 'did:other', requestId: 'req-other' },
+                } as unknown as VC,
+            })
+        ).resolves.toBe('reject');
+        expect(mocks.wallet.invoke.verifyCredential).not.toHaveBeenCalled();
     });
 });
 
@@ -763,7 +873,9 @@ describe('useTranscriptArrival', () => {
 
         mocks.wallet.read.get.mockResolvedValue(VALID_VC);
         mocks.incomingCredentials.refetch.mockClear();
-        act(() => result.current.checkAgain());
+        await act(async () => {
+            await result.current.checkAgain();
+        });
         await vi.advanceTimersByTimeAsync(0);
 
         expect(result.current.isPollingExhausted).toBe(false);
@@ -823,6 +935,120 @@ describe('useTranscriptArrival', () => {
         expect(mocks.claimIncomingCredential).toHaveBeenCalledTimes(1);
         expect(mocks.wallet.invoke.transcriptsMarkReceived).toHaveBeenCalledWith({
             requestId: 'req-1',
+        });
+    });
+
+    describe('verification tiers', () => {
+        beforeEach(() => {
+            mocks.incomingCredentials.data = [
+                { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+            ];
+            mocks.wallet.read.get.mockResolvedValue(VALID_VC);
+        });
+
+        it('accepts a transcript whose verification stays inconclusive, after a bounded wait', async () => {
+            mocks.wallet.invoke.verifyCredential.mockResolvedValue({
+                warnings: [],
+                errors: ['Unable to resolve DID: did:web host unreachable'],
+            });
+
+            const { result } = renderHook(() => useTranscriptArrival(activeParams));
+            await vi.advanceTimersByTimeAsync(0);
+            // Not cached as a rejection: it is read and verified again on each check.
+            await vi.advanceTimersByTimeAsync(5_000 + 10_000);
+            expect(mocks.wallet.read.get.mock.calls.length).toBeGreaterThanOrEqual(3);
+            expect(mocks.claimIncomingCredential).not.toHaveBeenCalled();
+
+            // The next check is past UNCONFIRMED_ACCEPT_AFTER_MS: accept it anyway.
+            await vi.advanceTimersByTimeAsync(20_000);
+            expect(mocks.claimIncomingCredential).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ uri: 'u1' })
+            );
+            await vi.waitFor(() =>
+                expect(mocks.wallet.invoke.transcriptsMarkReceived).toHaveBeenCalledWith({
+                    requestId: 'req-1',
+                })
+            );
+            expect(result.current.hasUnconfirmedRecord).toBe(false);
+        });
+
+        it('claims normally once a transient problem clears', async () => {
+            mocks.wallet.invoke.verifyCredential
+                .mockResolvedValueOnce({ warnings: [], errors: ['network error'] })
+                .mockResolvedValue({ warnings: [], errors: [] });
+
+            renderHook(() => useTranscriptArrival(activeParams));
+            await vi.advanceTimersByTimeAsync(0);
+            expect(mocks.claimIncomingCredential).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(5_000);
+            expect(mocks.claimIncomingCredential).toHaveBeenCalledTimes(1);
+        });
+
+        it.each([
+            ['revoked', { warnings: [], errors: ['Credential is revoked'] }],
+            ['a bad signature', { warnings: [], errors: ['invalid signature'] }],
+        ])(
+            'never claims a %s transcript and reports it instead of waiting',
+            async (_case, verification) => {
+                mocks.wallet.invoke.verifyCredential.mockResolvedValue(verification);
+
+                const { result } = renderHook(() => useTranscriptArrival(activeParams));
+                await act(() => vi.advanceTimersByTimeAsync(0));
+                expect(result.current.hasUnconfirmedRecord).toBe(true);
+
+                await vi.advanceTimersByTimeAsync(5 * 60_000);
+                expect(mocks.claimIncomingCredential).not.toHaveBeenCalled();
+                expect(mocks.wallet.invoke.transcriptsMarkReceived).not.toHaveBeenCalled();
+                // Cached: never re-read for this request.
+                expect(mocks.wallet.read.get).toHaveBeenCalledTimes(1);
+            }
+        );
+
+        it('reports a transcript for the wrong subject, and shares it with other instances', async () => {
+            mocks.wallet.read.get.mockResolvedValue({
+                ...VALID_VC,
+                credentialSubject: { id: 'did:someone-else' },
+            });
+
+            const first = renderHook(() => useTranscriptArrival(activeParams));
+            await act(() => vi.advanceTimersByTimeAsync(0));
+            expect(first.result.current.hasUnconfirmedRecord).toBe(true);
+
+            const second = renderHook(() => useTranscriptArrival(activeParams));
+            await act(() => vi.advanceTimersByTimeAsync(0));
+            expect(second.result.current.hasUnconfirmedRecord).toBe(true);
+            expect(mocks.claimIncomingCredential).not.toHaveBeenCalled();
+        });
+
+        it('forgets the report when a new request starts', async () => {
+            mocks.wallet.invoke.verifyCredential.mockResolvedValue({
+                warnings: [],
+                errors: ['Credential is revoked'],
+            });
+            const { result, rerender } = renderHook(props => useTranscriptArrival(props), {
+                initialProps: activeParams,
+            });
+            await act(() => vi.advanceTimersByTimeAsync(0));
+            expect(result.current.hasUnconfirmedRecord).toBe(true);
+
+            mocks.incomingCredentials.data = [];
+            rerender({ ...activeParams, requestId: 'req-2' });
+            await act(() => vi.advanceTimersByTimeAsync(0));
+            expect(result.current.hasUnconfirmedRecord).toBe(false);
+        });
+
+        it('checkAgain resolves once the check has run', async () => {
+            mocks.wallet.invoke.verifyCredential.mockResolvedValue({ warnings: [], errors: [] });
+            mocks.incomingCredentials.data = [];
+            const { result } = renderHook(() => useTranscriptArrival(activeParams));
+            await act(() => vi.advanceTimersByTimeAsync(0));
+            mocks.initWallet.mockClear();
+
+            await act(async () => {
+                await result.current.checkAgain();
+            });
+            expect(mocks.initWallet).toHaveBeenCalled();
+            expect(mocks.incomingCredentials.refetch).toHaveBeenCalled();
         });
     });
 
@@ -1097,7 +1323,9 @@ describe('useTranscriptArrival', () => {
             mocks.wallet.invoke.getReceivedCredentials.mockResolvedValue([
                 { uri: 'u1', from: ISSUER_PROFILE_ID, to: 'me', sent: SENT_AFTER_REQUEST },
             ]);
-            act(() => result.current.checkAgain());
+            await act(async () => {
+                await result.current.checkAgain();
+            });
             await vi.advanceTimersByTimeAsync(0);
 
             expect(mocks.wallet.invoke.transcriptsMarkReceived).toHaveBeenCalledTimes(1);

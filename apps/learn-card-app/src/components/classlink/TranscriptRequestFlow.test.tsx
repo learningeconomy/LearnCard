@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
     latest: undefined as Latest | undefined,
     request: vi.fn(),
     isPollingExhausted: false,
+    hasUnconfirmedRecord: false,
     transcript: null as null | { entry: { vc: object; uri: string }; model: object },
     earnedCard: vi.fn(),
     openPreview: vi.fn(),
@@ -57,7 +58,10 @@ vi.mock('@analytics', () => ({
     },
 }));
 vi.mock('../../hooks/useTranscriptArrival', () => ({
-    useTranscriptArrival: () => ({ isPollingExhausted: mocks.isPollingExhausted }),
+    useTranscriptArrival: () => ({
+        isPollingExhausted: mocks.isPollingExhausted,
+        hasUnconfirmedRecord: mocks.hasUnconfirmedRecord,
+    }),
 }));
 vi.mock('../../hooks/useReceivedTranscript', () => ({
     useReceivedTranscript: ({ enabled }: { enabled?: boolean }) =>
@@ -100,6 +104,7 @@ beforeEach(() => {
     mocks.latest = undefined;
     mocks.transcript = null;
     mocks.isPollingExhausted = false;
+    mocks.hasUnconfirmedRecord = false;
     mocks.request.mockReset().mockResolvedValue(REQUEST);
     mocks.track.mockReset();
     mocks.earnedCard.mockReset();
@@ -253,6 +258,29 @@ describe('TranscriptRequestFlow', () => {
             await ask();
             expect(screen.getByTestId('transcript-flow-arrived')).toBeTruthy();
         });
+    });
+
+    it('says when the school sent a record we could not confirm, and requests again', async () => {
+        mocks.hasUnconfirmedRecord = true;
+        renderFlow();
+        await ask();
+        expect(screen.getByTestId('transcript-flow-unconfirmed')).toBeTruthy();
+        expect(
+            screen.getByText(
+                "We received a record from your school but couldn't confirm it. Contact your school or try again."
+            )
+        ).toBeTruthy();
+        // A new request needs its own consent.
+        const again = screen.getByTestId('transcript-flow-request-again') as HTMLButtonElement;
+        expect(again.textContent).toBe('Request Again');
+        expect(again.disabled).toBe(true);
+
+        mocks.request.mockResolvedValue({ ...REQUEST, requestId: 'req-2' });
+        fireEvent.click(screen.getByRole('checkbox'));
+        await act(async () => {
+            fireEvent.click(again);
+        });
+        expect(mocks.request).toHaveBeenLastCalledWith({ replaceRequestId: 'req-1' });
     });
 
     it('moves on when polling is exhausted', async () => {

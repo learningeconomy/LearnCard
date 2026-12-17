@@ -219,7 +219,13 @@
         "checkManually": "Es posible que ya esté esperando en tus notificaciones. Ábrelo allí para agregarlo a tu cuenta, o vuelve a comprobar.",
         "checkAgain": "Comprobar de Nuevo",
         "openNotifications": "Abrir Notificaciones",
-        "autoAcceptFailed": "No pudimos agregar tu expediente académico automáticamente. Puedes aceptarlo aquí."
+        "autoAcceptFailed": "No pudimos agregar tu expediente académico automáticamente. Puedes aceptarlo aquí.",
+        "requestAgain": "Solicitar de Nuevo",
+        "unconfirmed": {
+            "title": "No pudimos confirmar tu expediente académico",
+            "body": "Recibimos un registro de tu escuela, pero no pudimos confirmarlo. Comunícate con tu escuela o inténtalo de nuevo.",
+            "banner": "No pudimos confirmar el registro de tu escuela"
+        }
     },
     "consentUpdate": {
         "summary": {

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppIcon } from 'learn-card-base/ui/icon';
 import {
+    alertCircleOutline,
     checkmark,
     documentTextOutline,
     hourglassOutline,
@@ -172,7 +173,7 @@ export const TranscriptRequestFlow: React.FC<TranscriptRequestFlowProps> = ({
     const requestId = outcome?.requestId;
     const receivedAt = latest?.receivedAt;
 
-    const { isPollingExhausted } = useTranscriptArrival({
+    const { isPollingExhausted, hasUnconfirmedRecord } = useTranscriptArrival({
         status: outcome?.status,
         issuerDid: data?.issuerDid,
         issuerProfileId: data?.issuerProfileId,
@@ -188,19 +189,22 @@ export const TranscriptRequestFlow: React.FC<TranscriptRequestFlowProps> = ({
     });
 
     const pace = outcome ? getDeliveryPace(outcome.requestedAt, outcome.expectedBy) : 'quick';
-    const step: 'ask' | 'onTheWay' | 'timed' | 'later' | 'arrived' | 'longer' | 'noneYet' =
+    const step:
+        'ask' | 'onTheWay' | 'timed' | 'later' | 'arrived' | 'longer' | 'noneYet' | 'unconfirmed' =
         outcome?.status === 'none_yet'
             ? 'noneYet'
             : outcome?.status === 'requested'
               ? model
                   ? 'arrived'
-                  : pace === 'later'
-                    ? 'later'
-                    : outOfPatience || isPollingExhausted
-                      ? 'longer'
-                      : pace === 'timed'
-                        ? 'timed'
-                        : 'onTheWay'
+                  : hasUnconfirmedRecord
+                    ? 'unconfirmed'
+                    : pace === 'later'
+                      ? 'later'
+                      : outOfPatience || isPollingExhausted
+                        ? 'longer'
+                        : pace === 'timed'
+                          ? 'timed'
+                          : 'onTheWay'
               : 'ask';
 
     const isWaiting = step === 'onTheWay' || step === 'timed';
@@ -235,15 +239,20 @@ export const TranscriptRequestFlow: React.FC<TranscriptRequestFlowProps> = ({
         }
     };
 
-    const handleRequest = async (): Promise<void> => {
+    /** `replaceRequestId`: the request the school answered with a record we couldn't confirm. */
+    const handleRequest = async (replaceRequestId?: string): Promise<void> => {
         if (!consent || isBusy) return;
         setError('');
         try {
-            const result = await requestTranscript.mutateAsync();
+            const result = await requestTranscript.mutateAsync(
+                replaceRequestId ? { replaceRequestId } : undefined
+            );
             if (result.status === 'failed') {
                 setError(m['transcriptOptIn.error']());
                 return;
             }
+            // Every request needs its own consent, including a request made again.
+            setConsent(false);
             setOutcome(result);
             track(AnalyticsEvents.TRANSCRIPT_REQUESTED, { source });
         } catch (err) {
@@ -417,6 +426,59 @@ export const TranscriptRequestFlow: React.FC<TranscriptRequestFlowProps> = ({
                         last
                     />
                 </ol>
+            </div>
+        );
+    } else if (step === 'unconfirmed') {
+        content = (
+            <div
+                data-testid="transcript-flow-unconfirmed"
+                className="motion-safe:animate-fade-in-up"
+            >
+                <Hero icon={alertCircleOutline} tone="amber" />
+                {heading(m['transcriptOptIn.unconfirmed.title']())}
+                <p className="text-sm text-grayscale-600 leading-relaxed mb-6">
+                    {m['transcriptOptIn.unconfirmed.body']()}
+                </p>
+                <div className="mb-4">
+                    <TranscriptConsentCheckbox
+                        checked={consent}
+                        onChange={setConsent}
+                        stateDisplayName={stateDisplayName}
+                        disabled={isBusy}
+                    />
+                </div>
+                {error && (
+                    <div className="mb-4">
+                        <TranscriptErrorBanner message={error} />
+                    </div>
+                )}
+                <div className="space-y-2">
+                    <button
+                        type="button"
+                        data-testid="transcript-flow-request-again"
+                        disabled={!consent || isBusy}
+                        onClick={() => void handleRequest(outcome?.requestId)}
+                        className={primaryButton}
+                    >
+                        {requestTranscript.isPending ? (
+                            <span className="flex items-center justify-center gap-2">
+                                <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                {m['transcriptOptIn.requesting']()}
+                            </span>
+                        ) : (
+                            m['transcriptOptIn.requestAgain']()
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        data-testid="transcript-flow-continue"
+                        className={quietButton}
+                        onClick={() => void finish(true)}
+                        disabled={isBusy}
+                    >
+                        {m['transcriptOptIn.flow.continue']()}
+                    </button>
+                </div>
             </div>
         );
     } else if (step === 'longer') {

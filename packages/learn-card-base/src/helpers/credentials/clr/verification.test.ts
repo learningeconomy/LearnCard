@@ -3,6 +3,7 @@ import type { VerificationCheck } from '@learncard/types';
 import { normalizeClrCredential } from './normalize';
 import type { ClrJsonObject } from './types';
 import {
+    classifyVerificationProblems,
     createClrVerificationSnapshot,
     createVerificationBudget,
     isClrRecordConfirmed,
@@ -430,5 +431,75 @@ describe('CLR occurrence verification', () => {
         const result = await checking;
         expect(result.outer.proof).toBe('unavailable');
         expect(publish).toHaveBeenCalledTimes(published);
+    });
+});
+
+describe('classifyVerificationProblems', () => {
+    it.each([
+        [{ warnings: [], errors: [] }, 'clear'],
+        [{ warnings: [], errors: ['expiration error: Credential is not valid yet'] }, 'clear'],
+    ] as const)('reads %j as %s', (result, verdict) => {
+        expect(classifyVerificationProblems(result).verdict).toBe(verdict);
+    });
+
+    it('notes a future start date without counting it as a problem', () => {
+        expect(
+            classifyVerificationProblems({
+                warnings: [],
+                errors: ['expiration error: Credential is not valid yet'],
+            })
+        ).toEqual({ verdict: 'clear', notYetValid: true });
+    });
+
+    it.each([
+        ['signature error: Verification equation was not satisfied', 'invalid-proof'],
+        ['invalid signature', 'invalid-proof'],
+        ['Credential is revoked', 'revoked'],
+        ['credential has been suspended', 'suspended'],
+        ['expiration error: Credential is expired', 'expired'],
+    ])('treats %s as definitive (%s)', (error, reason) => {
+        expect(classifyVerificationProblems({ warnings: [], errors: [error] })).toMatchObject({
+            verdict: 'definitive',
+            reason,
+        });
+    });
+
+    it('treats a set status bit as definitive even when proof checks passed', () => {
+        expect(
+            classifyVerificationProblems({
+                warnings: [],
+                errors: [],
+                status: [
+                    {
+                        entryType: 'BitstringStatusListEntry',
+                        statusPurpose: 'revocation',
+                        statusListCredential: 'https://status.example/list',
+                        statusListIndex: '7',
+                        isSet: true,
+                    },
+                ],
+            } as Parameters<typeof classifyVerificationProblems>[0])
+        ).toMatchObject({ verdict: 'definitive', reason: 'revoked' });
+    });
+
+    it.each([
+        'Unable to resolve DID',
+        'network error',
+        'Unable to fetch status list credential: timeout',
+        'Unknown context: https://contexts.example/v1',
+        'JSON-LD expansion failed: loading document failed',
+        'proof verification failed: unable to resolve DID',
+        'unrecognized verifier error',
+    ])('treats %s as inconclusive (retry later, never a rejection)', error => {
+        expect(classifyVerificationProblems({ warnings: [], errors: [error] }).verdict).toBe(
+            'inconclusive'
+        );
+    });
+
+    it('treats warnings alone as inconclusive', () => {
+        expect(
+            classifyVerificationProblems({ warnings: ['could not check status'], errors: [] })
+                .verdict
+        ).toBe('inconclusive');
     });
 });

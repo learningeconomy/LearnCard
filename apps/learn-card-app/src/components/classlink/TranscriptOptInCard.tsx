@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppIcon } from 'learn-card-base/ui/icon';
 import {
+    alertCircleOutline,
     checkmarkCircleOutline,
     timeOutline,
     documentTextOutline,
@@ -227,15 +228,16 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
     const data = status.data;
     const latest = data?.latest ?? requestResult;
 
-    const { isPollingExhausted, isLinkRejected, checkAgain } = useTranscriptArrival({
-        status: latest?.status,
-        issuerDid: data?.issuerDid,
-        issuerProfileId: data?.issuerProfileId,
-        requestId: latest?.requestId,
-        requestedAt: latest?.requestedAt,
-        receivedAt: latest?.receivedAt,
-        deliveredCredentialUri: latest?.deliveredCredentialUri,
-    });
+    const { isPollingExhausted, isLinkRejected, hasUnconfirmedRecord, checkAgain } =
+        useTranscriptArrival({
+            status: latest?.status,
+            issuerDid: data?.issuerDid,
+            issuerProfileId: data?.issuerProfileId,
+            requestId: latest?.requestId,
+            requestedAt: latest?.requestedAt,
+            receivedAt: latest?.receivedAt,
+            deliveredCredentialUri: latest?.deliveredCredentialUri,
+        });
     useDeliveryClock(
         latest?.status === 'requested' && !latest.receivedAt ? latest : undefined,
         TRANSCRIPT_STALE_AFTER_MS
@@ -250,8 +252,10 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
 
     if (variant === 'banner') {
         if (!data?.eligible || latest?.receivedAt || status.isError) return null;
-        const waiting = latest?.status === 'requested';
-        const failed = latest?.status === 'failed' || latest?.status === 'none_yet';
+        // A record the school sent that could not be confirmed needs the student, not patience.
+        const unconfirmed = latest?.status === 'requested' && hasUnconfirmedRecord;
+        const waiting = latest?.status === 'requested' && !unconfirmed;
+        const failed = unconfirmed || latest?.status === 'failed' || latest?.status === 'none_yet';
         return (
             <section
                 data-testid="transcript-optin-banner"
@@ -264,9 +268,11 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                 <p className="flex-1 text-sm">
                     {waiting
                         ? m['transcriptOptIn.preparingTranscript']()
-                        : failed
-                          ? m['transcriptOptIn.bannerFailed']()
-                          : getTranscriptBannerTitle(data?.recordType)}
+                        : unconfirmed
+                          ? m['transcriptOptIn.unconfirmed.banner']()
+                          : failed
+                            ? m['transcriptOptIn.bannerFailed']()
+                            : getTranscriptBannerTitle(data?.recordType)}
                 </p>
                 {!waiting && (
                     <button
@@ -281,11 +287,14 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
         );
     }
 
-    const submit = async () => {
+    /** `replaceRequestId`: the request the school answered with a record we couldn't confirm. */
+    const submit = async (replaceRequestId?: string) => {
         if (!consent || request.isPending) return;
         setSubmitError('');
         try {
-            const result = await request.mutateAsync();
+            const result = await request.mutateAsync(
+                replaceRequestId ? { replaceRequestId } : undefined
+            );
             // Each request (including a retry after `none_yet`) needs its own consent.
             setConsent(false);
             setRequestResult(result);
@@ -373,7 +382,10 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
     };
 
     /** Consent + submit, shared by the first request and every retry. */
-    const renderRequestControls = (retry: boolean): React.ReactNode => (
+    const renderRequestControls = (
+        retry: boolean,
+        { replaceRequestId, label }: { replaceRequestId?: string; label?: string } = {}
+    ): React.ReactNode => (
         <>
             {submitError && <ErrorBanner message={submitError} />}
             <TranscriptConsentCheckbox
@@ -387,11 +399,12 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                     disabled={!consent || request.isPending}
                     busy={request.isPending}
                     busyText={m['transcriptOptIn.requesting']()}
-                    onClick={submit}
+                    onClick={() => void submit(replaceRequestId)}
                 >
-                    {retry || submitError
-                        ? m['transcriptOptIn.tryAgain']()
-                        : m['transcriptOptIn.submit']()}
+                    {label ??
+                        (retry || submitError
+                            ? m['transcriptOptIn.tryAgain']()
+                            : m['transcriptOptIn.submit']())}
                 </PrimaryButton>
             </div>
         </>
@@ -435,7 +448,35 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                     : undefined;
             const isUntrackable = !data.issuerDid || !data.issuerProfileId;
 
-            if (latest.deliveredAt && !isUntrackable && !isLinkRejected) {
+            if (hasUnconfirmedRecord && !isUntrackable) {
+                // The school answered, but with a record that failed definitively (wrong
+                // student, bad signature, revoked). Say so and let the student ask again.
+                content = (
+                    <div data-testid="transcript-optin-unconfirmed" className="space-y-4">
+                        <div className="flex items-start gap-4">
+                            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                                <AppIcon icon={alertCircleOutline} className="text-2xl" />
+                            </div>
+                            <div className="flex-1">
+                                <h2 className="text-xl font-semibold text-grayscale-900 mb-1">
+                                    {m['transcriptOptIn.unconfirmed.title']()}
+                                </h2>
+                                <p
+                                    role="status"
+                                    className="text-sm text-grayscale-600 leading-relaxed"
+                                >
+                                    {m['transcriptOptIn.unconfirmed.body']()}
+                                </p>
+                            </div>
+                        </div>
+                        {renderNewRequestGate() ??
+                            renderRequestControls(true, {
+                                replaceRequestId: latest.requestId,
+                                label: m['transcriptOptIn.requestAgain'](),
+                            })}
+                    </div>
+                );
+            } else if (latest.deliveredAt && !isUntrackable && !isLinkRejected) {
                 // The server matched the delivery to this request; the hook is adding it.
                 content = (
                     <div data-testid="transcript-optin-arrived" className="space-y-4">
