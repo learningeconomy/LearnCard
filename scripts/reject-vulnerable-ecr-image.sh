@@ -134,13 +134,20 @@ fi
 FINDINGS="$(aws ecr describe-image-scan-findings \
   --repository-name "$REPOSITORY_NAME" \
   --image-id "imageDigest=${IMAGE_DIGEST}" \
-  --query imageScanFindings.findingSeverityCounts \
+  --query imageScanFindings \
   --output json)"
-CRITICAL_FINDINGS="$(jq -r '.CRITICAL // 0' <<<"${FINDINGS:-null}")"
-HIGH_FINDINGS="$(jq -r '.HIGH // 0' <<<"${FINDINGS:-null}")"
+CRITICAL_FINDINGS="$(jq -r '.findingSeverityCounts.CRITICAL // 0' <<<"${FINDINGS:-null}")"
+HIGH_FINDINGS="$(jq -r '.findingSeverityCounts.HIGH // 0' <<<"${FINDINGS:-null}")"
 
 if (( CRITICAL_FINDINGS > 0 || HIGH_FINDINGS > 0 )); then
   echo "::error::ARM64 runtime image has ${CRITICAL_FINDINGS} critical and ${HIGH_FINDINGS} high findings"
+  echo "High and critical scan findings (JSON):"
+  jq -c '
+    (.findings[]? | select(.severity == "HIGH" or .severity == "CRITICAL") |
+      {name, severity, uri, attributes}) ,
+    (.enhancedFindings[]? | select(.severity == "HIGH" or .severity == "CRITICAL") |
+      {title, severity, packageVulnerabilityDetails})
+  ' <<<"$FINDINGS"
   exit 1
 fi
 

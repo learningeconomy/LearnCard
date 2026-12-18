@@ -1,6 +1,7 @@
 import { mkdir, readFile, readdir, writeFile, appendFile } from 'node:fs/promises';
 import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { classifyVerificationBuildFailure } from './verification-build-failure.mjs';
 
 // Deliberately do not copy errors, observations, paths, URLs, actor metadata or raw reports.
 const [directory, outputDirectory] = process.argv.slice(2);
@@ -82,6 +83,16 @@ const messageNavigationSteps = new Set([
     'message-back-skips-listing',
     'message-installed-launch-after-reload',
     'unknown-message-route-returns-home',
+    'unknown-message-goto',
+    'unknown-message-redirect',
+    'unknown-message-dialog-count',
+    'unknown-message-route-home',
+    'unknown-message-route-login',
+    'unknown-message-route-message',
+    'unknown-message-route-other',
+    'unknown-message-dialog-none',
+    'unknown-message-dialog-matched',
+    'unknown-message-dialog-excluded',
     'tour-navigates-and-highlights',
     'tour-preview',
     'tour-first-heading',
@@ -337,11 +348,25 @@ const sequenceOutcome =
     ['failure', 'cancelled', 'unknown', 'skipped', 'success'].find(value =>
         suppliedOutcomes.includes(value)
     ) ?? 'unknown';
+const startupTimings = await readTimings(join(directory, 'startup-timings.json'));
+const buildFailure = startupTimings.some(
+    timing => timing.phase === 'build' && timing.status === 'failed'
+)
+    ? {
+          buildLog: await classifyVerificationBuildFailure(join(directory, 'build.log')),
+          startupLog: process.env.PRIVATE_LOG_DIR
+              ? await classifyVerificationBuildFailure(
+                    join(process.env.PRIVATE_LOG_DIR, 'startup.log')
+                )
+              : { status: 'unavailable', categories: [] },
+      }
+    : null;
 const summary = {
     run: sequenceOutcome,
     commandOutcomes,
     teardown: outcome(process.env.TEARDOWN_OUTCOME),
-    startupTimings: await readTimings(join(directory, 'startup-timings.json')),
+    startupTimings,
+    buildFailure,
     startupFailure: await readStartupFailure(join(directory, 'startup-failure.json')),
     readinessProbes: await readReadinessProbes(join(directory, 'readiness.json')),
     warmupTimings: await readWarmupTimings(join(directory, 'warmup-timings.json')),
@@ -418,6 +443,24 @@ if (summary.startupFailure) {
             lines.push(`| ${value.service} | ${value.status} | ${value.health} |`);
         lines.push('');
     }
+}
+if (summary.buildFailure) {
+    lines.push(
+        '## Build failure clues',
+        '',
+        'Fixed log signature matches are diagnostic clues, not a determination of the cause.',
+        '',
+        '| Source | Status | Clues |',
+        '| --- | --- | --- |',
+        ...[
+            ['Build log', summary.buildFailure.buildLog],
+            ['Startup log', summary.buildFailure.startupLog],
+        ].map(
+            ([source, result]) =>
+                `| ${source} | ${result.status} | ${result.categories.join(', ') || '—'} |`
+        ),
+        ''
+    );
 }
 if (summary.startupTimings.length) {
     lines.push('## Service startup breakdown', '');

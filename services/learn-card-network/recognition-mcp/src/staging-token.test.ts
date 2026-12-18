@@ -96,6 +96,21 @@ describe('staging Recognition token verification', () => {
         });
     });
 
+    it('accepts the signed in-chat permission only on a personal token', async () => {
+        const verify = createStagingTokenVerifier(options);
+        await expect(
+            verify(
+                await issueFixture({
+                    personal_profile_id: 'alex-rivera',
+                    personal_send_in_chat: true,
+                })
+            )
+        ).resolves.toMatchObject({ personalSendInChat: true, personalProfileId: 'alex-rivera' });
+        await expect(
+            verify(await issueFixture({ personal_send_in_chat: true }))
+        ).resolves.toBeNull();
+    });
+
     it.each([
         ['wrong issuer', { iss: 'https://other-issuer.example' }],
         ['wrong audience', { aud: 'https://passport.example/' }],
@@ -114,6 +129,20 @@ describe('staging Recognition token verification', () => {
     ])('rejects a signed token with %s', async (_description, claims) => {
         const verify = createStagingTokenVerifier(options);
         await expect(verify(await issueFixture(claims))).resolves.toBeNull();
+    });
+
+    it('maps personal template authority only on a signed personal chat token', async () => {
+        const verify = createStagingTokenVerifier(options);
+        const extras = { personal_profile_id: 'learner', personal_templates_enabled: true };
+
+        await expect(verify(await issueFixture(extras))).resolves.toBeNull();
+        await expect(
+            verify(await issueFixture({ ...extras, personal_send_in_chat: true }))
+        ).resolves.toMatchObject({
+            personalProfileId: 'learner',
+            personalSendInChat: true,
+            templatesEnabled: true,
+        });
     });
 
     describe('session design opt-in', () => {

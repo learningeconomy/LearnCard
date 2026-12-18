@@ -43,6 +43,7 @@ const fixture = async action => {
                 GITHUB_STEP_SUMMARY: join(directory, 'github-summary.md'),
                 VERIFICATION_OUTCOME: 'failure',
                 TEARDOWN_OUTCOME: 'success',
+                PRIVATE_LOG_DIR: join(directory, 'private'),
                 ...extraEnv,
             },
         });
@@ -107,6 +108,97 @@ test('retains durations and counts while excluding credentials and arbitrary lab
             JSON.stringify(data) + markdown,
             /private-seed|private-run-id|startedAt|baseUrl/
         );
+    });
+});
+
+test('publishes only fixed build failure clues, never private build log content', async () => {
+    await fixture(async ({ directory, json, summarize }) => {
+        await json(join(directory, 'startup-timings.json'), [
+            { phase: 'build', status: 'failed', durationMs: 1200 },
+        ]);
+        await writeFile(
+            join(directory, 'build.log'),
+            'ERROR: failed to solve: lookup private-token.example on 10.1.2.3:53: no such host\n'
+        );
+        const { data, markdown, github } = await summarize();
+        assert.deepEqual(data.buildFailure, {
+            buildLog: { status: 'classified', categories: ['dns-failure'] },
+            startupLog: { status: 'missing', categories: [] },
+        });
+        assert.match(markdown, /## Build failure clues/);
+        assert.match(markdown, /diagnostic clues, not a determination of the cause/);
+        assert.match(markdown, /\| Build log \| classified \| dns-failure \|/);
+        assert.equal(github, markdown);
+        assert.doesNotMatch(
+            JSON.stringify(data) + markdown,
+            /private-token|10\.1\.2\.3|build\.log/
+        );
+    });
+});
+
+test('reports a missing private build log without inventing a failure category', async () => {
+    await fixture(async ({ directory, json, summarize }) => {
+        await json(join(directory, 'startup-timings.json'), [
+            { phase: 'build', status: 'failed', durationMs: 1 },
+        ]);
+        const { data, markdown } = await summarize();
+        assert.deepEqual(data.buildFailure, {
+            buildLog: { status: 'missing', categories: [] },
+            startupLog: { status: 'missing', categories: [] },
+        });
+        assert.match(markdown, /\| Build log \| missing \|/);
+        assert.match(markdown, /\| Startup log \| missing \|/);
+    });
+});
+
+test('reports startup and build logs independently, including pre-build failures', async () => {
+    await fixture(async ({ directory, json, summarize }) => {
+        await json(join(directory, 'startup-timings.json'), [
+            { phase: 'build', status: 'failed', durationMs: 500 },
+        ]);
+        const privateDirectory = join(directory, 'private');
+        await mkdir(privateDirectory);
+        await writeFile(
+            join(privateDirectory, 'startup.log'),
+            'Error: Cannot connect to the Docker daemon at unix:///private-token.sock\n'
+        );
+        let { data, markdown } = await summarize();
+        assert.deepEqual(data.buildFailure, {
+            buildLog: { status: 'missing', categories: [] },
+            startupLog: { status: 'classified', categories: ['daemon-unavailable'] },
+        });
+        assert.match(markdown, /\| Startup log \| classified \| daemon-unavailable \|/);
+        assert.doesNotMatch(JSON.stringify(data) + markdown, /private-token|startup\.log|unix:/);
+
+        await writeFile(join(directory, 'build.log'), 'ERROR: no space left on device\n');
+        ({ data, markdown } = await summarize());
+        assert.deepEqual(data.buildFailure, {
+            buildLog: { status: 'classified', categories: ['disk-full'] },
+            startupLog: { status: 'classified', categories: ['daemon-unavailable'] },
+        });
+        assert.match(markdown, /\| Build log \| classified \| disk-full \|/);
+
+        ({ data } = await summarize({ PRIVATE_LOG_DIR: '' }));
+        assert.deepEqual(data.buildFailure.startupLog, { status: 'unavailable', categories: [] });
+    });
+});
+
+test('does not classify a build log without a failed build timing', async () => {
+    await fixture(async ({ directory, json, summarize }) => {
+        await writeFile(
+            join(directory, 'build.log'),
+            'ERROR: no space left on device private-token'
+        );
+        for (const timings of [
+            [{ phase: 'build', status: 'passed', durationMs: 10 }],
+            [{ phase: 'build', status: 'running', durationMs: 10 }],
+            [],
+        ]) {
+            await json(join(directory, 'startup-timings.json'), timings);
+            const { data, markdown } = await summarize();
+            assert.equal(data.buildFailure, null);
+            assert.doesNotMatch(markdown, /Build failure clues|disk-full|private-token/);
+        }
     });
 });
 
@@ -252,6 +344,27 @@ test('retains fixed navigation steps while stripping raw errors, URLs and arbitr
                 durationMs: 90000,
                 error: 'private-seed',
             },
+            { label: 'unknown-message-goto', status: 'passed', durationMs: 11 },
+            {
+                label: 'unknown-message-redirect',
+                status: 'failed',
+                durationMs: 30_000,
+                error: 'private-token https://private-token.example',
+            },
+            { label: 'unknown-message-dialog-count', status: 'passed', durationMs: 3 },
+            {
+                label: 'unknown-message-route-login',
+                status: 'passed',
+                durationMs: 1,
+                url: 'private-token',
+            },
+            {
+                label: 'unknown-message-dialog-excluded',
+                status: 'passed',
+                durationMs: 1,
+                error: 'private-token',
+            },
+            { label: 'unknown-message-route-private-token', status: 'passed', durationMs: 1 },
             { label: 'tour-navigates-and-highlights', status: 'passed', durationMs: 12 },
             { label: 'tour-preview', status: 'passed', durationMs: 1 },
             { label: 'tour-first-heading', status: 'passed', durationMs: 2 },
@@ -297,6 +410,16 @@ test('retains fixed navigation steps while stripping raw errors, URLs and arbitr
                         durationMs: 90000,
                         failedOperation: 'other',
                     },
+                    { step: 'unknown-message-goto', status: 'passed', durationMs: 11 },
+                    {
+                        step: 'unknown-message-redirect',
+                        status: 'failed',
+                        durationMs: 30_000,
+                        failedOperation: 'other',
+                    },
+                    { step: 'unknown-message-dialog-count', status: 'passed', durationMs: 3 },
+                    { step: 'unknown-message-route-login', status: 'passed', durationMs: 1 },
+                    { step: 'unknown-message-dialog-excluded', status: 'passed', durationMs: 1 },
                     { step: 'tour-navigates-and-highlights', status: 'passed', durationMs: 12 },
                     { step: 'tour-preview', status: 'passed', durationMs: 1 },
                     { step: 'tour-first-heading', status: 'passed', durationMs: 2 },

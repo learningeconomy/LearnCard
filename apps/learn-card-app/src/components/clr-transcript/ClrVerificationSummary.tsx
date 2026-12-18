@@ -19,6 +19,7 @@ import {
     isClrPublisherVerified,
     isClrRecordConfirmed,
 } from 'learn-card-base/helpers/credentials/clr/verification';
+import { formatClrDate } from 'learn-card-base/helpers/credentials/clr/presentation';
 import type { ClrTranscriptDisplayModel } from 'learn-card-base/helpers/credentials/clr/renderer';
 import type {
     ClrVerificationSnapshot,
@@ -41,17 +42,26 @@ const statusText = (node: ClrCredentialVerification): string => {
     const labels: string[] = [];
     if (node.proof === 'invalid') labels.push(m['clrRenderer.signatureUnconfirmed']());
     if (node.validity === 'expired') labels.push(m['clrRenderer.credentialExpired']());
-    if (node.validity === 'not-yet-valid') labels.push(m['clrRenderer.notYetValid']());
     if (node.lifecycle === 'revoked') labels.push(m['clrRenderer.revoked']());
     if (node.lifecycle === 'suspended') labels.push(m['clrRenderer.suspended']());
     if (node.proof === 'unavailable' || node.lifecycle === 'unavailable')
         labels.push(m['clrRenderer.couldNotVerify']());
     if (node.binding === 'mismatch') labels.push(m['clrRenderer.issuedDifferentLearner']());
     if (node.binding === 'unknown') labels.push(m['clrRenderer.learnerMatchUnknown']());
-    if (labels.length) return labels.join(' · ');
-    return node.proof === 'verified'
-        ? m['clrRenderer.verifiedLabel']()
-        : m['clrRenderer.unsigned']();
+    if (!labels.length)
+        labels.push(
+            node.proof === 'verified'
+                ? m['clrRenderer.verifiedLabel']()
+                : m['clrRenderer.unsigned']()
+        );
+    // A future start date is a neutral note next to the verdict, never a failure.
+    if (node.validity === 'not-yet-valid') labels.push(validFromText(node));
+    return labels.join(' · ');
+};
+
+const validFromText = (node: ClrCredentialVerification): string => {
+    const date = node.validFrom ? formatClrDate(node.validFrom) : '';
+    return date ? m['clrRenderer.validFromDate']({ date }) : m['clrRenderer.notYetValid']();
 };
 
 const verificationTheme = (
@@ -67,7 +77,7 @@ const verificationTheme = (
     if (
         node.lifecycle === 'revoked' ||
         node.lifecycle === 'suspended' ||
-        node.validity ||
+        node.validity === 'expired' ||
         node.binding === 'mismatch'
     )
         return { icon: alertCircleOutline, tone: 'bg-amber-50 text-amber-900' };
@@ -460,10 +470,6 @@ export const ClrVerificationSummary = ({
         [
             exceptions.filter(entry => entry.node.validity === 'expired'),
             m['clrRenderer.recordsExpired'],
-        ],
-        [
-            exceptions.filter(entry => entry.node.validity === 'not-yet-valid'),
-            m['clrRenderer.recordsNotYetValid'],
         ],
         [
             exceptions.filter(entry => entry.node.lifecycle === 'revoked'),

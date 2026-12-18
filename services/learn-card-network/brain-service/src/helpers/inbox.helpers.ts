@@ -46,6 +46,9 @@ import { getProfileByVerifiedContactMethod } from '@accesslayer/contact-method/r
 import { getProfileByContactMethod } from '@accesslayer/contact-method/read';
 import { doesProfileManageProfile } from '@accesslayer/profile-manager/relationships/read';
 import { getProfilesThatManageAProfile } from '@accesslayer/profile/relationships/read';
+import { getProfileByProfileId } from '@accesslayer/profile/read';
+import { isRelationshipBlocked } from '@helpers/connection.helpers';
+import type { PersonalEmailInboxBinding } from 'types/inbox-batch';
 import { getProfileForInboxCredential } from '@accesslayer/inbox-credential/read';
 import { sendCredential } from '@helpers/credential.helpers';
 import { prepareCredentialFromBoost, getBoostUri, sendBoost } from '@helpers/boost.helpers';
@@ -202,6 +205,47 @@ export const claimIntoInbox = async (
 export const isSignedInboxCredential = (credential: VC | UnsignedVC | VP): boolean =>
     !!credential?.proof;
 
+const personalEmailUnavailable = () =>
+    new InboxIssuancePreflightError({
+        code: 'FORBIDDEN',
+        message: 'The confirmed badge destination is unavailable.',
+    });
+
+const readPersonalEmailInboxRecipient = async (
+    sender: ProfileType,
+    binding: PersonalEmailInboxBinding
+): Promise<ProfileType | null> => {
+    const target = await getProfileByVerifiedContactMethod('email', binding.recipientEmail);
+    if (binding.recipient.type === 'verifiedWallet' && target?.did !== binding.recipient.did) {
+        throw personalEmailUnavailable();
+    }
+    if (
+        target &&
+        (target.did === sender.did ||
+            target.isServiceProfile ||
+            (target.type !== undefined && target.type !== 'person') ||
+            (await isRelationshipBlocked(sender, target)))
+    ) {
+        throw personalEmailUnavailable();
+    }
+    return target;
+};
+
+export const createPersonalEmailInboxBinding = async (
+    sender: ProfileType,
+    recipientEmail: string
+): Promise<PersonalEmailInboxBinding> => {
+    const binding = { senderDid: sender.did, recipientEmail: recipientEmail.trim().toLowerCase() };
+    const target = await readPersonalEmailInboxRecipient(sender, {
+        ...binding,
+        recipient: { type: 'claimEmail' },
+    });
+    return {
+        ...binding,
+        recipient: target ? { type: 'verifiedWallet', did: target.did } : { type: 'claimEmail' },
+    };
+};
+
 export const issueToInbox = async (
     issuerProfile: ProfileType,
     recipient: ContactMethodQueryType,
@@ -218,7 +262,8 @@ export const issueToInbox = async (
     } = {},
     ctx: Context,
     /** Queue ownership checkpoint immediately before delivery or inbox persistence. */
-    beforeDelivery?: () => Promise<void>
+    beforeDelivery?: () => Promise<void>,
+    personalEmailBinding?: PersonalEmailInboxBinding
 ): Promise<{
     refresh?: import('@learncard/types').InboxCredentialRefreshReceipt;
     status: 'PENDING' | 'ISSUED' | 'EXPIRED' | 'DELIVERED' | 'CLAIMED'; // DELIVERED & CLAIMED are deprecated, use ISSUED
@@ -251,6 +296,21 @@ export const issueToInbox = async (
             });
         }
     }
+    if (
+        personalEmailBinding &&
+        (issuerProfile.did !== personalEmailBinding.senderDid ||
+            recipient.type !== 'email' ||
+            recipient.value !== personalEmailBinding.recipientEmail)
+    ) {
+        throw personalEmailUnavailable();
+    }
+    const readBoundRecipient = async (binding: PersonalEmailInboxBinding) => {
+        const currentIssuer = await getProfileByProfileId(issuerProfile.profileId);
+        if (!currentIssuer || currentIssuer.did !== binding.senderDid) {
+            throw personalEmailUnavailable();
+        }
+        return readPersonalEmailInboxRecipient(currentIssuer, binding);
+    };
     const isSigned = isSignedInboxCredential(credential);
     let signingAuthority: IssueInboxSigningAuthority | undefined = _signingAuthority;
     let deliveryCheckpointReached = beforeDelivery === undefined;
@@ -322,22 +382,26 @@ export const issueToInbox = async (
         });
     }
 
-    // Check if recipient already exists with verified email
-    const existingProfile = await getProfileByVerifiedContactMethod(
-        recipient.type,
-        recipient.value
-    );
+    let existingProfile = personalEmailBinding
+        ? await readBoundRecipient(personalEmailBinding)
+        : await getProfileByVerifiedContactMethod(recipient.type, recipient.value);
 
     // Check if the recipient is a managed child (has a guardian via MANAGES relationship).
     // Managed children need guardian approval for all inbox credentials, even without explicit guardianEmail.
     // Service profiles (orgs) are managed for admin purposes, not guardianship.
-    const recipientManagers =
+    let recipientManagers =
         existingProfile && !existingProfile.isServiceProfile
             ? await getProfilesThatManageAProfile(existingProfile.profileId)
             : [];
     const recipientIsManaged = recipientManagers.length > 0;
 
-    if (existingProfile && !guardianEmail && !recipientIsManaged && !configuration.refresh) {
+    if (
+        existingProfile &&
+        !guardianEmail &&
+        !recipientIsManaged &&
+        !configuration.refresh &&
+        personalEmailBinding?.recipient.type !== 'claimEmail'
+    ) {
         let issued: IssuedCredential;
         if (isSigned) {
             const signedCredential = credential as VC;
@@ -372,6 +436,16 @@ export const issueToInbox = async (
             );
         }
         const boost = boostUri ? await getBoostByUri(boostUri) : undefined;
+        if (personalEmailBinding) {
+            const currentRecipient = await readBoundRecipient(personalEmailBinding);
+            if (
+                !currentRecipient ||
+                currentRecipient.profileId !== existingProfile.profileId ||
+                (await getProfilesThatManageAProfile(currentRecipient.profileId)).length > 0
+            ) {
+                throw personalEmailUnavailable();
+            }
+        }
         await checkpointDelivery();
         if (boostUri && boost) {
             await sendBoost({
@@ -474,9 +548,18 @@ export const issueToInbox = async (
             recipientDid: existingProfile.did,
         };
     } else {
-        // Store in inbox for claiming
-        // Guardian gate if issuer specified guardianEmail OR recipient is a managed child
-        const needsGuardianGate = !!guardianEmail || recipientIsManaged;
+        // Store in inbox for claiming. A verified-wallet approval must never become a bearer link.
+        if (personalEmailBinding) {
+            if (personalEmailBinding.recipient.type === 'verifiedWallet') {
+                throw personalEmailUnavailable();
+            }
+            existingProfile = await readBoundRecipient(personalEmailBinding);
+            recipientManagers = existingProfile
+                ? await getProfilesThatManageAProfile(existingProfile.profileId)
+                : [];
+        }
+        // Guardian gate if issuer specified guardianEmail OR recipient is a managed child.
+        const needsGuardianGate = !!guardianEmail || recipientManagers.length > 0;
         const preparedRefresh = configuration.refresh
             ? await prepareInboxRefresh(credential, issuerProfile, ctx.domain)
             : undefined;

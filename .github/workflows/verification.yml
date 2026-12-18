@@ -19,6 +19,8 @@ on:
             - 'scripts/verify-web-sqlite-build.mjs'
             - 'scripts/verify-web-sqlite-build.test.mjs'
             - 'scripts/summarize-verification*.mjs'
+            - 'scripts/verification-build-failure*.mjs'
+            - 'scripts/unknown-message-diagnostics*.mjs'
             - 'scripts/verification-runner-storage.sh'
             - '.github/tests/test-verification-runner-storage.test.sh'
             - 'scripts/report-verification-preflight*.mjs'
@@ -72,7 +74,7 @@ jobs:
                   persist-credentials: false
 
             - name: Setup Node
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version-file: .nvmrc
 
@@ -131,7 +133,7 @@ jobs:
             - name: Check sanitized timing summaries
               run: |
                   bash .github/tests/test-verification-runner-storage.test.sh
-                  node --test scripts/summarize-verification.test.mjs scripts/verification-shards.test.mjs scripts/report-verification-preflight.test.mjs
+                  node --test scripts/summarize-verification.test.mjs scripts/verification-build-failure.test.mjs scripts/unknown-message-diagnostics.test.mjs scripts/verification-shards.test.mjs scripts/report-verification-preflight.test.mjs
                   node scripts/verification-shards.mjs check
                   python3 -B -m unittest discover -s scripts -p test_profile_verification_traces.py
 
@@ -158,7 +160,7 @@ jobs:
                   persist-credentials: false
 
             - name: Setup Node
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version-file: .nvmrc
 
@@ -215,7 +217,7 @@ jobs:
               run: bash scripts/verification-runner-storage.sh before-setup 20971520
 
             - name: Setup Node
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version-file: .nvmrc
 
@@ -360,7 +362,7 @@ jobs:
 
             - name: Retain sanitized summary only
               if: ${{ always() }}
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: lc-verification-summary-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
                   path: |
@@ -383,7 +385,7 @@ jobs:
 
             - name: Retain validated shard bundle
               if: ${{ always() }}
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: lc-verification-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
                   path: ${{ runner.temp }}/lc-shard
@@ -408,7 +410,7 @@ jobs:
                   persist-credentials: false
 
             - name: Setup Node
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version-file: .nvmrc
 
@@ -454,7 +456,7 @@ jobs:
             - name: Retain combined proof media
               id: media
               if: ${{ always() }}
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: lc-proof-media-${{ github.run_id }}
                   overwrite: true
@@ -465,7 +467,7 @@ jobs:
             - name: Retain combined sanitized summary
               id: summary
               if: ${{ always() }}
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: lc-verification-summary-${{ github.run_id }}
                   overwrite: true

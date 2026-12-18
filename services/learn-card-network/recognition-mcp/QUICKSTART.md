@@ -33,9 +33,31 @@ For a provider-enrolled connection that advertises `create_and_offer_session_bad
 
 ## Send a personal badge
 
-If the staging consent screen offers **Connect personal badges**, use it to connect your own LearnCard account. Ask your agent to send a badge to a friend. For example, “Hey, I’d like to send a badge to my friend Taylor for helping to teach me about post-quantum cryptography.” Give the agent the recipient’s exact LearnCard handle if it only has their name.
+If the staging consent screen offers **Connect personal badges**, use it to connect your own LearnCard account. Ask your agent to send a badge to a friend. For example, “Hey, I’d like to send a badge to my friend Taylor for helping to teach me about post-quantum cryptography.” Give the agent the recipient’s exact LearnCard handle or email address if it only has their name.
 
-The agent can call `prepare_personal_badge` to preview the badge. **Sends from you** means your personal profile is the issuer. Open **Review in LearnCard** and check the recipient and badge before pressing **Send**. LearnCard signs using your wallet and delivers the badge through the recipient’s normal Inbox. The preview creates no badge or delivery. Agents should say that a badge is ready to review and let the sender confirm in LearnCard.
+The agent uses `prepare_personal_badge` to propose the badge title and description. **Sends from you** means your personal profile is the issuer. Open **Review in LearnCard** and check the badge and exact recipient before pressing **Send badge** or **Send badge by email**. The preview creates no badge or delivery. Agents should say the badge is ready to review and let the sender confirm in LearnCard.
+
+For an email address, LearnCard uses Universal Inbox. An address already verified on an account can receive the badge directly. Otherwise LearnCard requests a claim email, and the recipient can create an account when they open it. LearnCard needs a primary signing authority for the sender. If the sender has none registered, the confirmed send sets up the standard LearnCard signer. An account with existing signing authorities can select its primary in LearnCard before sending. The email address is shown on the signed-in review page.
+
+### Confirm a personal send in ChatGPT
+
+The staging pilot offers **Connect badge sending** to the enrolled test sender in ChatGPT. Sign in to LearnCard and approve that connection once. LearnCard uses your registered signing authority to send badges from your profile. The connection can refresh for up to 30 days and can be revoked.
+
+In ChatGPT, ask to send a badge and supply the recipient’s exact LearnCard username or email address when asked. Check **Sends from you** and the recipient on the preview card, then press **Send badge**. A recipient without a LearnCard account receives a claim email and can create an account when they open it. Connections granted preview access only still open a signed-in review in LearnCard. When the in-chat send connection is unavailable, retry in chat once it recovers. Agents should say an email was requested when the receipt shows a pending claim and report direct delivery only when the result confirms it.
+
+The [ChatGPT tool result contract](https://developers.openai.com/plugins/reference#tool-results) sends the confirmation token only to the card in result metadata. LearnCard checks the exact proposal, sender, recipient and live grant before delivery. The issuing service applies the pilot's daily send limit once per confirmation.
+
+Pilot operators set both `RECOGNITION_PERSONAL_CHAT_CLIENT_ID` to the exact ChatGPT OAuth client ID and `RECOGNITION_PERSONAL_CHAT_SENDER_PROFILE_ID` to the disposable staging sender's LearnCard username in the Brain staging deployment environment. Deploy the LearnCard consent page, the staging Brain issuer, and the Recognition MCP host together. Start a fresh connection to grant chat sending to an existing preview-only installation.
+
+### Save and reuse a personal badge template
+
+When connecting the personal chat pilot, select **Let this app design, save, and find my personal badge templates** before choosing **Connect badge sending**. Reconnect an existing account to grant this permission.
+
+1. Ask the agent to “Design a Bread Mentor badge for showing a friend how to tell when dough is done proofing. Save it so I can use it later.” Review the title, description, and criteria. Artwork is optional. Use an HTTPS artwork URL on the LearnCard-hosted artwork origin configured for the pilot. Ask the pilot operator where to put your artwork. The badge uses the Social Badge type.
+2. Click **Save template**. You can use the saved design later from the same LearnCard account, including in a new chat.
+3. Ask “Send my Bread Mentor badge to @taylor-wallet-demo,” substituting the recipient’s exact test username. Check **Sends from you**, the recipient, and the saved design, then click **Send badge**. The recipient accepts the badge in LearnCard.
+
+Agents with template access use `preview_personal_badge_template` to show a design and `list_personal_badge_templates` to find a saved design. Ask the user to pick one if several results match. Pass its exact `templateId` and the recipient’s exact username or email to `prepare_personal_badge`. The agent should leave the save and send confirmations to the card buttons.
 
 ## Verify a standalone staging handoff
 
