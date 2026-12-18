@@ -1,7 +1,12 @@
-import { Notifications, ensureManagedCredentialRefreshNotificationIndex } from '.';
-import { LCNNotification } from '@learncard/types';
+import {
+    ConsentFlowContractNotificationDataValidator,
+    isReferralUpdateNotification,
+    type ConsentFlowContractNotificationData,
+    type LCNNotification,
+} from '@learncard/types';
 import { createHash } from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
+import { Notifications, ensureManagedCredentialRefreshNotificationIndex } from '.';
 
 export type NotificationCreationResult = {
     created: boolean;
@@ -53,6 +58,66 @@ const getCredentialRefreshNotificationId = (
     return `credential-refresh:${digest}`;
 };
 
+const getContractUpdateNotificationData = (
+    notification: LCNNotification
+): ConsentFlowContractNotificationData | undefined => {
+    const parsed = ConsentFlowContractNotificationDataValidator.safeParse(notification.data);
+    return parsed.success ? parsed.data : undefined;
+};
+
+const getContractUpdateNotificationId = (
+    notification: LCNNotification,
+    update: ConsentFlowContractNotificationData
+): string => {
+    const digest = createHash('sha256')
+        .update(JSON.stringify([notification.to.did, update.contractUri, update.toVersion]))
+        .digest('hex');
+
+    return `consent-flow-contract-update:${digest}`;
+};
+
+/** Persist each revision once so queue retries cannot duplicate its push. */
+export const upsertConsentFlowContractUpdateNotification = async (
+    notification: LCNNotification
+): Promise<NotificationCreationResult | false> => {
+    const update = getContractUpdateNotificationData(notification);
+    if (!update) return false;
+
+    const notificationId = getContractUpdateNotificationId(notification, update);
+
+    try {
+        const result = await Notifications.updateOne(
+            { _id: notificationId },
+            {
+                $setOnInsert: {
+                    _id: notificationId,
+                    read: update.kind !== 'requires_consent',
+                    archived: false,
+                    sent: new Date().toISOString(),
+                    ...notification,
+                },
+            },
+            { upsert: true }
+        );
+
+        return { created: result.upsertedCount === 1 };
+    } catch (e) {
+        if (
+            typeof e === 'object' &&
+            e !== null &&
+            'code' in e &&
+            (e as { code?: unknown }).code === 11000
+        ) {
+            return { created: false };
+        }
+
+        if (isAmbiguousMongoWriteError(e)) throw e;
+
+        console.error(e);
+        return false;
+    }
+};
+
 const isAmbiguousMongoWriteError = (error: unknown): boolean => {
     if (typeof error !== 'object' || error === null) return false;
 
@@ -75,10 +140,108 @@ const isAmbiguousMongoWriteError = (error: unknown): boolean => {
     );
 };
 
+export const isRecognitionNotification = (notification: LCNNotification): boolean =>
+    notification.type === 'RECOGNITION_REVIEW_PENDING' ||
+    notification.type === 'RECOGNITION_AUTOMATIC_APPROVALS' ||
+    notification.type === 'RECOGNITION_CLAIM_READY';
+
 export const createNotification = async (
     notification: LCNNotification
 ): Promise<NotificationCreationResult | false> => {
     try {
+        if (isRecognitionNotification(notification)) {
+            const metadata = notification.data?.metadata;
+            const eventId =
+                notification.type === 'RECOGNITION_CLAIM_READY'
+                    ? metadata?.recognitionDraftId
+                    : metadata?.recognitionBatchId;
+            if (
+                !eventId ||
+                !metadata ||
+                Object.keys(metadata).length !== 1 ||
+                Object.keys(notification.data ?? {}).length !== 1
+            ) {
+                console.warn('recognition.notification.rejected', {
+                    type: notification.type,
+                    reason: 'invalid_routing_metadata',
+                });
+                return false;
+            }
+
+            // SQS and the originating operation can both retry. The inbox entry and
+            // its read state survive re-delivery, and only the first insert pushes.
+            const digest = createHash('sha256')
+                .update(JSON.stringify([notification.type, notification.to.did, eventId]))
+                .digest('hex');
+            const notificationId = `recognition:${digest}`;
+            const result = await Notifications.updateOne(
+                { _id: notificationId },
+                {
+                    $setOnInsert: {
+                        ...notification,
+                        _id: notificationId,
+                        read: false,
+                        archived: false,
+                        sent: new Date().toISOString(),
+                    },
+                },
+                { upsert: true }
+            );
+            return { created: result.upsertedCount === 1 };
+        }
+
+        if (notification.type === 'ANNOUNCEMENT') {
+            const metadata = notification.data?.metadata;
+            if (!metadata?.campaignId || !metadata.campaignCreatedAt) return false;
+            // The Mongo _id index arbitrates concurrent deliveries. A dispatch/retry
+            // never changes this identity; explicit test sends get their own identity.
+            const digest = createHash('sha256')
+                .update(
+                    JSON.stringify([
+                        notification.from,
+                        notification.to.did,
+                        metadata.campaignId,
+                        metadata.campaignCreatedAt,
+                        metadata.campaignTestId ?? null,
+                    ])
+                )
+                .digest('hex');
+            const result = await Notifications.updateOne(
+                { _id: `campaign:${digest}` },
+                {
+                    $setOnInsert: {
+                        ...notification,
+                        _id: `campaign:${digest}`,
+                        read: false,
+                        archived: false,
+                        sent: new Date().toISOString(),
+                    },
+                },
+                { upsert: true }
+            );
+            return { created: result.upsertedCount === 1 };
+        }
+        if (isReferralUpdateNotification(notification)) {
+            const deliveryKey = notification.data?.metadata?.deliveryKey;
+            if (typeof deliveryKey !== 'string' || !deliveryKey) return false;
+            const digest = createHash('sha256')
+                .update(JSON.stringify([notification.to.did, deliveryKey]))
+                .digest('hex');
+            const notificationId = `contract-referral:${digest}`;
+            const result = await Notifications.updateOne(
+                { _id: notificationId },
+                {
+                    $setOnInsert: {
+                        ...notification,
+                        _id: notificationId,
+                        read: false,
+                        archived: false,
+                    },
+                },
+                { upsert: true }
+            );
+            return { created: result.upsertedCount === 1 };
+        }
         const promptId = getConnectionPromptId(notification);
 
         if (!promptId) {

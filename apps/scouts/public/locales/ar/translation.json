@@ -1,4 +1,24 @@
 {
+    "credentialCollection": {
+        "searchIncomplete": "البحث غير مكتمل. النتائج حتى الآن: {{count}}.",
+        "searching": "جارٍ البحث… النتائج حتى الآن: {{count}}.",
+        "loadError": "بيانات الاعتماد المحمّلة: {{count}}. المجموعة غير مكتملة.",
+        "loadErrorEmpty": "تعذّر تحميل بيانات الاعتماد. المجموعة غير مكتملة.",
+        "retrying": "جارٍ إعادة المحاولة…",
+        "retry": "إعادة محاولة تحميل بيانات الاعتماد",
+        "loadingEarned": "جارٍ تحميل بيانات الاعتماد المكتسبة",
+        "initialError": "تعذّر تحميل بيانات الاعتماد. حاول مرة أخرى.",
+        "loadingCredentials": "جارٍ تحميل بيانات الاعتماد…",
+        "recentIncomplete": "تعذّر تحميل بعض بيانات الاعتماد الحديثة. هذه النتائج غير مكتملة.",
+        "recentError": "تعذّر تحميل بيانات الاعتماد الحديثة.",
+        "loadingRecent": "جارٍ تحميل بيانات الاعتماد الحديثة…",
+        "retryRecent": "إعادة محاولة تحميل بيانات الاعتماد الحديثة",
+        "totalsAria": "إجماليات بيانات الاعتماد",
+        "totals": "بيانات الاعتماد: {{credentials}} · المهارات: {{skills}}",
+        "totalsError": "تعذّر تحميل إجماليات بيانات الاعتماد.",
+        "counting": "جارٍ حساب بيانات الاعتماد…",
+        "retryTotals": "إعادة محاولة تحميل الإجماليات"
+    },
     "common": {
         "share": "مشاركة",
         "open": "فتح",
@@ -220,6 +240,22 @@
         }
     },
     "base": {
+        "inAppMessages": {
+            "skip": "تخطّ",
+            "tourProgress": "{{current}} من {{total}}",
+            "next": "التالي",
+            "previous": "السابق",
+            "done": "تم",
+            "progress": "تقدم القصة",
+            "error": "حدث خطأ ما. حاول مرة أخرى.",
+            "retry": "حاول مرة أخرى",
+            "loading": "جارٍ التحميل…",
+            "opening": "جارٍ الفتح…",
+            "checking": "جارٍ التحقق…",
+            "downloading": "جارٍ التنزيل… {{progress}}%",
+            "installing": "جارٍ التثبيت…",
+            "upToDate": "لديك أحدث إصدار."
+        },
         "verification": {
             "selfIssued": "صادر ذاتياً",
             "trustedIssuer": "جهة إصدار موثوقة",
@@ -270,6 +306,7 @@
             }
         },
         "credential": {
+            "moreOptions": "المزيد من الخيارات",
             "about": "حول",
             "criteria": "المعايير",
             "alignments": "المواءمات",
@@ -345,6 +382,7 @@
         "usernamePlaceholder": "اسم المستخدم",
         "sendLoginCode": "إرسال رمز تسجيل الدخول",
         "sendCode": "إرسال الرمز",
+        "verificationCode": "رمز التحقق",
         "youreAllSetTitle": "كل شيء جاهز!",
         "signInWithAccess": "تسجيل الدخول باستخدام <0>{{name}}</0> للوصول إلى حسابك.",
         "signInBelowAccess": "الآن فقط سجل الدخول أدناه للوصول إلى حسابك.",

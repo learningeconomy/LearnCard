@@ -8,7 +8,15 @@
  * server don't break older clients.
  */
 
+import { profileSchemasValidator } from './profileFields';
 import { z, type ZodIssue } from 'zod';
+
+/**
+ * Same as `ESCROW_AUTHORITY_TENANT_PATTERN` in `@learncard/sss-key-manager`. Copied, not
+ * imported, so the Node config scripts that load this schema don't pull in the SDK;
+ * `tenantConfigSchema.test.ts` asserts the two stay identical.
+ */
+export const ESCROW_AUTHORITY_TENANT_LABEL = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
  * URL string that also accepts `TODO_*` sentinel placeholders.
@@ -110,7 +118,7 @@ export type TenantKeycloakConfig = z.infer<typeof tenantKeycloakConfigSchema>;
 
 export const tenantSSSConfigSchema = z
     .object({
-        serverUrl: urlOrPlaceholder().default('https://api.learncard.app/trpc'),
+        serverUrl: urlOrPlaceholder().default('https://api.learncard.app/api'),
         escrowRelayPublicKey: z.string().default(''),
         escrowRelayKeyId: z.string().default(''),
         escrowEnclaveMode: z.enum(['off', 'software', 'nitro']).default('off'),
@@ -123,6 +131,32 @@ export const tenantSSSConfigSchema = z
             .optional(),
         /** Max attestation age in ms. Nitro policy default is 300000 (5 min) when unset. */
         escrowEnclaveMaxAgeMs: z.number().int().positive().max(3_600_000).optional(),
+        /**
+         * The escrow enclave's measured authority tenant label (`ESCROW_AUTHORITY_TENANT`),
+         * used for every value the enclave verifies or signs. Defaults to this tenant's
+         * `tenantId`. Set it when this app shares another tenant's single-tenant enclave:
+         * VetPass uses LearnCard's (`"learncard"`). Branding, emails, X-Tenant-Id and
+         * rollout keep using `tenantId`.
+         */
+        escrowAuthorityTenant: z
+            .string()
+            .regex(ESCROW_AUTHORITY_TENANT_LABEL, 'Expected 1-128 letters, digits, "_" or "-"')
+            .optional(),
+        /**
+         * D21: seal this app's `branding.name` into the escrow blob so the enclave's own
+         * recovery emails (code, recovery started, release warning) carry this app's brand
+         * instead of the authority tenant's. Default false. Turn on only after every live
+         * enclave host runs the brand-aware image: an older image drops the sealed brand
+         * whenever it re-encrypts a blob. See ROLLOUT.md.
+         */
+        escrowSealEmailBrand: z.boolean().optional(),
+        /**
+         * D21: `branding.name` of the other apps that share this app's DIDs and seal their own
+         * brand (LearnCard lists `VetPass`). While `escrowSealEmailBrand` is on, the recovery
+         * screens warn that enclave emails may carry one of these brands ("last writer wins"
+         * on a shared DID). Ignored while sealing is off.
+         */
+        escrowSharedEmailBrands: z.array(z.string().trim().min(1).max(64)).optional(),
         enableEmailBackupShare: z.boolean().default(true),
         requireEmailForPhoneUsers: z.boolean().default(true),
     })
@@ -289,6 +323,41 @@ export const tenantFeatureConfigSchema = z
         introSlides: z.boolean().default(true),
         launchPadQuickActions: z.boolean().default(true),
 
+        /** Enable ClassLink single sign-on for the tenant. */
+        classlinkSso: z.boolean().default(false),
+
+        /** Allow the tenant to opt users into ClassLink transcript sharing. */
+        classlinkTranscriptOptIn: z.boolean().default(false),
+
+        /**
+         * Let ClassLink-signed-in accounts add a verified personal email that becomes their
+         * sign-in email, so they keep their account after leaving school. Requires
+         * `classlinkSso`, and only matters together with `classlinkKeepAccount`, which is
+         * where the app asks for it (onboarding, dashboard, School Connect). This is only the
+         * app switch: lca-api decides who may add one (each district's account continuity
+         * policy, which by default excludes students), and the app asks it first.
+         */
+        classlinkPersonalEmail: z.boolean().default(false),
+
+        /**
+         * Offer the "keep your account" step (a personal sign-in email, then a PIN, or a
+         * passkey or recovery phrase without escrow) where ClassLink users already are:
+         * onboarding, transcript arrival, School Connect and a dashboard banner. Requires
+         * `classlinkPersonalEmail`; lca-api still decides who may.
+         */
+        classlinkKeepAccount: z.boolean().default(false),
+
+        /**
+         * Show "Left your school? Sign in with your personal email." on the login page.
+         * Requires the keep-account flags. Separate from them because the login page can't
+         * know a visitor's district, so it can't ask lca-api's per-district policy: turn it
+         * on only once most districts on the tenant allow a personal email.
+         */
+        classlinkPersonalEmailLoginHint: z.boolean().default(false),
+
+        /** Show the School Connect app, where users connect a school account (ClassLink today). */
+        schoolConnect: z.boolean().default(false),
+
         /**
          * Pathways v2 — greenfield experimental feature at `/pathways`.
          * Default off. See `apps/learn-card-app/src/pages/pathways/docs/architecture.md`.
@@ -346,7 +415,6 @@ export const tenantObservabilityConfigSchema = z
         sentryEnv: z.string().optional(),
         sentryTraceDomains: z.array(z.string()).optional(),
         launchDarklyClientId: z.string().default(''),
-        userflowToken: z.string().default(''),
         googleMapsApiKey: z.string().optional(),
 
         analyticsProvider: z.enum(['posthog', 'firebase', 'noop']).default('noop'),
@@ -369,6 +437,8 @@ export const tenantLinksConfigSchema = z
         privacyPolicyUrl: urlOrPlaceholder().optional(),
         contactUrl: urlOrPlaceholder().optional(),
         websiteUrl: urlOrPlaceholder().optional(),
+        /** Where users can ask for help, e.g. to request that their school be added. */
+        supportEmail: z.string().email().optional(),
     })
     .passthrough();
 
@@ -485,6 +555,9 @@ export const tenantConfigSchema = z
         email: tenantEmailConfigSchema.optional(),
         native: tenantNativeConfigSchema.optional(),
         ecosystem: tenantEcosystemConfigSchema.optional(),
+        verifiableDataKeysByCategory: z.record(z.string(), z.string().min(1)).optional(),
+        verifiableDataSchemas: profileSchemasValidator.optional(),
+        verifiableDataConsentNotice: z.string().trim().min(1).optional(),
         // Parse an absent block so each registry field receives its declared default.
         registries: tenantRegistriesConfigSchema.prefault({}),
     })

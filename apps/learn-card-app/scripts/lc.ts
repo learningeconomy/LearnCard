@@ -16,10 +16,10 @@ const log = getLogger();
  *   bun run lc help                # cheat sheet of common commands
  *
  * ⚡ Golden paths:
- *   bun run lc dev vetpass alpha       # web dev server (prompts for run mode)
- *   bun run lc dev vetpass alpha app   # app only — skip the mode menu
- *   bun run lc dev vetpass alpha full  # full stack — skip the mode menu
- *   bun run lc sync vetpass alpha      # cap sync + tenant config patching
+ *   bun run lc dev vetpass staging     # web dev server (prompts for run mode)
+ *   bun run lc dev vetpass staging app # app only — skip the mode menu
+ *   bun run lc dev vetpass staging full # full stack — skip the mode menu
+ *   bun run lc sync vetpass staging    # cap sync + tenant config patching
  *   bun run lc open vetpass ios        # sync tenant + open Xcode / Android Studio
  *
  * Other shortcuts:
@@ -1223,14 +1223,11 @@ const setNativeBuildEnv = (stageId: string): void => {
     process.env.VITE_ENABLE_AUTH_DEBUG_WIDGET = isProduction ? 'false' : 'true';
 };
 
-const VITE_BUILD_COMMAND = 'NODE_OPTIONS="--max-old-space-size=16608" npx vite build';
+const VITE_BUILD_COMMAND =
+    'NODE_ENV=${NODE_ENV:-production} NODE_OPTIONS="--max-old-space-size=16608" npx react-router build';
 
-/**
- * Pinned to the same version CI uses (.github/workflows/capgo-upload.yml). `@latest`
- * (8.51.x) started requiring a capacitor config in the cwd for `bundle upload`, which
- * broke local uploads run from the monorepo root.
- */
-const CAPGO_CLI = '@capgo/cli@8.50.3';
+/** Pinned to the same version CI uses (.github/workflows/capgo-upload.yml). */
+const CAPGO_CLI = '@capgo/cli@8.90.1';
 
 const execBlocking = (cmd: string, label: string, cwd: string = APP_ROOT): void => {
     log.info('');
@@ -1717,7 +1714,7 @@ const nativeBuild = async (tenantId?: string, platform?: Platform, lane?: Fastla
     log.info(bold(`🚀 Fastlane build: ${displayName} → ${platform} ${lane}`));
     log.info(`   Bundle ID: ${cyan(bundleId)}`);
 
-    const stage = lane === 'upload_to_appetize' ? 'alpha' : 'production';
+    const stage = lane === 'upload_to_appetize' ? 'staging' : 'production';
 
     // Step 1: Populate public/ with tenant config + assets
     execBlocking(
@@ -1909,8 +1906,8 @@ const logChannelRejection = (name: string): void => {
  * uploaded bundle as the channel default so `CapacitorUpdater.setChannel()`
  * (the in-app switcher) can opt into it.
  *
- * Capgo commands run from the monorepo root with the same paths CI uses
- * (`.github/workflows/capgo-upload.yml`) so delta/dependency calc matches.
+ * Capgo commands run from the app root so the CLI can load its Capacitor config;
+ * dependency paths match CI (`.github/workflows/capgo-upload.yml`).
  */
 const capgoPreview = async (tenantId?: string, stageId?: string, channelArg?: string) => {
     const token = process.env.CAPGO_TOKEN;
@@ -1997,30 +1994,12 @@ const capgoPreview = async (tenantId?: string, stageId?: string, channelArg?: st
     setNativeBuildEnv(stageId);
     execBlocking(VITE_BUILD_COMMAND, 'Step 2/4 — Building web app');
 
-    log.info('');
-    log.info(green('▶ Step 3/4 — Ensuring Capgo channel exists'));
-    log.info(dim(`  $ bunx ${CAPGO_CLI} channel add ${channel} ${appId}`));
-
-    try {
-        execFileSync('bunx', [CAPGO_CLI, 'channel', 'add', channel, appId], {
-            cwd: APP_ROOT,
-            stdio: 'pipe',
-            env: { ...process.env, CAPGO_TOKEN: token },
-        });
-        log.info(`   ${green('✓')} Created channel ${channel}`);
-    } catch (err) {
-        const e = err as { stdout?: Buffer; stderr?: Buffer };
-        const out = `${e.stdout?.toString() ?? ''}${e.stderr?.toString() ?? ''}`;
-
-        if (/already exist|duplicate key value violates unique constraint/i.test(out)) {
-            log.info(`   ${green('✓')} Channel ${channel} already exists — continuing.`);
-        } else {
-            if (out) log.error(out);
-            log.error(red('\n❌ Failed to create Capgo channel.'));
-            rl.close();
-            process.exit(1);
-        }
-    }
+    execFileBlocking(
+        'bunx',
+        [CAPGO_CLI, 'channel', 'add', channel, appId],
+        'Step 3/4 — Ensuring Capgo channel exists',
+        APP_ROOT
+    );
 
     execFileBlocking(
         'bunx',
@@ -2621,18 +2600,18 @@ const printHelp = () => {
     log.info('');
     log.info(dim('  Examples:'));
     log.info(
-        dim('    bun run lc dev vetpass alpha                # prompts for run mode + rebuild')
+        dim('    bun run lc dev vetpass staging              # prompts for run mode + rebuild')
     );
-    log.info(dim('    bun run lc dev vetpass alpha app            # app only, no prompt'));
-    log.info(dim('    bun run lc dev vetpass alpha full           # full stack, no prompt'));
+    log.info(dim('    bun run lc dev vetpass staging app          # app only, no prompt'));
+    log.info(dim('    bun run lc dev vetpass staging full         # full stack, no prompt'));
     log.info(dim('    bun run lc dev learncard production app local-aip # app + local AI backend'));
     log.info(
-        dim('    bun run lc dev vetpass alpha full fast      # full stack, skip docker --build')
+        dim('    bun run lc dev vetpass staging full fast    # full stack, skip docker --build')
     );
     log.info(
-        dim('    bun run lc dev vetpass alpha services fast  # services only, skip docker --build')
+        dim('    bun run lc dev vetpass staging services fast # services only, skip docker --build')
     );
-    log.info(dim('    bun run lc sync vetpass alpha'));
+    log.info(dim('    bun run lc sync vetpass staging'));
     log.info(dim('    bun run lc open vetpass ios'));
     log.info('');
     log.info(bold('  🛠 Tools'));

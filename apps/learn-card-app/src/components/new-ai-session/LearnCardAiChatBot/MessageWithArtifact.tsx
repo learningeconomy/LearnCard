@@ -3,8 +3,8 @@ import { useStore } from '@nanostores/react';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('message-with-artifact');
 
-import MarkdownRenderer from '../../ai-assessment/AiAssessment/helpers/MarkdownRenderer';
-import { IonSpinner } from '@ionic/react';
+import MarkdownRenderer from '../../ai-assessment/AiAssessment/helpers/LazyMarkdownRenderer';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 import {
     useCreateBoost,
@@ -50,7 +50,9 @@ export const MessageWithArtifact: React.FC<MessageProps> = ({ message }) => {
 
     const $claimedArtifacts = useStore(claimedArtifacts);
     const $dismissedArtifacts = useStore(dismissedArtifacts);
-    const claimed = artifact?.id ? $claimedArtifacts.has(artifact.id) : artifact?.claimed ?? false;
+    const claimed = artifact?.id
+        ? $claimedArtifacts.has(artifact.id)
+        : (artifact?.claimed ?? false);
     const dismissed = artifact?.id ? $dismissedArtifacts.has(artifact.id) : false;
     const [isSaving, setIsSaving] = useState<boolean>(false);
 
@@ -119,7 +121,7 @@ export const MessageWithArtifact: React.FC<MessageProps> = ({ message }) => {
 
     return (
         <>
-            <MarkdownRenderer>{message?.artifact?.question}</MarkdownRenderer>
+            <MarkdownRenderer tutorHints>{message?.artifact?.question}</MarkdownRenderer>
             <div className="flex gap-2 w-full">
                 {!claimed && !dismissed && artifact?.id && (
                     <button
@@ -141,7 +143,7 @@ export const MessageWithArtifact: React.FC<MessageProps> = ({ message }) => {
                 >
                     {isSaving ? (
                         <>
-                            <IonSpinner name="crescent" /> Claiming...
+                            <AppSpinner name="crescent" /> Claiming...
                         </>
                     ) : (
                         statusText

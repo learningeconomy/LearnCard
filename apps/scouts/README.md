@@ -53,7 +53,10 @@ After `bun run build` and `bunx cap sync`:
    the scanner, then scan another code.
 5. Build and launch Android, repeat the sign-in callback/deep-link checks, and scan a QR code.
 
-(android)
+(android, with `bun run start:android-server` serving plain HTTP on port 3000 in another terminal;
+the live-reload WebView loads `http://localhost:3000` through `adb reverse`, so it cannot use the
+HTTPS `bun run start`. The server exits instead of moving to another port when 3000 is busy,
+because `adb reverse` would keep forwarding to whatever owns 3000)
 `bun run start-android`
 
 ## Testing

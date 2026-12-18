@@ -2,12 +2,50 @@ import { environment } from '@environment';
 import * as Sentry from '@sentry/serverless';
 import { TRPC_ERROR_CODE_HTTP_STATUS } from 'trpc-to-openapi';
 import type { TRPCError } from '@trpc/server';
+import { safeProfileId, safeRequestId } from './safe-diagnostic-identifiers';
 
 /**
  * Error codes that are expected/non-critical and should not be sent to Sentry.
- * These typically represent user errors or expected authentication failures.
+ * These typically represent user errors, expected authentication failures, or
+ * client-visible state conflicts such as re-consenting to the same contract.
  */
-const IGNORED_ERROR_CODES = ['BAD_REQUEST', 'NOT_FOUND', 'FORBIDDEN'];
+const IGNORED_ERROR_CODES = ['BAD_REQUEST', 'NOT_FOUND', 'FORBIDDEN', 'CONFLICT'];
+
+const getSafeDiagnosticContext = (
+    ctx: unknown,
+    path: string | undefined,
+    registeredPaths: ReadonlySet<string>
+): Record<string, string> => {
+    const result: Record<string, string> = {};
+    if (path && registeredPaths.has(path)) result.path = path;
+
+    if (!ctx || typeof ctx !== 'object') return result;
+
+    const context = ctx as {
+        requestId?: unknown;
+        user?: {
+            isChallengeValid?: unknown;
+            isHolderVerified?: unknown;
+            profile?: { profileId?: unknown } | null;
+        };
+    };
+
+    // requestId is populated by our adapter from API Gateway context, never a
+    // caller-controlled header. Reject malformed values as a second boundary.
+    const requestId = safeRequestId(context.requestId);
+    if (requestId) result.requestId = requestId;
+
+    const profileId = safeProfileId(context.user?.profile?.profileId);
+    if (
+        context.user?.isChallengeValid === true &&
+        context.user?.isHolderVerified === true &&
+        profileId
+    ) {
+        result.profileId = profileId;
+    }
+
+    return result;
+};
 
 /**
  * Determines if an error should be reported to Sentry based on its code.
@@ -20,15 +58,16 @@ export const shouldReportError = (errorCode: string): boolean => {
  * Standardized tRPC error handler for Sentry.
  * Only captures unexpected/critical errors to reduce noise.
  */
-export const handleTrpcError = ({
-    error,
-    ctx,
-    path,
-}: {
+type TrpcErrorDetails = {
     error: TRPCError;
     ctx: unknown;
     path?: string;
-}): void => {
+};
+
+const handleTrpcError = (
+    { error, ctx, path }: TrpcErrorDetails,
+    registeredPaths: ReadonlySet<string>
+): void => {
     error.stack = error.stack?.replace('Mr: ', '');
     error.name = error.message;
 
@@ -38,15 +77,26 @@ export const handleTrpcError = ({
         !(ctx as { user?: { isChallengeValid?: boolean } })?.user?.isChallengeValid;
 
     // Only capture unexpected/critical errors
-    // Filter out expected errors (BAD_REQUEST, NOT_FOUND, FORBIDDEN) and invalid challenge attempts
+    // Filter out expected errors (see IGNORED_ERROR_CODES) and invalid challenge attempts
     if (shouldReportError(error.code) && !isInvalidChallenge) {
         Sentry.captureException(error, {
-            extra: { ctx, path },
+            extra: getSafeDiagnosticContext(ctx, path, registeredPaths),
             level: error.code === 'INTERNAL_SERVER_ERROR' ? 'error' : 'warning',
         });
     }
 
     Sentry.getActiveTransaction()?.setHttpStatus(TRPC_ERROR_CODE_HTTP_STATUS[error.code]);
+};
+
+/**
+ * Only log paths present in the server's router. Unknown paths may be supplied
+ * by a caller and could contain arbitrary data.
+ */
+export const createTrpcErrorHandler = (
+    registeredPaths: readonly string[]
+): ((details: TrpcErrorDetails) => void) => {
+    const safePaths = new Set(registeredPaths);
+    return details => handleTrpcError(details, safePaths);
 };
 
 /**

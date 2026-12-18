@@ -23,16 +23,40 @@ export type BatchJob = {
     id: string;
     issuer: string;
     createdAt: number;
+    requestId?: string;
+    requestHash?: string;
+    /** Ordinal among the jobs of one keyed single request. Absent on older jobs: 0. */
+    requestSeq?: number;
+    /** `inbox.issue` on a keyed single request's job; absent on a batch and on older jobs. */
+    operation?: string;
+    /** Ordinal among the keyed single attempts of its key. Absent on older jobs. */
+    keySeq?: number;
     payload?: string;
     completedAt?: number;
 };
 
+/** Server-owned identity and delivery mode for one confirmed personal email send. */
+export type PersonalEmailInboxBinding = {
+    senderDid: string;
+    recipientEmail: string;
+    recipient: { type: 'verifiedWallet'; did: string } | { type: 'claimEmail' };
+};
+
 export type BatchJobPayload = {
-    batch: IssueInboxCredentialBatch;
     context: Pick<Context, 'domain' | 'tenant'>;
     /** Submitting caller's permissions, retained for deferred refresh authorization. */
     scope?: string;
-};
+} & (
+    | { batch: IssueInboxCredentialBatch; personalEmail?: never }
+    | {
+          batch?: never;
+          // A worker that predates this binding must fail before attempting delivery.
+          personalEmail: {
+              batch: IssueInboxCredentialBatch;
+              binding: PersonalEmailInboxBinding;
+          };
+      }
+);
 
 export type BatchReplayStore = {
     get: (key: string) => Promise<string | null | undefined>;

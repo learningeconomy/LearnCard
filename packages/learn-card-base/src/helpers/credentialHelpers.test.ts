@@ -27,11 +27,18 @@ import {
     resolveSharedCredential,
     getDefaultCategoryForCredential,
     getAllSortedCredentials,
+    formatCredentialAwardedDate,
+    getEvidenceAttachmentType,
+    getEvidenceAttachments,
+    getCredentialName,
+    getRenderableEvidenceAttachments,
+    getExistingAttachmentsOrEvidence,
 } from './credentialHelpers';
 import {
     getNotificationType,
     NotificationTypeEnum,
 } from '../components/notifications/notifications';
+import * as uploadMetadata from '../filestack/images/images.helpers';
 
 const createWallet = () => {
     const get = vi.fn();
@@ -49,6 +56,168 @@ const createWallet = () => {
 };
 beforeEach(() => {
     vi.clearAllMocks();
+});
+
+describe('getRenderableEvidenceAttachments', () => {
+    const httpsUrl = 'https://images.example.test/photo.jpg?download=1#preview';
+
+    it.each(['photo', 'video', 'document', 'link'])(
+        'normalizes lowercase, uppercase and mixed-case %s genres without mutating evidence',
+        type => {
+            const evidence = [type, type.toUpperCase(), type[0].toUpperCase() + type.slice(1)].map(
+                genre => Object.freeze({ genre, id: httpsUrl })
+            );
+            const original = JSON.stringify(evidence);
+            Object.freeze(evidence);
+            expect(getRenderableEvidenceAttachments(evidence)).toEqual(
+                evidence.map(() => expect.objectContaining({ type, url: httpsUrl }))
+            );
+            expect(JSON.stringify(evidence)).toBe(original);
+        }
+    );
+
+    it.each([undefined, null, false, 42, {}, ['Photo'], 'unknown', 'text'])(
+        'ignores malformed or unsupported genres (%j)',
+        genre => {
+            expect(getRenderableEvidenceAttachments([{ genre, id: httpsUrl }])).toEqual([]);
+        }
+    );
+
+    it.each(['photo', 'video', 'document', 'link'])(
+        'retains absolute HTTP(S) %s evidence',
+        genre => {
+            const urls = [
+                httpsUrl,
+                'http://media.example.test/file',
+                'HTTPS://media.example.test/file',
+            ];
+            expect(
+                getRenderableEvidenceAttachments(urls.map(id => ({ genre, id, name: 'Evidence' })))
+            ).toEqual(
+                urls.map(url => expect.objectContaining({ type: genre, title: 'Evidence', url }))
+            );
+        }
+    );
+
+    it.each(['photo', 'video', 'document', 'link'])(
+        'rejects unsafe and non-absolute %s evidence',
+        genre => {
+            const urls = [
+                '/photo.jpg',
+                './photo.jpg',
+                '../photo.jpg',
+                'photo.jpg',
+                '//images.example.test/photo.jpg',
+                'blob:https://example.test/id',
+                'data:text/html;base64,PHNjcmlwdD4=',
+                'data:image/svg+xml;base64,PHN2Zz4=',
+                'data:image/png;base64,AAAA',
+                'data:application/pdf;base64,JVBERg==',
+                'data:video/mp4;base64,AAAA',
+                'javascript:alert(1)',
+                'JaVaScRiPt:alert(1)',
+                'file:///tmp/photo.jpg',
+                'ftp://example.test/file',
+                '',
+                '   ',
+                'https://',
+                'https://[invalid]',
+                'https:photo.jpg',
+                'https:///example.test/file',
+                'https://example.test\\file',
+                'https://example.test/a b',
+                '\nhttps://example.test/file',
+                'https://exa\nmple.test/file',
+            ];
+            expect(
+                getRenderableEvidenceAttachments(
+                    urls.map(id => ({ genre: genre.toUpperCase(), id }))
+                )
+            ).toEqual([]);
+        }
+    );
+
+    it.each([
+        undefined,
+        null,
+        'evidence',
+        { length: 1 },
+        { genre: 'photo', id: httpsUrl },
+        { type: [], genre: 'photo', id: httpsUrl },
+        { type: ['Evidence'], genre: 42, id: httpsUrl },
+    ])('ignores malformed evidence (%j)', evidence => {
+        expect(getRenderableEvidenceAttachments(evidence)).toEqual([]);
+    });
+
+    it('normalizes a valid singleton using the credential validator without changing its evidence', () => {
+        const evidence = Object.freeze({
+            type: Object.freeze(['Evidence']),
+            genre: 'PhOtO',
+            id: httpsUrl,
+            name: 'Singleton photo',
+        });
+        expect(getRenderableEvidenceAttachments(evidence)).toEqual(
+            getRenderableEvidenceAttachments([evidence])
+        );
+        expect(getRenderableEvidenceAttachments(evidence)).toEqual([
+            expect.objectContaining({ type: 'photo', title: 'Singleton photo', url: httpsUrl }),
+        ]);
+        expect(evidence.genre).toBe('PhOtO');
+        expect(
+            getRenderableEvidenceAttachments({ ...evidence, id: 'data:image/png;base64,AAAA' })
+        ).toEqual([]);
+    });
+
+    it('keeps usable evidence in order and normalizes titles without mutating input', () => {
+        const evidence = [
+            null,
+            false,
+            42,
+            'text',
+            {},
+            { genre: 'text', id: httpsUrl },
+            { genre: { invalid: true }, id: httpsUrl },
+            { genre: 'photo', id: { invalid: true } },
+            {
+                genre: 'photo',
+                url: httpsUrl,
+                id: 'https://ignored.example.test',
+                name: { invalid: true },
+            },
+            { genre: 'document', id: 'data:application/pdf;base64,JVBERg==' },
+            { genre: 'link', id: 'http://example.test/page', name: 'Portfolio' },
+        ];
+        const original = JSON.stringify(evidence);
+        const freeze = (value: unknown): void => {
+            if (!value || typeof value !== 'object') return;
+            Object.values(value).forEach(freeze);
+            Object.freeze(value);
+        };
+        freeze(evidence);
+        expect(getRenderableEvidenceAttachments(evidence)).toEqual([
+            expect.objectContaining({ type: 'photo', title: '', url: httpsUrl }),
+            expect.objectContaining({
+                type: 'link',
+                title: 'Portfolio',
+                url: 'http://example.test/page',
+            }),
+        ]);
+        expect(JSON.stringify(evidence)).toBe(original);
+    });
+
+    it('leaves the existing wallet helper and attachment precedence unchanged', () => {
+        const attachments = [
+            { type: 'document', title: 'Existing', url: 'data:application/pdf;base64,JVBERg==' },
+        ];
+        const evidence = [{ type: ['Evidence'] as [string], genre: 'photo', id: httpsUrl }];
+        expect(getExistingAttachmentsOrEvidence(attachments, evidence)).toBe(attachments);
+        expect(
+            getExistingAttachmentsOrEvidence(
+                [],
+                [{ ...evidence[0], id: 'data:image/png;base64,AAAA' }]
+            )
+        ).toEqual([expect.objectContaining({ url: 'data:image/png;base64,AAAA' })]);
+    });
 });
 
 describe('getEndorsements', () => {
@@ -476,6 +645,193 @@ describe('Qualifications notifications', () => {
         expect(getNotificationType('License')).toBe(NotificationTypeEnum.Qualifications);
         expect(getNotificationType('ext:LCA_CUSTOM:Qualifications:Continuing_Education')).toBe(
             NotificationTypeEnum.Qualifications
+        );
+    });
+});
+
+describe('credential award date display', () => {
+    it.each(['20271001', '2027-10-01T00:00', '2027-10-01T00:00:00', '2027-10-01T20:00:00'])(
+        'shows a consistent calendar award day for %s',
+        awardedDate => {
+            expect(formatCredentialAwardedDate({ awardedDate } as never)).toBe('October 01, 2027');
+        }
+    );
+    it('prefers the standard top-level awardedDate without changing the credential', () => {
+        const credential = {
+            awardedDate: '2027-10-01T00:00:00.000Z',
+            validFrom: '2026-10-26T12:00:00.000Z',
+            credentialSubject: { id: 'did:example:learner' },
+        } as never;
+        expect(formatCredentialAwardedDate(credential)).toBe('October 01, 2027');
+        expect(credential).toHaveProperty('validFrom', '2026-10-26T12:00:00.000Z');
+    });
+
+    it.each([
+        [{ issuanceDate: '2026-10-26' }, 'October 26, 2026'],
+        [{ validFrom: '2026-10-26' }, 'October 26, 2026'],
+        [{ awardedDate: 'invalid', validFrom: '2026-10-26' }, 'October 26, 2026'],
+        [{ awardedDate: '' }, ''],
+        [{}, ''],
+        [{ validFrom: 'invalid' }, ''],
+        [{ issuanceDate: 'October 26, 2026' }, ''],
+        [undefined, ''],
+        [
+            { boostCredential: { awardedDate: '2027-10-01', validFrom: '2026-10-26' } },
+            'October 01, 2027',
+        ],
+    ])('handles legacy, wrapped, missing and invalid dates: %j', (credential, expected) => {
+        expect(formatCredentialAwardedDate(credential as never)).toBe(expected);
+    });
+
+    it('keeps the award day aligned with UTC spreadsheet editing across timezones', () => {
+        expect(formatCredentialAwardedDate({ awardedDate: '2027-10-01T00:00:00Z' } as never)).toBe(
+            'October 01, 2027'
+        );
+        expect(
+            formatCredentialAwardedDate({ awardedDate: '2027-10-01T23:30:00-02:00' } as never)
+        ).toBe('October 02, 2027');
+    });
+});
+
+describe('evidence attachment classification', () => {
+    it.each(['mp4', 'mov', 'webm'])(
+        'classifies an uploaded %s using file metadata without an explicit genre',
+        async extension => {
+            const metadata = vi.spyOn(uploadMetadata, 'getMetadata').mockResolvedValue({
+                filename: `recorded-work.${extension}`,
+                size: 12345,
+            } as Awaited<ReturnType<typeof uploadMetadata.getMetadata>>);
+            try {
+                const attachments = await getEvidenceAttachments([
+                    {
+                        id: 'https://cdn.filestackcontent.com/exampleHandle',
+                        type: ['Evidence'],
+                        name: 'Recorded work',
+                    },
+                ] as never);
+                expect(attachments).toEqual([
+                    expect.objectContaining({ type: 'video', title: 'Recorded work' }),
+                ]);
+            } finally {
+                metadata.mockRestore();
+            }
+        }
+    );
+    it.each([
+        ['https://evidence.example.test/course/12', 'link'],
+        ['https://portfolio.example.test/ada', 'link'],
+        ['https://cdn.example.test/clip.mp4', 'video'],
+        ['https://cdn.example.test/clip.WEBM?download=1#preview', 'video'],
+        ['https://cdn.example.test/clip.mov', 'video'],
+        ['https://cdn.example.test/page?attachment=clip.mp4', 'link'],
+        ['https://cdn.example.test/clip.mp4.html', 'link'],
+        ['ftp://cdn.example.test/clip.mp4', 'text'],
+        ['https://youtube.com.example.test/watch?v=abc123', 'link'],
+        ['https://notyoutube.com/watch?v=abc123', 'link'],
+        ['https://notvimeo.com/12345', 'link'],
+        ['https://drive.google.com/file/d/example/view', 'link'],
+        ['https://docs.google.com/document/d/example/edit', 'link'],
+        ['https://example.test/report.pdf?download=1', 'document'],
+        ['https://example.test/photo.PNG?download=1', 'photo'],
+        ['data:application/pdf;base64,AAAA', 'document'],
+        ['An explanation with no link', 'text'],
+        ['', 'text'],
+    ])('classifies %s as %s', async (url, expected) => {
+        const fetch = vi
+            .spyOn(globalThis, 'fetch')
+            .mockRejectedValue(new Error('No network in test'));
+        try {
+            expect(await getEvidenceAttachmentType(url)).toBe(expected);
+            expect(fetch).not.toHaveBeenCalled();
+        } finally {
+            fetch.mockRestore();
+        }
+    });
+
+    it('still recognizes known video hosts even if optional metadata is unavailable', async () => {
+        const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Offline'));
+        try {
+            for (const url of [
+                'https://youtu.be/abc123',
+                'https://vimeo.com/12345',
+                'https://www.loom.com/share/abc123',
+            ]) {
+                expect(await getEvidenceAttachmentType(url)).toBe('video');
+            }
+        } finally {
+            fetch.mockRestore();
+        }
+    });
+
+    it('keeps two independently mapped plain evidence URLs as clickable links', async () => {
+        const attachments = await getEvidenceAttachments([
+            { id: 'https://evidence.example.test/course', type: ['Evidence'], name: 'Evidence' },
+            { id: 'https://portfolio.example.test/ada', type: ['Evidence'], name: 'Portfolio' },
+        ] as never);
+        expect(attachments).toEqual([
+            expect.objectContaining({
+                title: 'Evidence',
+                type: 'link',
+                url: 'https://evidence.example.test/course',
+            }),
+            expect.objectContaining({
+                title: 'Portfolio',
+                type: 'link',
+                url: 'https://portfolio.example.test/ada',
+            }),
+        ]);
+    });
+});
+
+it('preserves explicit media genres when URLs cannot identify the uploaded type', async () => {
+    const attachments = await getEvidenceAttachments([
+        {
+            id: 'https://files.example.test/opaque',
+            type: ['Evidence'],
+            genre: 'video',
+            name: 'Recorded work',
+        },
+        {
+            id: 'https://files.example.test/opaque2',
+            type: ['EvidenceFile'],
+            genre: 'document',
+            name: 'Report',
+        },
+    ] as never);
+    expect(attachments?.map(item => item.type)).toEqual(['video', 'document']);
+});
+
+describe('getCredentialName', () => {
+    it('returns an empty string when no name source or specific type exists', () => {
+        expect(getCredentialName({ type: ['VerifiableCredential'] } as never)).toBe('');
+        expect(getCredentialName({} as never)).toBe('');
+    });
+});
+
+describe('tenant profile field categorization', () => {
+    const key = 'VerifiableData:vetpass:military-profile:branch';
+    const holder = 'did:example:holder';
+    const subject = { id: holder, dataKey: key };
+    const credential = {
+        issuer: holder,
+        type: ['VerifiableCredential', 'VerifiableData'],
+        credentialSubject: subject,
+    };
+    it.each([holder, { id: holder }])('recognizes a self-issued field', issuer => {
+        expect(getDefaultCategoryForCredential({ ...credential, issuer } as never)).toBe(key);
+    });
+    it.each([
+        { type: 'VerifiableData' },
+        { type: null },
+        { type: {} },
+        { issuer: 'did:example:other' },
+        { issuer: undefined, credentialSubject: { dataKey: key } },
+        { credentialSubject: [subject] },
+        { credentialSubject: 'invalid' },
+        { credentialSubject: { ...subject, dataKey: 'VerifiableData:branch' } },
+    ])('uses ordinary categorization for invalid field metadata (%j)', invalid => {
+        expect(getDefaultCategoryForCredential({ ...credential, ...invalid } as never)).toBe(
+            'Achievement'
         );
     });
 });

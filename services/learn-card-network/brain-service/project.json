@@ -80,7 +80,7 @@
         },
         "test": {
             "executor": "nx:run-script",
-            "inputs": ["source", "tests"],
+            "inputs": ["source", "tests", "ciTestConfig"],
             "options": {
                 "script": "test"
             }
@@ -127,6 +127,20 @@
                 "script": "test:integration"
             }
         },
+        "test:campaigns": {
+            "executor": "nx:run-script",
+            "cache": false,
+            "dependsOn": ["^build"],
+            "inputs": [
+                "source",
+                "tests",
+                "{projectRoot}/vitest.campaigns.config.ts",
+                "{projectRoot}/test-setup.ts"
+            ],
+            "options": {
+                "script": "test:campaigns"
+            }
+        },
         "test:boost-recipients": {
             "executor": "nx:run-script",
             "cache": false,
@@ -134,6 +148,25 @@
             "inputs": ["source", "tests", "{projectRoot}/vitest.boost-recipients-neo4j.config.ts"],
             "options": {
                 "script": "test:boost-recipients"
+            }
+        },
+        "build:integration-dependencies": {
+            "executor": "nx:noop",
+            "cache": false,
+            "dependsOn": ["^build"]
+        },
+        "test:readable-delivery": {
+            "executor": "nx:run-script",
+            "cache": false,
+            "dependsOn": ["^build"],
+            "inputs": [
+                "source",
+                "tests",
+                "{projectRoot}/vitest.integration.config.ts",
+                "{projectRoot}/test-setup.ts"
+            ],
+            "options": {
+                "script": "test:readable-delivery"
             }
         }
     }

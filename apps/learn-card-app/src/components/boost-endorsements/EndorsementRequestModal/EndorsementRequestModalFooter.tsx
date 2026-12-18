@@ -1,11 +1,10 @@
 import React from 'react';
 
-import { IonFooter } from '@ionic/react';
-import X from 'learn-card-base/svgs/X';
 import { EndorsmentThumbWithCircle } from 'learn-card-base/svgs/EndorsementThumb';
 
 import { useModal } from 'learn-card-base';
 import * as m from '../../../paraglide/messages.js';
+import { AppFooter } from 'learn-card-base/ui/chrome';
 
 const EndorsementRequestModalFooter: React.FC<{
     isDisabled?: boolean;
@@ -14,19 +13,17 @@ const EndorsementRequestModalFooter: React.FC<{
 }> = ({ isDisabled, className, handleOnClick }) => {
     const { closeModal } = useModal();
 
+    // eslint-disable-next-line no-useless-assignment -- existing dead initial value; removing it touches control flow, out of scope here
     let iconStyles = '';
     if (isDisabled) iconStyles = 'text-grayscale-300';
     else iconStyles = 'text-teal-400';
 
     return (
-        <IonFooter
+        <AppFooter
             mode="ios"
-            className={`lc-content-owns-bottom w-full flex justify-center items-center ion-no-border  backdrop-blur-[10px] py-4 absolute bottom-0 left-0 bg-white/60 ${className}`}
+            className={`lc-content-owns-bottom ion-no-border flex w-full shrink-0 items-center justify-center bg-white/60 pt-4 backdrop-blur-[10px] ${className ?? ''}`}
             style={{
-                bottom: 0,
                 paddingBottom: 'var(--lc-overlay-inset-bottom, var(--ion-safe-area-bottom, 0px))',
-                maxHeight:
-                    'calc(100px + var(--lc-overlay-inset-bottom, var(--ion-safe-area-bottom, 0px)))',
             }}
         >
             <div className="w-full flex items-center justify-center">
@@ -39,6 +36,7 @@ const EndorsementRequestModalFooter: React.FC<{
                     </button>
                     <button
                         onClick={handleOnClick}
+                        disabled={isDisabled}
                         className={`py-[9px] pl-[20px] pr-[15px] rounded-[30px] font-poppins text-[17px] leading-[24px] tracking-[0.25px] text-white w-full shadow-button-bottom flex gap-[5px] justify-center mr-2 ${
                             isDisabled ? 'bg-grayscale-300' : 'bg-teal-400'
                         }`}
@@ -48,7 +46,7 @@ const EndorsementRequestModalFooter: React.FC<{
                     </button>
                 </div>
             </div>
-        </IonFooter>
+        </AppFooter>
     );
 };
 

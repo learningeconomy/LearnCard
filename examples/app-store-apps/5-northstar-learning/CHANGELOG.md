@@ -1,5 +1,140 @@
 # @learncard/app-store-demo-northstar-learning
 
+## 0.0.43
+
+### Patch Changes
+
+- Updated dependencies [[`c25ee4aa81793c6b623fdca4e28b913113e30ca6`](https://github.com/learningeconomy/LearnCard/commit/c25ee4aa81793c6b623fdca4e28b913113e30ca6)]:
+    - @learncard/partner-connect@1.0.6
+    - @learncard/init@5.0.2
+
+## 0.0.42
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@5.0.1
+    - @learncard/partner-connect@1.0.5
+
+## 0.0.41
+
+### Patch Changes
+
+- Updated dependencies [[`72b97d9018816575da590c4a320924ed2ef98b76`](https://github.com/learningeconomy/LearnCard/commit/72b97d9018816575da590c4a320924ed2ef98b76)]:
+    - @learncard/init@5.0.0
+    - @learncard/partner-connect@1.0.4
+
+## 0.0.40
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@4.0.3
+    - @learncard/partner-connect@1.0.3
+
+## 0.0.39
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@4.0.2
+    - @learncard/partner-connect@1.0.2
+
+## 0.0.38
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@4.0.1
+    - @learncard/partner-connect@1.0.1
+
+## 0.0.37
+
+### Patch Changes
+
+- Updated dependencies [[`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7)]:
+    - @learncard/init@4.0.0
+    - @learncard/partner-connect@1.0.0
+
+## 0.0.36
+
+### Patch Changes
+
+- Updated dependencies [[`29d6949fd19a6179bd012932ee40fe4014b18941`](https://github.com/learningeconomy/LearnCard/commit/29d6949fd19a6179bd012932ee40fe4014b18941)]:
+    - @learncard/init@3.0.1
+    - @learncard/partner-connect@0.6.10
+
+## 0.0.35
+
+### Patch Changes
+
+- Updated dependencies [[`acda1d1bd362add238a7c6ff8096c295e844e586`](https://github.com/learningeconomy/LearnCard/commit/acda1d1bd362add238a7c6ff8096c295e844e586)]:
+    - @learncard/init@3.0.0
+    - @learncard/partner-connect@0.6.9
+
+## 0.0.34
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@2.5.12
+    - @learncard/partner-connect@0.6.8
+
+## 0.0.33
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@2.5.11
+    - @learncard/partner-connect@0.6.7
+
+## 0.0.32
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@2.5.10
+    - @learncard/partner-connect@0.6.6
+
+## 0.0.31
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@2.5.9
+    - @learncard/partner-connect@0.6.5
+
+## 0.0.30
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@2.5.8
+    - @learncard/partner-connect@0.6.4
+
+## 0.0.29
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@2.5.7
+
+## 0.0.28
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@2.5.6
+    - @learncard/partner-connect@0.6.3
+
+## 0.0.27
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@2.5.5
+    - @learncard/partner-connect@0.6.2
+
 ## 0.0.26
 
 ### Patch Changes

@@ -74,6 +74,10 @@ export type VCDisplayCard2Props = {
     categoryType?: LCCategoryEnum;
     credential: VC | BoostAchievementCredential;
     verificationItems: VerificationItem[];
+    /** Replaces the default verification panel on the back of the card. */
+    customBackFaceVerifications?: React.ReactNode;
+    /** Replaces the status and its indicator in the ribbon footer. */
+    customFooterVerification?: React.ReactNode;
     issueeOverride?: Profile;
     issuerOverride?: Profile;
     subjectDID?: string;
@@ -126,6 +130,8 @@ export const VCDisplayCard2: React.FC<VCDisplayCard2Props> = ({
     categoryType,
     credential,
     verificationItems,
+    customBackFaceVerifications,
+    customFooterVerification,
     issueeOverride,
     issuerOverride,
     subjectDID,
@@ -257,6 +263,7 @@ export const VCDisplayCard2: React.FC<VCDisplayCard2Props> = ({
                 issueeOverride={issuee}
                 issuerOverride={issuer}
                 verificationItems={verificationItems}
+                customBackFaceVerifications={customBackFaceVerifications}
                 getFileMetadata={getFileMetadata}
                 getVideoMetadata={getVideoMetadata}
                 onMediaAttachmentClick={onMediaAttachmentClick}
@@ -291,6 +298,7 @@ export const VCDisplayCard2: React.FC<VCDisplayCard2Props> = ({
                 issueeOverride={issuee}
                 issuerOverride={issuer}
                 verificationItems={verificationItems}
+                customBackFaceVerifications={customBackFaceVerifications}
                 getFileMetadata={getFileMetadata}
                 getVideoMetadata={getVideoMetadata}
                 onMediaAttachmentClick={onMediaAttachmentClick}
@@ -321,6 +329,7 @@ export const VCDisplayCard2: React.FC<VCDisplayCard2Props> = ({
                 <VCIDDisplayCard
                     credential={credential}
                     verificationItems={verificationItems}
+                    customBackFaceVerifications={customBackFaceVerifications}
                     getFileMetadata={getFileMetadata}
                     getVideoMetadata={getVideoMetadata}
                     onMediaAttachmentClick={onMediaAttachmentClick}
@@ -460,6 +469,7 @@ export const VCDisplayCard2: React.FC<VCDisplayCard2Props> = ({
                                 <VC2BackFace
                                     credential={credential}
                                     verificationItems={verificationItems}
+                                    customBackFaceVerifications={customBackFaceVerifications}
                                     // convertTagsToSkills={convertTagsToSkills}
                                     issueHistory={issueHistory}
                                     getFileMetadata={getFileMetadata}
@@ -529,30 +539,35 @@ export const VCDisplayCard2: React.FC<VCDisplayCard2Props> = ({
                         <Flipped inverseFlipId="card">
                             {!customFooterComponent && (
                                 <>
-                                    {worstVerificationStatus === VerificationStatusEnum.Failed ? (
-                                        <div className="w-[40px]" role="presentation" />
-                                    ) : (
-                                        <VCVerificationCheckWithSpinner
-                                            spinnerSize="40px"
-                                            size={'32px'}
-                                            loading={verificationInProgress}
-                                        />
-                                    )}
-                                    <div className="vc-footer-text font-montserrat flex flex-col items-center justify-center text-[12px] font-[700] leading-[15px] select-none">
-                                        <span className="text-[#4F4F4F]">
-                                            {t('credential.verified')}
-                                        </span>
-                                        <span
-                                            className="vc-footer-status uppercase"
-                                            style={{ color: statusColor }}
-                                        >
-                                            {t(
-                                                `verification.status.${String(
-                                                    worstVerificationStatus
-                                                ).toLowerCase()}`
+                                    {customFooterVerification ?? (
+                                        <>
+                                            {worstVerificationStatus ===
+                                            VerificationStatusEnum.Failed ? (
+                                                <div className="w-[40px]" role="presentation" />
+                                            ) : (
+                                                <VCVerificationCheckWithSpinner
+                                                    spinnerSize="40px"
+                                                    size={'32px'}
+                                                    loading={verificationInProgress}
+                                                />
                                             )}
-                                        </span>
-                                    </div>
+                                            <div className="vc-footer-text font-montserrat flex flex-col items-center justify-center text-[12px] font-[700] leading-[15px] select-none">
+                                                <span className="text-[#4F4F4F]">
+                                                    {t('credential.verified')}
+                                                </span>
+                                                <span
+                                                    className="vc-footer-status uppercase"
+                                                    style={{ color: statusColor }}
+                                                >
+                                                    {t(
+                                                        `verification.status.${String(
+                                                            worstVerificationStatus
+                                                        ).toLowerCase()}`
+                                                    )}
+                                                </span>
+                                            </div>
+                                        </>
+                                    )}
                                     <div
                                         className="vc-footer-icon rounded-[20px] h-[40px] w-[40px] flex items-center justify-center overflow-hidden"
                                         style={{

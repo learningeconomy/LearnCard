@@ -4,6 +4,7 @@ import ClrResultWithScaleList from './ClrResultWithScaleList';
 import ClrRelationshipChips from './ClrRelationshipChips';
 import ClrAlignmentList from './ClrAlignmentList';
 import ClrTranscriptEvidenceList from './ClrTranscriptEvidenceList';
+import { ClrRecordEndorsementCount } from '../clr-renderer/ClrRecordEndorsementCount';
 import type { ClrNormalizedRecord } from 'learn-card-base/helpers/credentials/clr/types';
 
 import { ChevronRight, Award } from 'lucide-react';
@@ -73,6 +74,7 @@ const ClrAwardsSection: React.FC<{
                                 )}
                             </div>
 
+                            <ClrRecordEndorsementCount recordId={award.sourceCredentialId} />
                             {onSelectAward && (
                                 <ChevronRight className="w-5 h-5 text-grayscale-400 shrink-0" />
                             )}

@@ -4,6 +4,7 @@ import { render, waitFor } from '@testing-library/react';
 
 const { usePassportActivities, lcn } = vi.hoisted(() => ({
     usePassportActivities: vi.fn(),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     lcn: { currentLCNUser: { profileId: 'me' } as any, currentLCNUserLoading: false },
 }));
 vi.mock('./usePassportActivities', () => ({ usePassportActivities }));
@@ -21,7 +22,10 @@ vi.mock('learn-card-base', async () => ({
         withContext: vi.fn(),
     }),
 }));
-vi.mock('react-router-dom', () => ({ useHistory: () => ({ push: vi.fn() }) }));
+vi.mock('react-router', async () => {
+    const { navigateFromHistory } = await import('learn-card-base/test-utils/navigateFromHistory');
+    return { useNavigate: () => navigateFromHistory({ push: vi.fn() }) };
+});
 vi.mock('learn-card-base/hooks/useOnScreen', () => ({ default: () => false }));
 // Stub the theme hook so importing the feed (via ActivityFilterPopover /
 // ActivityCredentialIcon) doesn't pull the full theme -> nav-bar module chain.

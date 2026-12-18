@@ -1,19 +1,23 @@
 import React, { useState } from 'react';
 import { Clipboard } from '@capacitor/clipboard';
 
-import { IonPage, IonContent, IonHeader, IonToolbar } from '@ionic/react';
 import { useIsLoggedIn, useToast, ToastTypeEnum, useModal, ModalTypes } from 'learn-card-base';
 
 import X from '../svgs/X';
 import InfoIcon from '../svgs/InfoIcon';
 import CopyStack from '../svgs/CopyStack';
-import Checkmark from '../svgs/Checkmark';
 import RightArrow from '../svgs/RightArrow';
 import SharedBoostVerificationItem from './SharedBoostVerificationItem';
+import SharedBoostVerificationSummary from './SharedBoostVerificationSummary';
+import {
+    getSharedBoostVerificationStatus,
+    isMissingBoostAssociation,
+} from '../../helpers/boostAssociationVerification';
 
 import { VC, VerificationItem, VerificationStatusEnum } from '@learncard/types';
 import LeftArrow from 'learn-card-base/svgs/LeftArrow';
 import * as m from '../../paraglide/messages.js';
+import { AppContent, AppHeader, AppPage, AppToolbar } from 'learn-card-base/ui/chrome';
 
 export const getColorForVerificationStatus = (
     status: (typeof VerificationStatusEnum)[keyof typeof VerificationStatusEnum]
@@ -39,12 +43,14 @@ export enum SharedBoostVerificationBlockViewMode {
 const SharedBoostVerificationBlock: React.FC<{
     boost: VC;
     verificationItems: VerificationItem[];
+    verificationCredential?: VC;
     handleOnClick?: () => void;
     mode?: SharedBoostVerificationBlockViewMode;
-    handleCloseModal: () => void;
+    handleCloseModal?: () => void;
 }> = ({
     boost,
     verificationItems,
+    verificationCredential,
     mode = SharedBoostVerificationBlockViewMode.full,
     handleOnClick = () => {},
     handleCloseModal,
@@ -73,24 +79,18 @@ const SharedBoostVerificationBlock: React.FC<{
         }
     };
 
-    let worstVerificationStatus = verificationItems.reduce(
-        (
-            currentWorst: (typeof VerificationStatusEnum)[keyof typeof VerificationStatusEnum],
-            verification
-        ) => {
-            switch (currentWorst) {
-                case VerificationStatusEnum.Success:
-                    return verification.status;
-                case VerificationStatusEnum.Error:
-                    return verification.status === VerificationStatusEnum.Failed
-                        ? verification.status
-                        : currentWorst;
-                case VerificationStatusEnum.Failed:
-                    return currentWorst;
-            }
-        },
-        VerificationStatusEnum.Success
-    );
+    const status = getSharedBoostVerificationStatus(verificationItems, verificationCredential);
+    const verificationRows = verificationItems.map((verification, index) => (
+        <SharedBoostVerificationItem
+            key={index}
+            verification={verification}
+            hideBorder={index === verificationItems.length - 1}
+            missingBoostAssociation={isMissingBoostAssociation(
+                verification,
+                verificationCredential
+            )}
+        />
+    ));
 
     let containerStyles = 'w-full h-full flex items-start justify-center bg-grayscale-100';
     let innerContainerStyles =
@@ -114,19 +114,7 @@ const SharedBoostVerificationBlock: React.FC<{
                     <div className="flex items-center justify-between w-[40%] min-w-[360px] mb-[10px] bg-white px-4 py-2 rounded-[12px]">
                         <div>
                             Credential Status:{' '}
-                            {worstVerificationStatus === VerificationStatusEnum.Success && (
-                                <span className="flex items-center justify-start text-emerald-600 font-medium text-lg capitalize">
-                                    <Checkmark className="text-emerald-600 w-[20px] h-[20px] mr-2" />{' '}
-                                    verified
-                                </span>
-                            )}
-                            {(worstVerificationStatus === VerificationStatusEnum.Failed ||
-                                worstVerificationStatus === VerificationStatusEnum.Error) && (
-                                <span className="flex items-center justify-start text-red-600 font-medium text-lg capitalize">
-                                    <X className="text-red-600 w-[20px] h-[20px] mr-2" />{' '}
-                                    {worstVerificationStatus}
-                                </span>
-                            )}
+                            <SharedBoostVerificationSummary status={status} className="text-lg" />
                         </div>
                         <button onClick={handleOnClick}>
                             <RightArrow className="text-black w-[20px] h-[20px]" />
@@ -139,9 +127,9 @@ const SharedBoostVerificationBlock: React.FC<{
 
     if (mode === SharedBoostVerificationBlockViewMode.modal) {
         return (
-            <IonPage color="grayscale-100">
-                <IonHeader className="w-full">
-                    <IonToolbar className="w-full">
+            <AppPage color="grayscale-100">
+                <AppHeader className="w-full">
+                    <AppToolbar className="w-full">
                         <div className="w-full flex items-center justify-center pt-4 px-4">
                             <div className="w-full max-w-[600px] flex items-center justify-start mb-2">
                                 <button onClick={handleCloseModal} className="mr-2">
@@ -149,26 +137,16 @@ const SharedBoostVerificationBlock: React.FC<{
                                 </button>
                                 <h1 className="text-grayscale-900 text-lg font-medium">
                                     Credential Status:{' '}
-                                    {worstVerificationStatus === VerificationStatusEnum.Success && (
-                                        <span className="flex items-center justify-start text-emerald-600 font-medium text-lg capitalize">
-                                            <Checkmark className="text-emerald-600 w-[20px] h-[20px] mr-2" />{' '}
-                                            verified
-                                        </span>
-                                    )}
-                                    {(worstVerificationStatus === VerificationStatusEnum.Failed ||
-                                        worstVerificationStatus ===
-                                            VerificationStatusEnum.Error) && (
-                                        <span className="flex items-center justify-start text-red-600 font-medium text-lg capitalize">
-                                            <X className="text-red-600 w-[20px] h-[20px] mr-2" />{' '}
-                                            {worstVerificationStatus}
-                                        </span>
-                                    )}
+                                    <SharedBoostVerificationSummary
+                                        status={status}
+                                        className="text-lg"
+                                    />
                                 </h1>
                             </div>
                         </div>
-                    </IonToolbar>
-                </IonHeader>
-                <IonContent color="grayscale-100">
+                    </AppToolbar>
+                </AppHeader>
+                <AppContent color="grayscale-100">
                     <div className={containerStyles}>
                         <div className={innerContainerStyles}>
                             <div className="w-full ion-padding bg-white rounded-[12px] pt-6 pb-8 shadow-bottom">
@@ -185,17 +163,7 @@ const SharedBoostVerificationBlock: React.FC<{
                                     </button>
                                 </button>
 
-                                {verificationItems?.map((verification, index) => {
-                                    const hideBorder = index === verificationItems?.length - 1;
-
-                                    return (
-                                        <SharedBoostVerificationItem
-                                            verification={verification}
-                                            hideBorder={hideBorder}
-                                            key={index}
-                                        />
-                                    );
-                                })}
+                                {verificationRows}
 
                                 <div className="w-full flex flex-col items-start justify-center bg-grayscale-100 rounded-[12px]">
                                     <div className="w-full flex items-center justify-between px-4 py-2">
@@ -221,8 +189,8 @@ const SharedBoostVerificationBlock: React.FC<{
                             </div>
                         </div>
                     </div>
-                </IonContent>
-            </IonPage>
+                </AppContent>
+            </AppPage>
         );
     }
 
@@ -262,19 +230,7 @@ const SharedBoostVerificationBlock: React.FC<{
                 <div className="w-full flex items-center justify-start mb-2">
                     <h1 className="text-grayscale-900 text-2xl font-medium">
                         Credential Status:{' '}
-                        {worstVerificationStatus === VerificationStatusEnum.Success && (
-                            <span className="flex items-center justify-start text-emerald-600 font-medium text-2xl capitalize">
-                                <Checkmark className="text-emerald-600 w-[20px] h-[20px] mr-2" />{' '}
-                                verified
-                            </span>
-                        )}
-                        {(worstVerificationStatus === VerificationStatusEnum.Failed ||
-                            worstVerificationStatus === VerificationStatusEnum.Error) && (
-                            <span className="flex items-center justify-start text-red-600 font-medium text-2xl capitalize">
-                                <X className="text-red-600 w-[20px] h-[20px] mr-2" />{' '}
-                                {worstVerificationStatus}
-                            </span>
-                        )}
+                        <SharedBoostVerificationSummary status={status} className="text-2xl" />
                     </h1>
                 </div>
 
@@ -286,17 +242,7 @@ const SharedBoostVerificationBlock: React.FC<{
                     </button>
                 </button>
 
-                {verificationItems?.map((verification, index) => {
-                    const hideBorder = index === verificationItems?.length - 1;
-
-                    return (
-                        <SharedBoostVerificationItem
-                            verification={verification}
-                            hideBorder={hideBorder}
-                            key={index}
-                        />
-                    );
-                })}
+                {verificationRows}
 
                 <div className="w-full flex flex-col items-start justify-center bg-grayscale-100 rounded-[12px]">
                     <div className="w-full flex items-center justify-between px-4 py-2">

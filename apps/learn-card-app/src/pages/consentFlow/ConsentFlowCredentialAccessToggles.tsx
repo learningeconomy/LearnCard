@@ -1,7 +1,7 @@
 import React from 'react';
 import { Updater } from 'use-immer';
 
-import { IonToggle } from '@ionic/react';
+import { AppToggle } from 'learn-card-base/ui/controls/AppToggle';
 
 import { boostVCTypeOptions } from '../../components/boost/boost-options/boostOptions';
 import BrokenLink from '../../components/svgs/BrokenLink';
@@ -45,11 +45,13 @@ const ConsentFlowCredentialAccessToggles = ({
             {Object.entries(contract).map(([key, value]) => {
                 const { IconComponent, title, iconClassName, iconCircleClass } =
                     getInfoFromContractKey(key);
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
                 const toggleState = terms[key as any];
 
                 const isAnonymousName = anonymize && key === 'Name';
 
                 return (
+                    // eslint-disable-next-line react/jsx-key -- existing keyless list; picking keys changes React reconciliation, out of scope here
                     <div className="flex items-center justify-between pb-2 pt-2 border-b-2 border-solid border-grayscale-100 last:border-none">
                         <div className="flex">
                             <div
@@ -64,7 +66,7 @@ const ConsentFlowCredentialAccessToggles = ({
                             </h3>
                         </div>
 
-                        <IonToggle
+                        <AppToggle
                             mode="ios"
                             color="emerald-700"
                             onClick={() => {

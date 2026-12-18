@@ -1,5 +1,825 @@
 # Changelog
 
+## 1.105.1
+
+### Patch Changes
+
+- [#2299](https://github.com/learningeconomy/LearnCard/pull/2299) [`8bfd3777272d7e10fcb0aa01b002a06193af42a4`](https://github.com/learningeconomy/LearnCard/commit/8bfd3777272d7e10fcb0aa01b002a06193af42a4) Thanks [@Custard7](https://github.com/Custard7)! - Onboarding asks for a passkey or recovery phrase ("Protect your account") when the PIN step can't be shown and the account has no other way back in. "Skip for Now" appears after the user closes setup once.
+
+- [#2320](https://github.com/learningeconomy/LearnCard/pull/2320) [`c2015b2a9d4f90de5e8e65b91f4385789b3c85c8`](https://github.com/learningeconomy/LearnCard/commit/c2015b2a9d4f90de5e8e65b91f4385789b3c85c8) Thanks [@goblincore](https://github.com/goblincore)! - Let an enrolled learner authorize session badge offers through the existing staging Recognition connector. LearnCard limits the connection to the provider's approved badge and lets the learner decide whether to claim it.
+
+- [#2316](https://github.com/learningeconomy/LearnCard/pull/2316) [`b69188861512b411b5c1ad2427df78cb1084616e`](https://github.com/learningeconomy/LearnCard/commit/b69188861512b411b5c1ad2427df78cb1084616e) Thanks [@goblincore](https://github.com/goblincore)! - Let an organization owner opt in to automatic badge approval for an enrolled chat pilot. A matching nomination becomes claimable during the conversation, and the recipient accepts it in LearnCard.
+
+- [#2322](https://github.com/learningeconomy/LearnCard/pull/2322) [`df3ddef81e6ef1f0fb9796170da01aac2fec4afe`](https://github.com/learningeconomy/LearnCard/commit/df3ddef81e6ef1f0fb9796170da01aac2fec4afe) Thanks [@goblincore](https://github.com/goblincore)! - Add a learner consent option for new badge offers through the staging Recognition connector. The enrolled learning skill can design and offer a badge based on the learner's work in chat.
+
+- [#2324](https://github.com/learningeconomy/LearnCard/pull/2324) [`8474dfb0b5e07f5efd454c13fa998d9f8f446c8b`](https://github.com/learningeconomy/LearnCard/commit/8474dfb0b5e07f5efd454c13fa998d9f8f446c8b) Thanks [@goblincore](https://github.com/goblincore)! - Let staging learners opt in to conversation badge offers from an enrolled chat client. Learners can finish account setup and return to consent, then claim badges in their own LearnCard wallet.
+
+- [#2323](https://github.com/learningeconomy/LearnCard/pull/2323) [`76a6494f5d4ce73c01f142c3df4a265179edddf3`](https://github.com/learningeconomy/LearnCard/commit/76a6494f5d4ce73c01f142c3df4a265179edddf3) Thanks [@rhen92](https://github.com/rhen92)! - chore: [LC-2376] Doc and code fixes found during the HHUSA Salesforce review
+
+- [#2286](https://github.com/learningeconomy/LearnCard/pull/2286) [`7e776cdd4bdf547fa371c6eaac21c7561c26744e`](https://github.com/learningeconomy/LearnCard/commit/7e776cdd4bdf547fa371c6eaac21c7561c26744e) Thanks [@smurflo2](https://github.com/smurflo2)! - feat: [LC-2331] Request and manage endorsements for individual learning record items. Refresh expired Alerts authentication challenges.
+
+    List the learning record endorsement methods in `learncard call --list`.
+
+    Reopen a sent endorsement by request ID even when the recipient has more than 25 deliveries.
+
+- Updated dependencies [[`209d84b5e2d453d7444324c03ea6363b20e73b5b`](https://github.com/learningeconomy/LearnCard/commit/209d84b5e2d453d7444324c03ea6363b20e73b5b), [`7e776cdd4bdf547fa371c6eaac21c7561c26744e`](https://github.com/learningeconomy/LearnCard/commit/7e776cdd4bdf547fa371c6eaac21c7561c26744e)]:
+    - @learncard/react@5.0.6
+    - @learncard/helpers@2.1.5
+    - @learncard/credential-library@3.0.6
+    - @learncard/network-brain-client@3.2.1
+    - @learncard/didkey-plugin@3.0.2
+    - @learncard/lca-api-plugin@6.0.2
+    - @learncard/ler-rs-plugin@1.0.6
+    - @learncard/open-badge-v2-plugin@2.0.6
+    - @learncard/openid4vc-plugin@1.0.6
+    - @learncard/render-method-plugin@23.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.6
+    - @learncard/sss-key-manager@1.1.4
+
+## 1.105.0
+
+### Minor Changes
+
+- [#2209](https://github.com/learningeconomy/LearnCard/pull/2209) [`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f) Thanks [@goblincore](https://github.com/goblincore)! - Add guided referral setup with a learner preview, safe staging self-test retries, and production review backed by a time-limited staging receipt. The portal and CLI share direct referral validation and contract planning. The LearnCard Network SDK and HTTP API can check delivery of a specific integration event. Webhook configuration can guard changes against the reviewed URL, secret version, and paused state.
+
+### Patch Changes
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace IonButton, IonButtons, IonCheckbox, IonRadioGroup and IonRadio with app-owned controls (AppButton, AppButtons, AppCheckbox, AppRadioGroup, AppRadio)
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace IonDatetime with an app-owned AppDatetime (and AppPicker wheels) that keeps ion-datetime's look and behavior; CreateAPITokenModal's date picker buttons are AppButtons / AppButton
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace IonGrid, IonRow and IonCol in learn-card-app with the app-owned AppGrid, AppRow and AppCol (same responsive padding, fixed widths, column sizes, offsets, pushes and pulls at Ionic's breakpoints; `--app-grid-*` tokens with `--ion-grid-*` still honored)
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace `IonIcon` in learn-card-app with an app-owned `AppIcon` that renders ionicons SVGs in light DOM through an allowlist (no shadow DOM, no `innerHTML`, no fetches)
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace IonInput with the app-owned AppInput (same look in ios and md modes, typing, debounce, change events, clear button, labels, helper/error/counter and ref focus behavior)
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace IonList, IonItem and IonLabel with the app-owned AppList, AppItem and AppLabel (same look in ios and md modes, lines, disabled state, hover/focus/pressed states, md ripple, list/listitem roles and click handling). Labels inside IonSegmentButton and AppTabButton stay on IonLabel.
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace IonModal, useIonModal, IonAlert and useIonAlert in learn-card-app with app-owned AppOverlayModal, useAppOverlayModal, AppAlert and useAppAlert (same layout, sheet breakpoints and drag gesture, animations, Escape / backdrop / button dismissal, focus trap and restore, and screen-reader tree as Ionic 8.7; no shadow DOM; they share one stack with the app-owned and remaining Ionic overlays)
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace IonPopover, IonLoading, IonToast and useIonToast in learn-card-app with app-owned AppPopover, AppLoading, AppToast and useAppToast (same placement, animations, Escape / backdrop / timeout dismissal, focus trap and restore, and screen-reader hiding as Ionic 8.7; no shadow DOM; they stack correctly with the Ionic modals and alerts that remain)
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace IonHeader / IonFooter / IonToolbar / IonTitle / IonBackButton with app-owned AppHeader / AppFooter / AppToolbar / AppTitle / AppBackButton that keep Ionic's slot layout, borders, shadows, translucency and safe-area insets
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace IonPage / IonContent with app-owned AppPage / AppContent that keep Ionic's page layout, scroll container, scroll APIs and events, fullscreen offsets, colors and safe-area insets
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace IonReorderGroup / IonReorder with app-owned AppReorderGroup / AppReorder that keep ion-reorder-group's drag, nesting, and auto-scroll behavior in the resume builder
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace Ionic's router, tabs, outlet, menu and split pane with app-owned shell components
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace IonSkeletonText and IonProgressBar with app-owned AppSkeletonText and AppProgressBar (same look in ios and md modes, shimmer, determinate, buffer, reversed and indeterminate bars, colors and progressbar aria values)
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace IonSpinner with the app-owned AppSpinner (same shapes, colors, sizes, timing and reduced-motion pause in ios and md modes)
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace IonTextarea with the app-owned AppTextarea (same look in ios and md modes, typing, change-on-blur, autoGrow and counter behavior)
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace IonToggle with the app-owned AppToggle (same look in ios and md modes, click, Space and swipe behavior)
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: replace IonSegment / IonSegmentButton, IonFab / IonFabButton, IonRippleEffect, IonText, IonThumbnail, IonAvatar and IonCard / IonCardContent in learn-card-app with app-owned AppSegment, AppSegmentButton, AppFab, AppFabButton, AppRippleEffect, AppText, AppThumbnail, AppAvatar, AppCard and AppCardContent (same look, tab selection, drag, keyboard, press activation and ripple behavior; no shadow DOM)
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - fix: address post-Ionic-removal regressions across `learn-card-base`, `learn-card-app`, and `scoutpass-app`:
+    - Define `--app-safe-area-*` tokens and modal/chrome safe-area rules in ScoutPass `variables.css` and add `, 0px` fallbacks in `learn-card-base/ui` stylesheets.
+    - Fix mobile tab bar selectors in ScoutPass and LearnCard App `nav.scss`, plus dead `ion-grid`/`ion-spinner` selectors in ScoutPass troop and logout modals.
+    - Fix `AppContent` ancestor detection for `.app-menu`/`.app-popover`, restore `--app-color-primary`/`--app-color-danger` fallback tokens in `overlays.css`, and repair remaining dead `ion-*` CSS rules in `learn-card-base/ui`.
+    - Keep overlay hidden state in React state across prop re-renders, compute popover/toast/loading stack z-index on present, blur focused `<textarea>` elements, fix `CredentialIssuerPopover` dismiss via `dismissClosestOverlay`, and mark `overlayStack.ts` and UI stylesheets in `learn-card-base` `sideEffects`.
+    - Pause `.app-spinner` via `@media (prefers-reduced-motion: reduce)`, remove dead `ReducedMotionManager`, load theme variables and `AppOverlayManager` in Storybook preview, and clean up leftover `@ionic/react` test mocks and `ion-*` E2E selectors.
+
+- [#2257](https://github.com/learningeconomy/LearnCard/pull/2257) [`851d59266dd38ece177520cc01d3890279a6f9f9`](https://github.com/learningeconomy/LearnCard/commit/851d59266dd38ece177520cc01d3890279a6f9f9) Thanks [@rhen92](https://github.com/rhen92)! - fix: [LC-2291] Correct career wage labels, percentile charts, and source information
+
+- [#2236](https://github.com/learningeconomy/LearnCard/pull/2236) [`4ac5c193ecb6e289b7c46079c6672e035ad52cdc`](https://github.com/learningeconomy/LearnCard/commit/4ac5c193ecb6e289b7c46079c6672e035ad52cdc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Add inline tutor hints to AI Sessions. The tutor can mark an unfamiliar term or acronym as `{{term|short definition}}`, and the chat renders it as a subtly marked term with a small definition popover that opens on hover, keyboard focus, or tap. Hints are parsed in tutor output only, the incomplete-annotation cleanup runs only while the tutor message is streaming, Streamdown's default Markdown plugins (tables, strikethrough, task lists) are kept, and the popover renders inside the session modal's overlay so it appears above the modal.
+
+    Code detection for hint annotations now uses the Markdown parser's own source ranges, so annotations inside blockquoted fences, indented code blocks, and inline code spans that cross a newline stay literal. One Escape closes every open hint at once and leaves focus where it was.
+
+- [`814d934353fb046ef42b8152369fe5e88bc277fc`](https://github.com/learningeconomy/LearnCard/commit/814d934353fb046ef42b8152369fe5e88bc277fc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: move from React Router 5 to React Router 8. learn-card-app now builds with React Router framework mode (SPA mode, `ssr: false`), prerendering static shells for `/login`, `/legal/terms` and `/legal/privacy`; the build fails if HTML for `/s/`, `/share-boost` or `/verify/resume` is ever emitted. Scouts and learn-card-base use React Router 8 in library mode.
+
+- [#2311](https://github.com/learningeconomy/LearnCard/pull/2311) [`a6a10144e24d1004419709a2e30e050d65a935b5`](https://github.com/learningeconomy/LearnCard/commit/a6a10144e24d1004419709a2e30e050d65a935b5) Thanks [@goblincore](https://github.com/goblincore)! - Match Recognition claim alerts to the standard badge claim layout and let recipients archive and restore them.
+
+- [#2304](https://github.com/learningeconomy/LearnCard/pull/2304) [`d186529052398cea7acb7b32f9b6c78f4c445a9b`](https://github.com/learningeconomy/LearnCard/commit/d186529052398cea7acb7b32f9b6c78f4c445a9b) Thanks [@goblincore](https://github.com/goblincore)! - Support reviewing Recognition nominations from Claude as well as ChatGPT. Review cards wait for link and approval confirmations, handle declined links, and follow the chat theme. The LearnCard review page uses wording that fits either chat app.
+
+- [#2254](https://github.com/learningeconomy/LearnCard/pull/2254) [`2895ded47ce410659b0403239fd6c660d824305c`](https://github.com/learningeconomy/LearnCard/commit/2895ded47ce410659b0403239fd6c660d824305c) Thanks [@goblincore](https://github.com/goblincore)! - Let an organization owner configure approval for new Friday Recognition nominations. Automatic approval applies only to the selected published badge revisions and enrolled recipients, within the weekly limit. Recipients claim through the existing signed badge flow. Automatic approvals leave a durable audit and notify the organization owner.
+
+- [#2157](https://github.com/learningeconomy/LearnCard/pull/2157) [`6fb503604f7848ffd46acfb24eb6b390328dd7dc`](https://github.com/learningeconomy/LearnCard/commit/6fb503604f7848ffd46acfb24eb6b390328dd7dc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - refactor: remove Ionic. learn-card-base, learn-card-app and scouts now run on the app-owned `learn-card-base/ui` components (AppRoot, AppShellRouter, AppTabs, overlays, controls, layout) with Ionic's global CSS vendored under `learn-card-base/ui/global`; `@ionic/react`, `@ionic/react-router`, `@ionic/core`, `ionicons` and `@ionic/cli` are no longer dependencies.
+
+- [`814d934353fb046ef42b8152369fe5e88bc277fc`](https://github.com/learningeconomy/LearnCard/commit/814d934353fb046ef42b8152369fe5e88bc277fc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Build the app in production mode when `NODE_ENV` is set but empty, as the staging deploy does, so prerendering `/login` no longer crashes with `dispatcher.getOwner is not a function`.
+
+- [`814d934353fb046ef42b8152369fe5e88bc277fc`](https://github.com/learningeconomy/LearnCard/commit/814d934353fb046ef42b8152369fe5e88bc277fc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Serve prerendered `/login` and `/legal/*` as 200s from the self-host nginx config, instead of 301ing to a trailing slash. The old `try_files` directory redirect used an absolute `http://` Location, which broke those pages behind a TLS proxy.
+
+- [`814d934353fb046ef42b8152369fe5e88bc277fc`](https://github.com/learningeconomy/LearnCard/commit/814d934353fb046ef42b8152369fe5e88bc277fc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Keep the real navigation type on ordinary routes: the top-level routes now take an explicit location only for a modal background, so closing a contract update opened from Notifications returns to Notifications instead of falling back to the wallet. Bad percent-encoded paths in the dev server's static-page middleware now go to Vite's error handler instead of crashing the dev server.
+
+- [`814d934353fb046ef42b8152369fe5e88bc277fc`](https://github.com/learningeconomy/LearnCard/commit/814d934353fb046ef42b8152369fe5e88bc277fc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Follow-up React Router 8 fixes: default `NODE_ENV` to `production` in `docker-build` and `lc.ts` builds, preserve `location.state` on `BoostCMS` leave confirmation, restrict chunk-prefetch HTML injection to app shells in `finalizeStaticBuild`, migrate share-links and visual test harnesses to RR8 routing, and initialize Sentry before mounting Scouts routes so RR8 route instrumentation attaches.
+
+- Updated dependencies [[`339998a8d6bc68e9615fec536d93642b6067b873`](https://github.com/learningeconomy/LearnCard/commit/339998a8d6bc68e9615fec536d93642b6067b873), [`2895ded47ce410659b0403239fd6c660d824305c`](https://github.com/learningeconomy/LearnCard/commit/2895ded47ce410659b0403239fd6c660d824305c)]:
+    - @learncard/react@5.0.5
+    - @learncard/network-brain-client@3.2.0
+    - @learncard/credential-library@3.0.5
+    - @learncard/helpers@2.1.4
+    - @learncard/didkey-plugin@3.0.1
+    - @learncard/lca-api-plugin@6.0.1
+    - @learncard/ler-rs-plugin@1.0.5
+    - @learncard/open-badge-v2-plugin@2.0.5
+    - @learncard/openid4vc-plugin@1.0.5
+    - @learncard/render-method-plugin@22.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.5
+    - @learncard/sss-key-manager@1.1.3
+
+## 1.104.2
+
+### Patch Changes
+
+- [#2278](https://github.com/learningeconomy/LearnCard/pull/2278) [`9756fd4a8ba414b49c7b7bdc90bd38d60a327f3c`](https://github.com/learningeconomy/LearnCard/commit/9756fd4a8ba414b49c7b7bdc90bd38d60a327f3c) Thanks [@gerardopar](https://github.com/gerardopar)! - Show full-screen progress during ClassLink sign-in
+
+- Updated dependencies [[`72b97d9018816575da590c4a320924ed2ef98b76`](https://github.com/learningeconomy/LearnCard/commit/72b97d9018816575da590c4a320924ed2ef98b76)]:
+    - @learncard/didkey-plugin@3.0.0
+    - @learncard/lca-api-plugin@6.0.0
+    - @learncard/network-brain-client@3.1.3
+    - @learncard/credential-library@3.0.4
+    - @learncard/react@5.0.4
+    - @learncard/helpers@2.1.3
+    - @learncard/ler-rs-plugin@1.0.4
+    - @learncard/open-badge-v2-plugin@2.0.4
+    - @learncard/openid4vc-plugin@1.0.4
+    - @learncard/render-method-plugin@21.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.4
+    - @learncard/sss-key-manager@1.1.2
+
+## 1.104.1
+
+### Patch Changes
+
+- [#2246](https://github.com/learningeconomy/LearnCard/pull/2246) [`6f913b00be600f4d28d3db1f78ebd1ac5bad64c8`](https://github.com/learningeconomy/LearnCard/commit/6f913b00be600f4d28d3db1f78ebd1ac5bad64c8) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Bump Capgo default channels after Capacitor plugin patches so OTA bundles do not land on older native builds (learn-card-app 1.0.13 → 1.0.14, scouts 1.0.8 → 1.0.9).
+
+- Updated dependencies []:
+    - @learncard/credential-library@3.0.3
+    - @learncard/helpers@2.1.2
+    - @learncard/network-brain-client@3.1.2
+    - @learncard/didkey-plugin@2.0.3
+    - @learncard/lca-api-plugin@5.0.1
+    - @learncard/ler-rs-plugin@1.0.3
+    - @learncard/open-badge-v2-plugin@2.0.3
+    - @learncard/openid4vc-plugin@1.0.3
+    - @learncard/render-method-plugin@20.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.3
+    - @learncard/react@5.0.3
+    - @learncard/sss-key-manager@1.1.1
+
+## 1.104.0
+
+### Minor Changes
+
+- [#2083](https://github.com/learningeconomy/LearnCard/pull/2083) [`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713) Thanks [@Custard7](https://github.com/Custard7)! - ClassLink account continuity (LC-2409), app side. A "Keep your LearnCard after school" step (personal email, code, then a passkey or recovery phrase) appears at transcript arrival, on School Connect and as a dashboard banner, behind the new `classlinkKeepAccount` feature flag (off by default). `PersonalEmailPrompt` now follows the server's account-continuity decision instead of client-only student and minor checks. `useClassLinkAccountContinuity` undoes a pending sign-in email change (`reconcilePending`) while loading, at most once a minute per account, and signs the device back in with its custom token (`applySignInToken`). A change refused for want of a recent sign-in says so and offers "Sign in again". The login page's personal-email hint shows only with the keep-account flags on.
+
+### Patch Changes
+
+- Updated dependencies [[`e5c660c32b04275f25975a2a350176fd395d93fb`](https://github.com/learningeconomy/LearnCard/commit/e5c660c32b04275f25975a2a350176fd395d93fb), [`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713)]:
+    - @learncard/lca-api-plugin@5.0.0
+    - @learncard/sss-key-manager@1.1.0
+    - @learncard/network-brain-client@3.1.1
+    - @learncard/credential-library@3.0.2
+    - @learncard/helpers@2.1.1
+    - @learncard/didkey-plugin@2.0.2
+    - @learncard/ler-rs-plugin@1.0.2
+    - @learncard/open-badge-v2-plugin@2.0.2
+    - @learncard/openid4vc-plugin@1.0.2
+    - @learncard/render-method-plugin@19.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.2
+    - @learncard/react@5.0.2
+
+## 1.103.0
+
+### Minor Changes
+
+- [#2176](https://github.com/learningeconomy/LearnCard/pull/2176) [`36681c3113deabdba4c9544b1667dd20c5b06ac2`](https://github.com/learningeconomy/LearnCard/commit/36681c3113deabdba4c9544b1667dd20c5b06ac2) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - HCP access is chosen in ConsentFlow terms. `terms.hcp.categories` is the person's pick from the contract's HCP section, and HCP grants made from a ConsentFlow contract follow it. The confirmation screen for a `?contract=` link has category toggles, and consenting issues the grant from those terms. Terms with no `hcp` keep the contract's access.
+
+- [#2193](https://github.com/learningeconomy/LearnCard/pull/2193) [`9b171e7fa5c5ee933c9b6b9f0465ae0bfbdc1f6f`](https://github.com/learningeconomy/LearnCard/commit/9b171e7fa5c5ee933c9b6b9f0465ae0bfbdc1f6f) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Let MCP hosts sign in to HCP in production (LC-2464). The brain gets an `hcpAuth` Lambda that serves an OAuth authorization server and the MCP endpoint on each `auth.<tenant>` host listed in `HCP_OAUTH_TENANTS` (none by default). Access tokens are ES256 `at+jwt` signed by a KMS key, with a JWKS published from its public key. Clients can identify themselves with a Client ID Metadata Document URL, or register dynamically while `HCP_OAUTH_DCR_ENABLED` is on. Pending sign-ins and codes live in Redis. Rotating refresh tokens are stored hashed in Neo4j: a new refresh token is handed out only once its rotation has committed, a retried refresh within 30 seconds gets the same answer while the grant is still live, other reuse revokes that token family, and refresh never outlives the grant. A retried refresh within that window only gets the cached pair when it asks for the same scope; otherwise it is `invalid_scope`. CIMD fetches refuse `client_id` URLs whose host is a special-use IP literal before connecting. A tenant record must be an `auth.<tenant>` host with its MCP endpoint at `/mcp` and an https consent origin. The app adds a `/connect-app` consent page where the person picks 1, 4 (the default) or 24 hours, or opts in separately to ongoing access.
+
+### Patch Changes
+
+- [#2194](https://github.com/learningeconomy/LearnCard/pull/2194) [`b1191573bbdb01992e330b814c64ec3627350297`](https://github.com/learningeconomy/LearnCard/commit/b1191573bbdb01992e330b814c64ec3627350297) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Group the app's startup code into fewer chunks. A logged-out page load now fetches about 20 JavaScript files instead of about 400, with the same amount of code.
+
+- [#2253](https://github.com/learningeconomy/LearnCard/pull/2253) [`122e2a09614769421d7c82af782523b672391e72`](https://github.com/learningeconomy/LearnCard/commit/122e2a09614769421d7c82af782523b672391e72) Thanks [@rhen92](https://github.com/rhen92)! - chore: [LC-2452] Remove Userflow from LearnCard entirely
+
+- Updated dependencies [[`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`119b802c54cb77dd6c66b08dc6de9aecdeaefcdf`](https://github.com/learningeconomy/LearnCard/commit/119b802c54cb77dd6c66b08dc6de9aecdeaefcdf), [`822f3d93f26eb7e53d34bdb9c068f140bd217d2c`](https://github.com/learningeconomy/LearnCard/commit/822f3d93f26eb7e53d34bdb9c068f140bd217d2c)]:
+    - @learncard/network-brain-client@3.1.0
+    - @learncard/helpers@2.1.0
+    - @learncard/credential-library@3.0.1
+    - @learncard/didkey-plugin@2.0.1
+    - @learncard/lca-api-plugin@4.0.1
+    - @learncard/ler-rs-plugin@1.0.1
+    - @learncard/open-badge-v2-plugin@2.0.1
+    - @learncard/openid4vc-plugin@1.0.1
+    - @learncard/render-method-plugin@18.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.1
+    - @learncard/react@5.0.1
+    - @learncard/sss-key-manager@1.0.1
+
+## 1.102.0
+
+### Minor Changes
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Let people choose whether an app adds credentials directly or only suggests them (LC-2423). A contract write category may set `canWrite: false` (missing means true); terms keep the per-category boolean and add `write.credentials.canWrite[category]`. A write lands directly only when the person allowed the category, their `canWrite` is not false, and the contract's is not false; otherwise it lands as a suggestion: a pending credential with a `suggest` transaction and a `CREDENTIAL_SUGGESTED` notification. This covers writes, auto-boosts and refreshes. Senders can force a suggestion with `writeCredentialToContract(..., { mode: 'suggest' })`. Holders accept with `acceptCredential` or dismiss with the new `dismissContractSuggestion(credentialUri)` (a `dismiss` transaction). `getConsentFlowCredentials` returns only direct writes unless `actions` asks for suggestions, so the app's sync never accepts a suggestion. `contractWriteMode` in `@learncard/helpers` gives the effective mode, and a `canWrite` change is classified (true to false is relaxed, false to true is expanded_optional, with existing holders kept at suggest). The consent screen shows Off / Suggest only / Add directly per write category and starts new consents at Suggest only; the contract builder adds write categories with `canWrite: false` and an "Add directly" setting.
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - HCP OAuth consent is now DID-authenticated. `/oauth/authorize` hands off to the LearnCard app's `/hcp/connect?oauth_request=<ticket>` (an HS256 ticket naming the client, its derived DID and the scopes). Allow calls the new `hcp.v1.oauth.approve({ ticket })` (DID auth), which issues a fresh 1-hour grant from the signed-in subject to the OAuth client's keyless DID `did:web:<AS host>:hcp:oauth-clients:<client_id>` (superseding an earlier one to the same client with the same scopes, so a re-login gets a full hour) and returns the AS's `/oauth/consent/complete?assertion=` URL. Don't allow calls the new `hcp.v1.oauth.deny({ ticket })`. The AS binds the code only from that signed assertion. Once the client and its registered redirect_uri are validated, consent errors (including Don't allow) redirect there with `error` and `state` (RFC 6749 §4.1.2.1) instead of a JSON 400, so `claude mcp login` fails fast. The typed subject/grant form is dev-only (`devTypedConsent`, refused in production). Adds `useHcpOAuthApprove`, `useHcpOAuthDeny` and an OAuth mode for the consent screen, and `HCP_MCP_DEV_STORE=neo4j` and `HCP_OAUTH_ISSUER_URL` for the local MCP dev server.
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - `hcp.v1.entries.accept` now takes the `version` the person reviewed and, in both stores, only activates the entry if it is still `suggested` at that version. A suggestion revised mid-review fails with `version-conflict` instead of activating different content, and the suggestion-accepted audit event names the version actually accepted. My info passes the displayed version.
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Add the HCP v1 access log (LC-2422). Every `hcp.v1.entries.query` and `entries.get` now records a Draft 3 `context.read` event with what it disclosed (entry ids, versions, `useUntil`), its purpose and retrieval id, before returning; if the event cannot be recorded, the read fails. A client refused a read under its own grant records the LearnCard event `https://learncard.com/hcp/v1/events/read-denied` (`data.reason: 'outside-grant'`); another app presenting that grant is logged too (`data.reason: 'not-grant-client'`) and gets the same `scope-denied`. `audit.list` returns both to the person, and the app's Activity tab shows them as plain sentences, such as "Demo Tutor saw your Goals and Learning".
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Add the HCP management screens behind the `enableHcp` LaunchDarkly flag (LC-2424). Dev builds always show them. From Privacy & data, "Apps that can see your info" opens three tabs:
+
+    - My info: add, edit and remove what apps may know, grouped by topic.
+    - Apps with access: who can see what, why, and until when, with Stop sharing.
+    - Activity: the log in plain sentences.
+
+    `/hcp/connect?client=…&name=…&categories=…&purpose=…` asks the person to allow an app read-only access.
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Issue HCP grants from ConsentFlow contracts (LC-2421). A contract may carry an optional HCP section (`contract.hcp`: the agent DIDs allowed to act under it, categories, read actions, purposes and a duration). `hcp.v1.grants.offer` resolves what allowing would grant, with the contract's name and owner profile; `hcp.v1.grants.create` with `source: { type: 'consentflow', contractUri, contractVersion }` issues a grant that stores the resolved access and pins the contract version. A narrowing contract version applies to existing grants at once; a widening one waits until the person allows the contract again, which replaces the earlier grant. HCP grants create no ConsentFlow terms, and HCP changes never move terms holders. `classifyHcpChange` in `@learncard/helpers` classifies HCP section changes. The app's `/hcp/connect?contract=<uri>` link shows the contract owner's name instead of the unverified warning; the existing parameter link still works.
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - HCP writes from apps land as suggestions by default (LC-2423). A grant gets `canWrite` (direct grants only, with a `write` action; contract grants never); without it a client's create stores the entry as `suggested`, which no client can read until the person accepts it with the new `hcp.v1.entries.accept`, and the client's disclosure says `suggested: true`. Dismissing is a withdraw. The app's My info shows suggestions with Accept and Dismiss, and Activity says when an app suggested something and when it was accepted.
+
+- [#2121](https://github.com/learningeconomy/LearnCard/pull/2121) [`4ed7c2118336bd3ab97faab700c6826160b6265f`](https://github.com/learningeconomy/LearnCard/commit/4ed7c2118336bd3ab97faab700c6826160b6265f) Thanks [@smurflo2](https://github.com/smurflo2)! - feat: [LC-2373] Attach referral-scoped outcomes with recipient-side verification. Add and remove selected outcomes from referral cards and Privacy & Data without changing category-wide sharing or sharing with other referrals. Expose outcome selections in consent data and derive proof, status, expected-issuer labels, and recognized issuer names independently of uploaded claims.
+
+    Bind positive recipient labels to the consenting learner and omit unproven registry names. Validate credential storage references, cap selections at 100, honor category filters, and record atomic audit deltas. Idempotent retries report unchanged state without duplicate events.
+
+    Use localized outcome-specific notifications and recheck queued attachment references against current selections. Omit issuer names for foreign or missing learner subjects, document current-DID attribution limits, and allow learners to remove legacy outcome references without admitting new unsupported attachments.
+
+    List the referral outcome attach and detach methods in the CLI's offline catalog. Both require `--write`.
+
+### Patch Changes
+
+- [#2181](https://github.com/learningeconomy/LearnCard/pull/2181) [`3b63d99cda89b7f528cd7f76e60b48a824b03bd8`](https://github.com/learningeconomy/LearnCard/commit/3b63d99cda89b7f528cd7f76e60b48a824b03bd8) Thanks [@goblincore](https://github.com/goblincore)! - Show a neutral Boost authenticity status in wallet, claim, and public share details when a standalone credential has no signed LearnCard Network association. Keep the credential's proof and other verification results visible separately. Share the verifier's existing missing association warning between the network plugin and the app. Allow callers of the React credential card to supply verification displays for the card back and ribbon footer.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Show compact digital IDs and verification references in CLR record drawers while keeping the full values available to copy.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Show incoming CLR credentials in the same transcript renderer used by Studies, including nested verification and record navigation, while keeping the existing claim controls. Recognize CLR credentials inside certified Boost wrappers and preserve ordinary credential previews.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Show the learner’s matching LearnCard Network profile name instead of a raw identifier in general and military transcript headers when available. Preserve the credential’s own readable name and the original identifier used for verification.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Present CLR record details in a cleaner right-hand drawer with a prominent verification verdict, collapsible verification evidence, and copyable achievement and learner IDs.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Polish CLR record drawer spacing and contrast, make expanded carets point down, and hide the earned-credit placeholder when no earned value is provided.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Describe issuer records that are not fully verified without implying that the recipient needs to take action. Keep the specific reason on each affected record.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Make transcript verification easier to scan with compact publisher and issuer disclosures, icon-and-text verdicts, and a single registry result per issuer. Expanded record evidence follows the content instead of reserving large blank areas.
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Hand-test HCP suggestions (LC-2423): consent links with `suggest=1` Allow write with
+  `canWrite: false`, and the demo agent gains `suggest-link` / `suggest` for local runs.
+
+- [#2119](https://github.com/learningeconomy/LearnCard/pull/2119) [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5) Thanks [@smurflo2](https://github.com/smurflo2)! - Verify signed records inside learner record collections independently, with separate signature, validity, lifecycle and learner-match results. Show issuer-specific verification in wallet and shared views, including wrapped transcripts, without losing endorsements or original credential data. Add signed multi-issuer test fixtures and preserve conservative verification for ordinary shares.
+
+    Verify wrapped transcript signatures and status separately from Boost authenticity. Require matching Boost IDs and a trusted wrapper issuer before showing an all-clear for the share; let readers retry inconclusive proof, status, and registry checks. The network plugin exposes `checkBoostAuthenticity` so callers can check association and registry trust without rerunning credential proofs.
+
+- [#2233](https://github.com/learningeconomy/LearnCard/pull/2233) [`aa51e2b906b738e7d2133c2768355daed021ab5a`](https://github.com/learningeconomy/LearnCard/commit/aa51e2b906b738e7d2133c2768355daed021ab5a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Preserve newlines and simple `-` / `*` bullets when rendering credential About and Criteria text.
+
+- [#2124](https://github.com/learningeconomy/LearnCard/pull/2124) [`4de4e98cb57ea3e160365745be47e714c5269c1d`](https://github.com/learningeconomy/LearnCard/commit/4de4e98cb57ea3e160365745be47e714c5269c1d) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Upgrade the monorepo to React 19.3.1 (Ionic 8.7.2 and React Router 5.3.3 unchanged); every app and shared package now resolves one React. Replace the unmaintained react-code-input (it bundles React 16, whose elements React 19 rejects) with an in-repo code-entry input in learn-card-app and scouts that keeps paste, auto-advance, backspace and the numeric keypad. learn-card-base moves to Radix Popover 1.3 / Slot 1.5 and use-immer 0.11, which support React 19; scouts moves to qrcode.react 4, react-lottie-player 2 and use-immer 0.11.
+
+- [#2089](https://github.com/learningeconomy/LearnCard/pull/2089) [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Keep a suggested credential's card and show a retry toast when dismissing it fails.
+
+- [#2124](https://github.com/learningeconomy/LearnCard/pull/2124) [`4de4e98cb57ea3e160365745be47e714c5269c1d`](https://github.com/learningeconomy/LearnCard/commit/4de4e98cb57ea3e160365745be47e714c5269c1d) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - chore: upgrade Vite 6.4 to 8.3.8 and convert manualChunks to the function form Rolldown needs
+
+- Updated dependencies [[`3b63d99cda89b7f528cd7f76e60b48a824b03bd8`](https://github.com/learningeconomy/LearnCard/commit/3b63d99cda89b7f528cd7f76e60b48a824b03bd8), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a`](https://github.com/learningeconomy/LearnCard/commit/f9e5b671a5108bad9f0f3180e1ee5fbf27846d0a), [`bd042b460e5109f0b3fc49baedb48314194c61a5`](https://github.com/learningeconomy/LearnCard/commit/bd042b460e5109f0b3fc49baedb48314194c61a5), [`aa51e2b906b738e7d2133c2768355daed021ab5a`](https://github.com/learningeconomy/LearnCard/commit/aa51e2b906b738e7d2133c2768355daed021ab5a), [`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7), [`4de4e98cb57ea3e160365745be47e714c5269c1d`](https://github.com/learningeconomy/LearnCard/commit/4de4e98cb57ea3e160365745be47e714c5269c1d), [`4de4e98cb57ea3e160365745be47e714c5269c1d`](https://github.com/learningeconomy/LearnCard/commit/4de4e98cb57ea3e160365745be47e714c5269c1d)]:
+    - @learncard/react@5.0.0
+    - @learncard/helpers@2.0.0
+    - @learncard/network-brain-client@3.0.0
+    - @learncard/credential-library@3.0.0
+    - @learncard/didkey-plugin@2.0.0
+    - @learncard/embed-sdk@1.0.0
+    - @learncard/lca-api-plugin@4.0.0
+    - @learncard/ler-rs-plugin@1.0.0
+    - @learncard/open-badge-v2-plugin@2.0.0
+    - @learncard/openid4vc-plugin@1.0.0
+    - @learncard/render-method-plugin@17.0.0
+    - @learncard/sd-jwt-vc-plugin@1.0.0
+    - @learncard/sss-key-manager@1.0.0
+
+## 1.101.4
+
+### Patch Changes
+
+- [#2133](https://github.com/learningeconomy/LearnCard/pull/2133) [`b084c628421a2ff3eede917a3617330f6793e43e`](https://github.com/learningeconomy/LearnCard/commit/b084c628421a2ff3eede917a3617330f6793e43e) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Fix the side menu's Issue Credentials button doing nothing on the Boost a Friend page. The Boost CMS no-op guard matched any path containing `/boost`, so it caught `/boost-a-friend` too. It now matches only `/boost` and `/boost/*`.
+
+- [#2014](https://github.com/learningeconomy/LearnCard/pull/2014) [`6d1ed7b28960dc3e4cda8721aecbd5a2b276d947`](https://github.com/learningeconomy/LearnCard/commit/6d1ed7b28960dc3e4cda8721aecbd5a2b276d947) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Route the remaining credential writers (add-to-wallet mutations, raw JSON imports, checklist delete/recategorize, consent-flow rollback, inbox finalize) through the shared index invalidator for the active profile, and refresh the unfiltered credential count after a claim (LC-2383).
+
+- [#2014](https://github.com/learningeconomy/LearnCard/pull/2014) [`6d1ed7b28960dc3e4cda8721aecbd5a2b276d947`](https://github.com/learningeconomy/LearnCard/commit/6d1ed7b28960dc3e4cda8721aecbd5a2b276d947) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Credential-index refreshes no longer block the operation that triggered them (LC-2383). Raw JSON imports resolve as soon as the index write lands, inbox finalize/recovery completes its sync without waiting on the skills and IDs refetches (the list and counts are still awaited), and revoked-credential cleanup finishes its troop-ID refresh while the index refetches run in the background.
+
+- [#2078](https://github.com/learningeconomy/LearnCard/pull/2078) [`818979835a305dea973eac06f7b2fd5a6f100305`](https://github.com/learningeconomy/LearnCard/commit/818979835a305dea973eac06f7b2fd5a6f100305) Thanks [@Custard7](https://github.com/Custard7)! - [LC-2448] Let accounts that never had a legacy key finish setup instead of staying on "Account Upgrade Needed", without risking a new identity for an existing user.
+
+    - `POST /keys/archived-key` adds `reason: 'not_archived'` to `{ available: false }` only when storage confirms no archive object exists for the login. Older clients ignore the field.
+    - `fetchArchivedKey` returns an `ArchivedKeyLookup` (`found` / `absent` / `failed`) instead of `null`. Only `reason: 'not_archived'` maps to `absent`; HTTP errors, timeouts, malformed data and unreleasable archives are `failed`.
+    - `AuthCoordinator.handleMigrationKeyError(error, archivedKey)` enters `needs_setup` on `LegacyKeyUnassignedError` only after an `absent` lookup. After a `failed` lookup it stays a retryable error.
+
+- [#2060](https://github.com/learningeconomy/LearnCard/pull/2060) [`431acaba809691ed992414049fee13ca99baf754`](https://github.com/learningeconomy/LearnCard/commit/431acaba809691ed992414049fee13ca99baf754) Thanks [@rhen92](https://github.com/rhen92)! - fix: [LC-2339] & [LC-2273] Close button on Endorsement Request Modal and Surfacing Developer Program Button
+
+- [#2037](https://github.com/learningeconomy/LearnCard/pull/2037) [`8439138165e4c7406a123693480d2ed54a557fe6`](https://github.com/learningeconomy/LearnCard/commit/8439138165e4c7406a123693480d2ed54a557fe6) Thanks [@gerardopar](https://github.com/gerardopar)! - Add opt-in readable delivery for new or existing organization recipients before first consent, including encrypted agent-key custody, scoped reads of selected full credentials or legacy summaries, disablement, and learner disclosure. Organizations explicitly opt in after key custody and trusted storage origins are configured. Outcome summaries include bounded proof/status/date verification and contract-aware issuer trust labels, including an explicit unverified fallback.
+
+- [#2163](https://github.com/learningeconomy/LearnCard/pull/2163) [`add0fcc56aee57fb3d3bc5480e50d6fa9c75db76`](https://github.com/learningeconomy/LearnCard/commit/add0fcc56aee57fb3d3bc5480e50d6fa9c75db76) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Show skeletons for the signed-in user's name, avatar, role and role-dependent UI while their profile loads on app start, instead of an empty "Good evening, Welcome", a `#` avatar, a default "Learner" role or the empty "Set your direction" card. The app is usable as soon as the wallet is built, exactly as before; nothing waits on the profile. New `useIsProfileRestoring` hook and `SkeletonBlock` in `learn-card-base`; the dashboard header, role switcher and hero card, the Skills tab row and plus button, the admin tools list, the launchpad action modal, the ID card and `ProfilePicture` use them. Skeletons stop on error, offline and signed out, which keep their current behavior. That includes a returning user who is offline with no cached profile: React Query pauses that request until reconnect, and a paused request doesn't count as restoring, so the skeletons don't stay up forever (the onboarding gate still holds). The role switcher also no longer renders its Learner fallback for a frame right after the profile arrives.
+
+- [#2168](https://github.com/learningeconomy/LearnCard/pull/2168) [`8024697d42406f59c900088f17deb339a0e9f345`](https://github.com/learningeconomy/LearnCard/commit/8024697d42406f59c900088f17deb339a0e9f345) Thanks [@rhen92](https://github.com/rhen92)! - chore: [LC-2273] Developer program button
+
+- [#2134](https://github.com/learningeconomy/LearnCard/pull/2134) [`f1ff9e4588f600b300d2aab5643b352429b650f9`](https://github.com/learningeconomy/LearnCard/commit/f1ff9e4588f600b300d2aab5643b352429b650f9) Thanks [@rhen92](https://github.com/rhen92)! - fix: [LC-2406] List view shows incorrect display names for credentials
+
+- Updated dependencies [[`afb25c9b840c75db9eccfe792428b0327a98afb6`](https://github.com/learningeconomy/LearnCard/commit/afb25c9b840c75db9eccfe792428b0327a98afb6), [`e168ad0d0e550700733b28eee656e7e375f0871d`](https://github.com/learningeconomy/LearnCard/commit/e168ad0d0e550700733b28eee656e7e375f0871d), [`818979835a305dea973eac06f7b2fd5a6f100305`](https://github.com/learningeconomy/LearnCard/commit/818979835a305dea973eac06f7b2fd5a6f100305), [`ce5c1275dc9dcf0e8b5e64651fc999658478ff45`](https://github.com/learningeconomy/LearnCard/commit/ce5c1275dc9dcf0e8b5e64651fc999658478ff45), [`8439138165e4c7406a123693480d2ed54a557fe6`](https://github.com/learningeconomy/LearnCard/commit/8439138165e4c7406a123693480d2ed54a557fe6), [`29d6949fd19a6179bd012932ee40fe4014b18941`](https://github.com/learningeconomy/LearnCard/commit/29d6949fd19a6179bd012932ee40fe4014b18941)]:
+    - @learncard/network-brain-client@2.9.0
+    - @learncard/helpers@1.8.4
+    - @learncard/sss-key-manager@0.3.4
+    - @learncard/lca-api-plugin@3.0.1
+    - @learncard/sd-jwt-vc-plugin@0.2.26
+    - @learncard/credential-library@2.1.11
+    - @learncard/didkey-plugin@1.2.1
+    - @learncard/ler-rs-plugin@0.1.39
+    - @learncard/open-badge-v2-plugin@1.1.49
+    - @learncard/openid4vc-plugin@0.4.3
+    - @learncard/render-method-plugin@16.0.0
+    - @learncard/react@4.0.1
+
+## 1.101.3
+
+### Patch Changes
+
+- [#2105](https://github.com/learningeconomy/LearnCard/pull/2105) [`02d1ea62b68629024ee073b4761f88e68c599d14`](https://github.com/learningeconomy/LearnCard/commit/02d1ea62b68629024ee073b4761f88e68c599d14) Thanks [@goblincore](https://github.com/goblincore)! - Fix a browser freeze caused by repeated verification when opening a Boost.
+
+- [#2038](https://github.com/learningeconomy/LearnCard/pull/2038) [`13dff3c7d32e9499944aa7c7e31c8db8a2bd40f7`](https://github.com/learningeconomy/LearnCard/commit/13dff3c7d32e9499944aa7c7e31c8db8a2bd40f7) Thanks [@smurflo2](https://github.com/smurflo2)! - fix: [LC-2371] Sync uploaded, pasted, and Partner Connect credentials to live consent contracts. Shared store/add/bulk-save callers retain successful saves when consent discovery or sharing fails, with durable, account-scoped retries. Partner Connect returns after queuing delivery; AI Topic/Session saves keep their previous sharing opt-out. Persist acknowledged terms to avoid duplicate mutations on retry and cancel retries after recategorization. Automatic sharing remains limited to LearnCloud-indexed credentials; SQLite-only sharing is not supported.
+
+    Keep background discovery out of contract-sync banners, and keep contract-scoped Partner Connect status syncing until that account's queued credential deliveries finish. Persist only credential identifiers and category in delivery jobs.
+
+    Persist failed contract destinations so an exhausted credential delivery reports an error only to affected partners. Unattributed failures remain visible in account-wide status without blocking unrelated contracts indefinitely.
+
+    Guard automatic deliveries against current category consent at the server write while preserving explicit selective sharing. Uploads persist account-scoped delivery jobs immediately after successful indexing, before network sharing starts.
+
+    Treat blank legacy category expiries as no expiry while preserving the server's automatic-sharing consent and expiry guards.
+
+    Persist pending delivery updates transactionally across tabs, retain legacy retry checkpoints, and recover abandoned attempts without losing other saved credentials. Successful background delivery reports completed progress.
+
+    Initialize cross-tab notifications only when browser event APIs are available, preserving credential-helper imports in storage-only environments.
+
+    Keep committed credential saves and consent successful if retry persistence fails, while still awaiting a healthy durable handoff. Import late jobs from older tabs without resurrecting removed deliveries, and update progress without repeatedly scanning the whole queue.
+
+    Retain personal uploads across key-to-network identity resolution without crossing switched profiles. Skip contended job locks so other deliveries can proceed, and stop future sharing mutations when an attempt loses its lease.
+
+    Preserve newer unfinished deliveries from older tabs even while a completed job with the same identity is retained.
+
+- [#2063](https://github.com/learningeconomy/LearnCard/pull/2063) [`6d4be59b2aa76c609149658480a0731c5f49ed9b`](https://github.com/learningeconomy/LearnCard/commit/6d4be59b2aa76c609149658480a0731c5f49ed9b) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Passport/Home counts and the visibility backfill now read the whole wallet index in 100-record pages instead of 1000, matching LearnCloud's new `index.get` page limit. 1000-record pages could exceed the 6 MB response limit on large accounts (LC-2428).
+
+- [#1631](https://github.com/learningeconomy/LearnCard/pull/1631) [`e8cd62004079c24bdb5b09e8ebbea9b6ce927417`](https://github.com/learningeconomy/LearnCard/commit/e8cd62004079c24bdb5b09e8ebbea9b6ce927417) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Keep AI chat running when optional credential or topic preloading fails (LC-2118). Show a localized nonfatal notice instead of treating the miss as a failed session, and clear it when credentials recover or the account or socket changes.
+
+- [#2071](https://github.com/learningeconomy/LearnCard/pull/2071) [`54bc8e4085ac93118838fbb8070565ebb62171cc`](https://github.com/learningeconomy/LearnCard/commit/54bc8e4085ac93118838fbb8070565ebb62171cc) Thanks [@goblincore](https://github.com/goblincore)! - Expose Integration webhooks and the change feed to clients. The network plugin gains `setIntegrationWebhook` (returns the signing secret once, when it creates the first one), `getIntegrationWebhook` (URL, state, delivery health, secret version), `rotateIntegrationWebhookSecret`, `sendIntegrationTestEvent` (`{ delivered, httpStatus, latencyMs, error }`), `getIntegrationEvents` and `getContractConnections`. The CLI lists them for `learncard call` (the secret-returning `setIntegrationWebhook` and `rotateIntegrationWebhookSecret` calls need `--show-secret`) and adds an `integration-webhooks` capability. The developer portal gets a Webhooks tab for integrations that use contracts: webhook URL (the first save shows the signing secret once), feed-only toggle, secret rotation, delivery health (state, last success and failure with its reason, waiting and retrying events, secret version), and a test event with HTTP status and latency. The server webhooks guide no longer shows an HMAC signature check for profile notification webhooks, which are verified with their `Authorization` bearer token.
+
+- [#2077](https://github.com/learningeconomy/LearnCard/pull/2077) [`1fe2450d45aa1f5e038b7bbb02f61965e72671fc`](https://github.com/learningeconomy/LearnCard/commit/1fe2450d45aa1f5e038b7bbb02f61965e72671fc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - [LC-2433] Identify the LaunchDarkly user once per context instead of on every app render, so a cold start no longer cancels its own flag requests and user-targeted flags load.
+
+- [#2073](https://github.com/learningeconomy/LearnCard/pull/2073) [`9ea97f319158a461ec42b4256c63b81ed53afe97`](https://github.com/learningeconomy/LearnCard/commit/9ea97f319158a461ec42b4256c63b81ed53afe97) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Ship a much smaller startup bundle (LC-2432). Production builds compile `@learncard/*` workspace packages from source so shared code is deduped and tree-shaken, and heavy features load when first used instead of at startup: PDF, Lottie, emoji picker, Web3Auth, date picker, Typeform form, big modal bodies, the embedded-app modal, intro slides, theme building, and the wallet stack. The entry chunk drops from about 4.1 MB to 0.85 MB gzip. While the app shell downloads, the web app now shows the sign-in loader instead of a blank page. If an OpenID4VC exchange fails because its code chunk is gone after a deploy, the error screen reloads the app within the same reload budget the error boundaries use.
+
+- [#2048](https://github.com/learningeconomy/LearnCard/pull/2048) [`261e0f46814595d06460dc617ba50800671f03b1`](https://github.com/learningeconomy/LearnCard/commit/261e0f46814595d06460dc617ba50800671f03b1) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Faster LCA cold start on the cached-key path:
+
+    - `@learncard/didkey-plugin`: add `getEd25519DidKeyFromSeed`, a plain-JS (`@noble/ed25519`) did:key derivation that matches the DIDKit path, and derive the secp256k1 keypair only on first use.
+    - `@learncard/didkit-plugin`: concurrent and repeated `init()` calls share one WASM init (no 250 ms polling); a failed init clears so the next call retries. Add `initDidKit` to start that init without building a plugin.
+    - `learn-card-app` / `learn-card-base`: the auth coordinator derives the DID in JS instead of building a signing wallet, and app entry warms DIDKit without awaiting it.
+
+- [#2073](https://github.com/learningeconomy/LearnCard/pull/2073) [`9ea97f319158a461ec42b4256c63b81ed53afe97`](https://github.com/learningeconomy/LearnCard/commit/9ea97f319158a461ec42b4256c63b81ed53afe97) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Mount the dashboard without a Suspense round trip when its code has already loaded, and add debug-build timing marks for when the dashboard chunk is requested and loaded.
+
+- [#2073](https://github.com/learningeconomy/LearnCard/pull/2073) [`9ea97f319158a461ec42b4256c63b81ed53afe97`](https://github.com/learningeconomy/LearnCard/commit/9ea97f319158a461ec42b4256c63b81ed53afe97) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Load the Fluent Emoji font stylesheet from the app bundle after the first render instead of a render-blocking `@import` from GitHub Pages, so a slow or unreachable tetunori.github.io can no longer hold up startup.
+
+- [#2073](https://github.com/learningeconomy/LearnCard/pull/2073) [`9ea97f319158a461ec42b4256c63b81ed53afe97`](https://github.com/learningeconomy/LearnCard/commit/9ea97f319158a461ec42b4256c63b81ed53afe97) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Load filestack-js on first upload and html2canvas on first feedback screenshot instead of in the startup bundle.
+
+- [#2073](https://github.com/learningeconomy/LearnCard/pull/2073) [`9ea97f319158a461ec42b4256c63b81ed53afe97`](https://github.com/learningeconomy/LearnCard/commit/9ea97f319158a461ec42b4256c63b81ed53afe97) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Load only the active language's messages at startup. Production builds split the es/fr/ar Paraglide catalogs out of the entry chunk and load the active one before first render and before a language switch; untranslated keys still fall back to English.
+
+- [#2073](https://github.com/learningeconomy/LearnCard/pull/2073) [`9ea97f319158a461ec42b4256c63b81ed53afe97`](https://github.com/learningeconomy/LearnCard/commit/9ea97f319158a461ec42b4256c63b81ed53afe97) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Load the dashboard's skill-profile wizard on demand. It statically pulled the skill-framework editor and its emoji picker into the dashboard's startup chunk; the dashboard now loads about 680 KB less JavaScript before it can render.
+
+- [#2104](https://github.com/learningeconomy/LearnCard/pull/2104) [`765ac621a350ded606fe2e109fd7f023ee24accc`](https://github.com/learningeconomy/LearnCard/commit/765ac621a350ded606fe2e109fd7f023ee24accc) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Open the My LearnCard modal without waiting on its code download. The modal still loads separately from app startup, but the app now downloads its files into the browser cache once the dashboard has painted and the browser is idle, and again on hover, focus or press of the avatar, header profile button or side-menu Settings row. The prefetch uses plain `fetch()`, not `import()`, so a failed prefetch (for example a 503) can't leave a failed module behind for the real open; the open loads and recovers as before. If the modal opens while that download is still running, it waits for it (up to 3 seconds) instead of requesting the same files again alongside it.
+
+- [#2050](https://github.com/learningeconomy/LearnCard/pull/2050) [`7f4c6f1b001370569030024216c97fb7a134cad7`](https://github.com/learningeconomy/LearnCard/commit/7f4c6f1b001370569030024216c97fb7a134cad7) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Stop Capacitor from logging plugin payloads to device logs. Debuggable builds of LearnCard (every tenant) and ScoutPass used to print SQLite query rows, including the stored private key, to logcat and the iOS console. Native bridge logging is now off for every build, and LearnCard debug builds log a redacted line per plugin call (plugin, method, SQL operation keyword such as `INSERT`, value and row counts) instead. The SQL statement text and bound values are never logged, so a key or seed inside a statement cannot reach the log.
+
+- [#2073](https://github.com/learningeconomy/LearnCard/pull/2073) [`9ea97f319158a461ec42b4256c63b81ed53afe97`](https://github.com/learningeconomy/LearnCard/commit/9ea97f319158a461ec42b4256c63b81ed53afe97) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - On cold start, mount the app's routes without suspending once their module has loaded, so the first frame after the wallet is ready no longer swaps the whole app for the root loading fallback before redirecting to the dashboard.
+
+- [#2073](https://github.com/learningeconomy/LearnCard/pull/2073) [`9ea97f319158a461ec42b4256c63b81ed53afe97`](https://github.com/learningeconomy/LearnCard/commit/9ea97f319158a461ec42b4256c63b81ed53afe97) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Self-host Poppins and Jacques Francois (OFL) instead of render-blocking Google Fonts `@import`s, preload the three Poppins faces the login screen uses, and load Noto Sans from Google after the first render. A slow or unreachable fonts.googleapis.com can no longer hold up startup, and the first screen no longer flashes fallback text.
+
+- [#2073](https://github.com/learningeconomy/LearnCard/pull/2073) [`9ea97f319158a461ec42b4256c63b81ed53afe97`](https://github.com/learningeconomy/LearnCard/commit/9ea97f319158a461ec42b4256c63b81ed53afe97) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Start native SQLite initialization at app entry (`startNativeSQLiteInit`) instead of after the lazy app shell's first commit, so the cached-key read on the auth cold-start path doesn't wait behind it. `sqliteInit()` joins the in-flight attempt or retries a failed one.
+
+- [#2052](https://github.com/learningeconomy/LearnCard/pull/2052) [`e473064a8f53262519f40926a67c08c44ccf7d91`](https://github.com/learningeconomy/LearnCard/commit/e473064a8f53262519f40926a67c08c44ccf7d91) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Fresh-device Passport/Home counts: the visibility backfill and its marker now run once per wallet per app session, whichever starts it and even when the wallet's DID turns from did:key into did:web as the profile loads. Every caller shares one marker read, so a counts request carries one marker read. A run that doesn't leave the marker can be retried in the same session (LC-2413).
+
+- [#2059](https://github.com/learningeconomy/LearnCard/pull/2059) [`b6d5270114d7865c4acde540433ff819e36caccf`](https://github.com/learningeconomy/LearnCard/commit/b6d5270114d7865c4acde540433ff819e36caccf) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Stop two false reports at app start. Campaign messages no longer fail with "Campaign profile changed" when the wallet's DID turns from did:key into the profile's did:web as the profile loads (LEARN-CARD-APP-M7A). Credential list and count reads that React Query cancels (key change or unmount) are no longer reported as errors (LEARN-CARD-APP-M6W, M6T, M70).
+
+- [#2056](https://github.com/learningeconomy/LearnCard/pull/2056) [`98674f16ea4ff1b8407749da2edcfbe5e023a7ac`](https://github.com/learningeconomy/LearnCard/commit/98674f16ea4ff1b8407749da2edcfbe5e023a7ac) Thanks [@Custard7](https://github.com/Custard7)! - Transcript issuers can be marked as sending `official` or `unofficial` records. The optional `recordType` on a `TRANSCRIPT_ISSUERS` entry is validated by `config:check` and returned from `transcripts.getStatus` (and the plugin's `transcriptsGetStatus` type). The app labels the wallet banner and the request step accordingly ("Get your unofficial transcript"). Without it, transcript copy no longer claims the record is official: "Get your transcript", "Your transcript, in your pocket.", "your school records", and the transcript viewer's fallback title is "Academic Transcript".
+
+- Updated dependencies [[`e096512e4291bcaa5e424b7abbfc0932ca2a2317`](https://github.com/learningeconomy/LearnCard/commit/e096512e4291bcaa5e424b7abbfc0932ca2a2317), [`ff6f013bdedc9aee84e9849fa5736a8ad4a90c81`](https://github.com/learningeconomy/LearnCard/commit/ff6f013bdedc9aee84e9849fa5736a8ad4a90c81), [`154941805bd8e2aa626afe3582e7794921debd27`](https://github.com/learningeconomy/LearnCard/commit/154941805bd8e2aa626afe3582e7794921debd27), [`cad95b60227e1b99ffaaad07406ccc0366b08555`](https://github.com/learningeconomy/LearnCard/commit/cad95b60227e1b99ffaaad07406ccc0366b08555), [`154941805bd8e2aa626afe3582e7794921debd27`](https://github.com/learningeconomy/LearnCard/commit/154941805bd8e2aa626afe3582e7794921debd27), [`1e4a9e97b825c18300ae0f00c2b9324120be196f`](https://github.com/learningeconomy/LearnCard/commit/1e4a9e97b825c18300ae0f00c2b9324120be196f), [`154941805bd8e2aa626afe3582e7794921debd27`](https://github.com/learningeconomy/LearnCard/commit/154941805bd8e2aa626afe3582e7794921debd27), [`bd450e7b0467a94bbd30573fa0aebfcd6333db22`](https://github.com/learningeconomy/LearnCard/commit/bd450e7b0467a94bbd30573fa0aebfcd6333db22), [`261e0f46814595d06460dc617ba50800671f03b1`](https://github.com/learningeconomy/LearnCard/commit/261e0f46814595d06460dc617ba50800671f03b1), [`9ea97f319158a461ec42b4256c63b81ed53afe97`](https://github.com/learningeconomy/LearnCard/commit/9ea97f319158a461ec42b4256c63b81ed53afe97), [`9ea97f319158a461ec42b4256c63b81ed53afe97`](https://github.com/learningeconomy/LearnCard/commit/9ea97f319158a461ec42b4256c63b81ed53afe97), [`acda1d1bd362add238a7c6ff8096c295e844e586`](https://github.com/learningeconomy/LearnCard/commit/acda1d1bd362add238a7c6ff8096c295e844e586), [`9ea97f319158a461ec42b4256c63b81ed53afe97`](https://github.com/learningeconomy/LearnCard/commit/9ea97f319158a461ec42b4256c63b81ed53afe97), [`9ea97f319158a461ec42b4256c63b81ed53afe97`](https://github.com/learningeconomy/LearnCard/commit/9ea97f319158a461ec42b4256c63b81ed53afe97), [`98674f16ea4ff1b8407749da2edcfbe5e023a7ac`](https://github.com/learningeconomy/LearnCard/commit/98674f16ea4ff1b8407749da2edcfbe5e023a7ac)]:
+    - @learncard/network-brain-client@2.8.0
+    - @learncard/didkey-plugin@1.2.0
+    - @learncard/openid4vc-plugin@0.4.2
+    - @learncard/sd-jwt-vc-plugin@0.2.25
+    - @learncard/lca-api-plugin@3.0.0
+    - @learncard/react@4.0.0
+    - @learncard/sss-key-manager@0.3.3
+    - @learncard/credential-library@2.1.10
+    - @learncard/helpers@1.8.3
+    - @learncard/ler-rs-plugin@0.1.38
+    - @learncard/open-badge-v2-plugin@1.1.48
+    - @learncard/render-method-plugin@15.0.0
+
+## Unreleased
+
+### Patch Changes
+
+- Add and remove individually selected referral outcomes from referral cards and Privacy & Data without enabling category-wide sharing. Recipient reads verify proof, status, dates, and expected issuers independently of uploaded claims (LC-2373).
+
+- Keep authenticated AI chat startup running when optional credential/topic preloading fails. Show a localized, nonfatal warning instead of treating the missing suggestions as a failed session. Clear the warning on credential recovery or account/socket changes; ignore stale socket notifications. Credential verification, consent, and model-context privacy checks remain mandatory.
+
+## 1.101.2
+
+### Patch Changes
+
+- [#1875](https://github.com/learningeconomy/LearnCard/pull/1875) [`0cd204d5d1d9af393001a17b772339bfd9a5b6dd`](https://github.com/learningeconomy/LearnCard/commit/0cd204d5d1d9af393001a17b772339bfd9a5b6dd) Thanks [@Custard7](https://github.com/Custard7)! - Point Terms of Service and Privacy Policy links at https://learncard.com/terms-of-service and https://learncard.com/privacy-policy (LearnCard production config, tenant defaults used by VetPass, and fallback constants).
+
+- [#2044](https://github.com/learningeconomy/LearnCard/pull/2044) [`ae4eb0ffc9c23119c469af38e8866b5086179b70`](https://github.com/learningeconomy/LearnCard/commit/ae4eb0ffc9c23119c469af38e8866b5086179b70) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Fresh-device Passport/Home counts: the counts start the visibility backfill when its marker is missing, so a sign-in that skips the auth coordinator still writes it, and the marker read goes in the same batched request as the counts (LC-2413).
+
+- [#2044](https://github.com/learningeconomy/LearnCard/pull/2044) [`ae4eb0ffc9c23119c469af38e8866b5086179b70`](https://github.com/learningeconomy/LearnCard/commit/ae4eb0ffc9c23119c469af38e8866b5086179b70) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - LearnCloud index `getPage`/`getCount` accept `$ne`, `$nin` and `$in` on encrypted fields (sent as `fields.$nin` / `fields.$in` hashes; equality-only queries are unchanged). Internal index records (verifiable data, Self-Assigned Skills, internal categories) are written with `hidden: true`, a one-time per-account client backfill marks existing ones, and Passport and Home counts come from one index count request per tile instead of walking the whole index once the backfill is done (LC-2412, LC-2413).
+
+- [#2044](https://github.com/learningeconomy/LearnCard/pull/2044) [`ae4eb0ffc9c23119c469af38e8866b5086179b70`](https://github.com/learningeconomy/LearnCard/commit/ae4eb0ffc9c23119c469af38e8866b5086179b70) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - LearnCloud `index.add` skips a record whose `uri` is already indexed (one count lookup per add, by the existing `uri` field hash) and returns `true`, so new duplicate uri rows can't inflate index counts. Passport and Home counts no longer wait for this device's visibility backfill: a finished backfill leaves a LearnCloud marker, a fresh device reads it in the same batched request as the counts, and accounts with no marker count from one 1000-record index read instead of the paged walk (LC-2413).
+
+- [#2044](https://github.com/learningeconomy/LearnCard/pull/2044) [`ae4eb0ffc9c23119c469af38e8866b5086179b70`](https://github.com/learningeconomy/LearnCard/commit/ae4eb0ffc9c23119c469af38e8866b5086179b70) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Keep Passport and Home counts visible from the cached index walk during background refetches and after a failed refresh (LC-2412), reuse the walk for 5 minutes, and take 100-record pages after the first page so the complete walk needs far fewer round trips (LC-2413).
+
+- Updated dependencies [[`f3f3d678156b46a67a2f916b62789aeef4e40bc7`](https://github.com/learningeconomy/LearnCard/commit/f3f3d678156b46a67a2f916b62789aeef4e40bc7)]:
+    - @learncard/sss-key-manager@0.3.2
+    - @learncard/credential-library@2.1.9
+    - @learncard/helpers@1.8.2
+    - @learncard/network-brain-client@2.7.2
+    - @learncard/lca-api-plugin@2.1.1
+    - @learncard/ler-rs-plugin@0.1.37
+    - @learncard/open-badge-v2-plugin@1.1.47
+    - @learncard/openid4vc-plugin@0.4.1
+    - @learncard/render-method-plugin@14.0.1
+    - @learncard/sd-jwt-vc-plugin@0.2.24
+    - @learncard/react@3.0.7
+
+## 1.101.1
+
+### Patch Changes
+
+- [#2005](https://github.com/learningeconomy/LearnCard/pull/2005) [`439a7115220eff2d221ae5dd63d7c5306f7cc778`](https://github.com/learningeconomy/LearnCard/commit/439a7115220eff2d221ae5dd63d7c5306f7cc778) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Recover from malformed persisted infinite-query cache entries (LC-2352). A shared restore-boundary guard drops known infinite-query roots that are not valid `{ pages, pageParams }` InfiniteData before hydrate (unknown keys, including credentials with a `pages` extension, are left alone), and every `useInfiniteQuery` hook (including managed boosts) drops a bad in-memory entry and refetches instead of crashing on `pages.length`.
+
+- [#2004](https://github.com/learningeconomy/LearnCard/pull/2004) [`7641006bae66bf2cd52666eb937f2e22154e301c`](https://github.com/learningeconomy/LearnCard/commit/7641006bae66bf2cd52666eb937f2e22154e301c) Thanks [@rhen92](https://github.com/rhen92)! - Track the outcome of account-level guardian approval emails (LC-2289). Adds `getGuardianApprovalStatus` (sending / accepted / failed / unknown, plus resend availability) and an additive `status: 'accepted'` field on the `sendGuardianApprovalEmail` response. `sendGuardianApprovalEmail` is now serialized and rate-limited: it returns `CONFLICT` while a send is in flight and `TOO_MANY_REQUESTS` during the resend cooldown or once the hourly attempt limit is reached, and it returns `BAD_REQUEST` for profiles that are not awaiting guardian approval. Each new approval email invalidates links from earlier sends, so `approveGuardianRequest` rejects superseded tokens with `BAD_REQUEST`. The app validates the guardian address format during onboarding and in the resend modal, says so on the onboarding completion screen when the email could not be sent, and shows the pending-approval banner in the dashboard recovery-banner slot (taking priority over it) with the real email status plus resend and email correction through the existing consent modal. The banner clears itself once the guardian approves.
+
+- [#2029](https://github.com/learningeconomy/LearnCard/pull/2029) [`928d25ea984d27626a7de6a2a421d66136e1f470`](https://github.com/learningeconomy/LearnCard/commit/928d25ea984d27626a7de6a2a421d66136e1f470) Thanks [@rhen92](https://github.com/rhen92)! - LC-2254: Route OpenSALT issuer-registry lookups through an allowlisted same-origin Netlify edge proxy (`/api/registry-proxy`) on web and native, so OpenSALT-listed issuers no longer show as unknown because of CORS. Falls back to the direct request, and never marks an issuer trusted on failure.
+
+- [#1983](https://github.com/learningeconomy/LearnCard/pull/1983) [`f086c95870f57896331b2bbbdd97a94f6ddc3339`](https://github.com/learningeconomy/LearnCard/commit/f086c95870f57896331b2bbbdd97a94f6ddc3339) Thanks [@smurflo2](https://github.com/smurflo2)! - fix: [LC-2288] Recover credential claims in place without false expiration errors or duplicate issuance, preserving confirmed save and refresh progress.
+
+    Expose claim reconciliation in CLI method and capability discovery, and require `call --write` because reconciliation can finish acceptance and usage accounting.
+
+- [#2025](https://github.com/learningeconomy/LearnCard/pull/2025) [`7f430656d7ff8c780b375f109e870dd07b5b9bf2`](https://github.com/learningeconomy/LearnCard/commit/7f430656d7ff8c780b375f109e870dd07b5b9bf2) Thanks [@Custard7](https://github.com/Custard7)! - Transcript issuers can say how long delivery will take. An accepted transcript request response may include `expectedInSeconds` or an ISO 8601 `expectedBy`; lca-api stores it and returns it as an additive `expectedBy` field from `transcripts.request` and `transcripts.getStatus` (and the plugin's `transcriptsRequest` / `transcriptsGetStatus` types). Malformed, past or more than 30-day estimates are ignored. The app keeps its live steps for estimates of 30 seconds or less, shows a progress bar with the time left for estimates up to 5 minutes, and for longer ones confirms the request and when to expect it. The School Connect card shows the same estimate and only offers manual recovery once the estimate has passed.
+
+- [#2004](https://github.com/learningeconomy/LearnCard/pull/2004) [`7641006bae66bf2cd52666eb937f2e22154e301c`](https://github.com/learningeconomy/LearnCard/commit/7641006bae66bf2cd52666eb937f2e22154e301c) Thanks [@rhen92](https://github.com/rhen92)! - fix: [LC-2289] Show accurate guardian approval email status and support resend during onboarding
+
+- Updated dependencies [[`3b23133f37568730dc3bc5274b36b18de84a6536`](https://github.com/learningeconomy/LearnCard/commit/3b23133f37568730dc3bc5274b36b18de84a6536), [`7f430656d7ff8c780b375f109e870dd07b5b9bf2`](https://github.com/learningeconomy/LearnCard/commit/7f430656d7ff8c780b375f109e870dd07b5b9bf2)]:
+    - @learncard/openid4vc-plugin@0.4.0
+    - @learncard/sd-jwt-vc-plugin@0.2.23
+    - @learncard/lca-api-plugin@2.1.0
+    - @learncard/credential-library@2.1.8
+    - @learncard/helpers@1.8.1
+    - @learncard/network-brain-client@2.7.1
+    - @learncard/ler-rs-plugin@0.1.36
+    - @learncard/open-badge-v2-plugin@1.1.46
+    - @learncard/render-method-plugin@14.0.0
+    - @learncard/react@3.0.6
+    - @learncard/sss-key-manager@0.3.1
+
+## 1.101.0
+
+### Minor Changes
+
+- [#1904](https://github.com/learningeconomy/LearnCard/pull/1904) [`69b80366c48e0f458b3bb50f25166c90ecaa2d6d`](https://github.com/learningeconomy/LearnCard/commit/69b80366c48e0f458b3bb50f25166c90ecaa2d6d) Thanks [@gerardopar](https://github.com/gerardopar)! - Add branded campaign broadcast emails, duplicate-safe reservations, signed public unsubscribe, and private announcement email/push preferences.
+
+- [#1819](https://github.com/learningeconomy/LearnCard/pull/1819) [`784f0c9b346a5f7e4e2c618a9b976dcaa90fafe3`](https://github.com/learningeconomy/LearnCard/commit/784f0c9b346a5f7e4e2c618a9b976dcaa90fafe3) Thanks [@smurflo2](https://github.com/smurflo2)! - feat: [LC-2194] Support versioned ConsentFlow updates and user review.
+
+    Keep a connection's URI and history while publishing immutable access updates. New optional read/write choices stay off; required additions pause writes until the user reviews the changes. Add explicit update acceptance, review notifications, deadlines, once-only AutoBoost delivery, and safe retirement. Unsaved request previews no longer require a URI.
+
+    Preserve existing grants in partial scope updates, gate Lambda startup on legacy snapshots, and retain once-only delivery during explicit one-time updates. Localize review and history content, recover from cancelled guardian checks and concurrent updates, and keep handled notifications safe to reopen.
+
+    Retry transient Lambda migration failures without poisoning warm application imports. Record completed migrations for fast cold starts, report malformed request IDs without credential data, and identify retained ambiguous AutoBoost claims for reconciliation. Load runtime secrets before importing the scheduled deadline worker, including secrets-only Lambda deployments. Keep inbox maintenance coverage behavioral rather than pinning Lambda wrapper source text.
+
+    Recover valid, unversioned contracts created after the migration marker through scoped version-1 initialization. Atomically backfill only their existing connections, preserve global migration completion, and keep missing history on already-versioned or malformed contracts fail-closed.
+
+    Settle guardian PIN actions on external dismissal or unmount without cancelling valid submissions. Cover reapproval, signing failures and referral cancellation with the current PIN modal contract. Clear stacked overlays before opening a contract-update review. Cancel delayed modal-removal timers when their provider unmounts while preserving closing animations. Use stable localization keys independent of English labels and stop proposing optional defaults after their window expires.
+
+    Route pending and suspended connections from ordinary consent entry to explicit update review. Recover the same way when the latest-approval error arrives during an open consent dialog, without treating the connection as approved or bypassing guardian checks.
+
+    Reject overlapping top-level and nested SDK scope patches instead of silently dropping changes. Restore strict type-only imports, declare the runnable update snippet's SDK contract, and narrow unsuccessful notification reads in end-to-end consumers without raising the typecheck allowance.
+
+    Include cumulative changes in consent records so users can approve all required additions across multiple unreviewed versions. Clear the pending optional-choice marker only when the holder successfully saves their choices.
+
+    Resolve built-in request categories and personal fields to localized labels and descriptions in English, Spanish, French, and Arabic, including learning history and career/AI categories. Recognize the legitimate French cognates “Image” and “Qualifications” in the existing untranslated-value guard.
+
+    Dismiss Alerts when opening a contract-update review without waiting for read-status writes. Give unread indicators their own layout space so they cannot overlap notification dates.
+
+    Use one shared request form with the original creation controls for creating and editing requests, without per-item purpose fields or added default-enabled checkboxes. Keep the overall update explanation separate. Replace JSON authoring with readable changes and Preview Update / Publish Update actions in the Contracts tab. Show an accessible help icon and meaningful existing-access/defaults disclosures.
+
+    Start new optional review controls from their Opt-in/Opt-out settings without silently granting access. Use the edited request's defaults in previews, refresh saved choices when reopening without overwriting active edits, and reduce the extra spacing below the current version.
+
+    Separate Advanced Options from changes, published feedback, and actions. Add space below the current version while keeping the image's remove control in its original outside corner.
+
+    Show a clear unavailable state for networks that omit contract version metadata, including cached responses. Keep publishing disabled until a versioned response is available, and never assume an unversioned response is version 1.
+
+    Use direct Mongo connections for the local Docker APIs so the single-node replica's localhost address does not prevent them from starting. Gate Mongo-dependent services on a writable primary so they do not exit during replica initialization or election.
+
+    Pre-bundle the remaining workspace crypto and cloud-client dependencies before serving the local app, avoiding dependency-discovery reloads during browser startup.
+
+    Open an on-demand Update contract modal from each configured request in the Contracts tab, rather than the Testing tab. Reveal the update explanation only after edits, separate it from grouped current/next values, and keep user-review previews in the shared modal stack for correct focus and Escape behavior.
+
+    Breaking SDK/API changes: use `updateContract` instead of the removed `addAutoBoostsToContract` and `removeAutoBoostsFromContract` SDK methods. One-time consent status is now `consumed`, not `stale`. The deprecated HTTP AutoBoost routes remain available for one compatibility release and use the versioned update path. Legacy AutoBoost additions also pause writes and synchronization pending explicit holder review; coordinate partner upgrades and support `getConsentStatus` / `reviewUrl` before rollout.
+
+    Reject stale editor drafts with their original expected version, treat equivalent updates as no-ops, require future reconsent deadlines, and restrict legacy AutoBoost publications to contract owners. Paginate tied consent-data timestamps with stable opaque cursors and preserve all unreviewed optional additions across later updates.
+
+    Track each holder's last explicit review, backfill that baseline from transaction history, and timestamp legacy snapshots at the revision actually captured. Require notification and approval when an existing item's reason changes; keep redirect-only changes quiet. Retain ambiguous initial AutoBoost claims and reject mismatched concurrent initial credential deliveries.
+
+    Show material metadata, writer, and automatic-delivery changes alongside scope updates. Refresh holder terms before enabling review edits, populate newly enabled personal fields from the holder profile, and use a structured approval-required reason instead of matching error text.
+
+    Regenerate the Python API client from the current router graph, including all consent lifecycle states, versioned updates, and review metadata. Omit `None` for ordinary non-nullable optional inputs, preserve nullable values, and retain the allocation holder's explicit-null rejection instead of silently treating it as an omission.
+
+    Preserve existing delegated AutoBoost issuers when owners publish unchanged configurations, while keeping new configurations owner-issued and rejecting changes to an existing delegated signer. Defer new cross-account setup until an explicit issuer-authorization flow is available. Use pre-upgrade persisted fixtures for legacy-delegation regressions without reopening writer publication, and fix the signer mock's recursive self-call in consent regressions.
+
+    Keep saves from already handled reviews in ordinary sharing-update history, and preserve the saved one-time setting when update or reconsent inputs omit it.
+
+    Use opaque timestamp-and-ID cursors for holder consent lists, between-profile data, transaction history, and holder exports as well as owner data pages. Preserve legacy timestamp fallbacks and reject malformed or pre-upgrade date-only cursors with `BAD_REQUEST`; restart pagination without a cursor after upgrading.
+
+    Pin owned verification review links to the allocated app origin so real consent review URLs never escape to an unrelated localhost development server.
+
+    Explain approval notifications above Publish Update without changing checked-by-default Opt-out selections. Synchronize the CLI method catalog with the versioned contract SDK, removing obsolete AutoBoost commands and exposing update, history, status, and acceptance methods.
+
+    Use neutral changed-request summaries and Updated badges for existing-scope edits, including reason-only reviews. Reserve new-access headlines and new-item counts for pure scope additions without material request-detail edits, and retain existing optional choices during approval.
+
+### Patch Changes
+
+- [#1958](https://github.com/learningeconomy/LearnCard/pull/1958) [`86a817884c6a2a3bc7a9ab53061e6ea22b6f288a`](https://github.com/learningeconomy/LearnCard/commit/86a817884c6a2a3bc7a9ab53061e6ea22b6f288a) Thanks [@Custard7](https://github.com/Custard7)! - Production: pin the brand-aware escrow enclave image (run 41946425244, 4d23346b7) alongside the current image, ahead of the production host roll.
+
+- [#1925](https://github.com/learningeconomy/LearnCard/pull/1925) [`13e0809239cd73c5153a3ff82b268afb21b665b2`](https://github.com/learningeconomy/LearnCard/commit/13e0809239cd73c5153a3ff82b268afb21b665b2) Thanks [@Custard7](https://github.com/Custard7)! - Let the escrow enclave's own recovery emails (code, recovery started, release warning) carry the app's brand. The owner's device seals a display name into the escrow blob at enrollment (`recoveryBrand`), the same way it seals the recovery email and language. This needs the brand-aware enclave image, and stays off until a tenant turns it on (SECURITY.md D21).
+
+    - **sss-key-manager:** new optional `escrow.emailBrand`. It is sealed as `recoveryBrand` only when the recovery contact is sealed (nitro enroll/replace), never on a carry. `createSSSStrategy` throws if the value is invalid. New export `canonicalEscrowEmailBrand` (ASCII letters, digits, space, `-`, `'`, `&`; 1-32 characters, starting with a letter; at most 3 digits in total and no `http`/`www`), plus `MAX_ESCROW_EMAIL_BRAND_LENGTH` and `MAX_ESCROW_EMAIL_BRAND_DIGITS`. `EscrowBlobPlaintext` gains `recoveryBrand?`. The blob and release parsers keep a valid brand and drop an invalid one without failing; before this change they dropped the field entirely. `violatesCarryContactRule` also flags a target that claims a brand.
+    - **learn-card-base:** new tenant config flag `auth.sss.escrowSealEmailBrand` (default false). When it is on, `getEscrowStrategyConfig(sss, { appBrandName })` forwards the canonical app name as `emailBrand`. An invalid name is logged and omitted, and escrow stays enabled. `getEscrowEmailSender` now returns `mixed`, which is true when this app seals its brand. New optional `auth.sss.escrowSharedEmailBrands` (the other apps sharing this app's DIDs): with sealing on, an app whose fallback brand is its own (LearnCard) gets a `shared` note naming them, since a shared DID's brand is "last writer wins". New `getTenantEscrowStrategyConfig(sss, tenant)`, used by both apps' `sss` factories, forwards `branding.name`.
+    - **learn-card-app:** passes `branding.name` through `getTenantEscrowStrategyConfig`. While sealing is on, the recovery screens say the code and updates may come from either brand, or, in LearnCard, from VetPass if the user also uses it (4 new keys in each of the 4 locales).
+    - **lca-api:** no code change. The software enclave now keeps the sealed brand through carry and rewrap because it uses the updated parser (covered by a test).
+
+- [#1954](https://github.com/learningeconomy/LearnCard/pull/1954) [`3b7401841e9441345169fe5b723f1c1c116aca06`](https://github.com/learningeconomy/LearnCard/commit/3b7401841e9441345169fe5b723f1c1c116aca06) Thanks [@Custard7](https://github.com/Custard7)! - Staging: pin the brand-aware escrow enclave image (run 41927558249, 13e080923) alongside the current images, ahead of the staging host roll.
+
+- [#1997](https://github.com/learningeconomy/LearnCard/pull/1997) [`120c1de5b31db78e7c7d370adf62c57ff1b3c887`](https://github.com/learningeconomy/LearnCard/commit/120c1de5b31db78e7c7d370adf62c57ff1b3c887) Thanks [@goblincore](https://github.com/goblincore)! - Refetch missing own profiles after restoring a session instead of treating persisted pre-creation results as fresh. Preserve cached profiles for offline use and repair older snapshots so full-page navigation after sign-in does not hide authenticated controls.
+
+- [#1945](https://github.com/learningeconomy/LearnCard/pull/1945) [`fea9c25ec76f230944a1713500a280c80e2a9cc0`](https://github.com/learningeconomy/LearnCard/commit/fea9c25ec76f230944a1713500a280c80e2a9cc0) Thanks [@smurflo2](https://github.com/smurflo2)! - Enforce current profile age rules in analytics preferences and keep optional telemetry off until account and tenant permission resolve. Retire SDK sessions on opt-out without replaying queued data, while preserving necessary security error reporting.
+
+    Keep ordinary preferences available during profile-authority outages without erasing saved analytics consent. Share session-bound preference reads, preserve legacy ISO birth-date formats and avoid initializing web Firebase merely to disable collection.
+
+    Report unavailable analytics opt-in instead of silently accepting it, keep age-enforced reads available when a repair cannot be saved, and ensure preference writes target the newly selected account.
+
+    Use checked-in Lambda stage configuration for the profile authority URL instead of forwarding stale deployment-environment values as secrets.
+
+    Normalize the shared Brain URL for login-email locale lookups and preserve onboarding AI and bug-report choices when analytics authority is unavailable. Keep the Firebase logger import independent of the wallet barrel.
+
+- [#1988](https://github.com/learningeconomy/LearnCard/pull/1988) [`b40737bd683efb7ce66bb1e205f002b13cda3b4e`](https://github.com/learningeconomy/LearnCard/commit/b40737bd683efb7ce66bb1e205f002b13cda3b4e) Thanks [@gerardopar](https://github.com/gerardopar)! - Fix Web3Auth sign-in on browser localhost by skipping the SDK session write rejected by the session server's CORS policy. Preserve key derivation and session persistence on other web hosts.
+
+- [#1991](https://github.com/learningeconomy/LearnCard/pull/1991) [`e24e9b391ebf24cc1a3401f2c4ca3834b9887532`](https://github.com/learningeconomy/LearnCard/commit/e24e9b391ebf24cc1a3401f2c4ca3834b9887532) Thanks [@Custard7](https://github.com/Custard7)! - Explain escrow on the PIN setup screens: a short note says an encrypted piece of the account key is held by a secure service and that the PIN unlocks it right away, without a 7-day wait, with a link to the privacy policy. Also add the missing Spanish, French and Arabic translations for recovery PIN, automatic recovery and recovery-hold strings.
+
+- [#1871](https://github.com/learningeconomy/LearnCard/pull/1871) [`a7923d7deaf0baf7205bbae1f6fe132e846fed44`](https://github.com/learningeconomy/LearnCard/commit/a7923d7deaf0baf7205bbae1f6fe132e846fed44) Thanks [@smurflo2](https://github.com/smurflo2)! - fix: [LC-2294] Search complete credential collections, keep visible totals stable, and recover from incomplete loading without misleading empty states.
+
+    Keep searching other records and metadata pages when one legacy credential cannot load, while preserving an incomplete, retryable result. Scope shared-credential metadata caches to the reader account, and translate collection status and recovery feedback in LearnCard and ScoutPass with accessible dashboard contrast.
+
+    Search older wrapped credentials by displayed and achievement names, keep scrolling after collection totals finish, and refresh only the originating account's affected lists once per bulk save. Localize LearnCard's unavailable category counts with narrow, right-to-left-safe layouts, and preserve live ScoutPass managed-list localization.
+
+    Await optimistic list/count updates after saving without making claim completion or contract sync wait for background paginated rescans.
+
+- [#1945](https://github.com/learningeconomy/LearnCard/pull/1945) [`fea9c25ec76f230944a1713500a280c80e2a9cc0`](https://github.com/learningeconomy/LearnCard/commit/fea9c25ec76f230944a1713500a280c80e2a9cc0) Thanks [@smurflo2](https://github.com/smurflo2)! - Honor the AI session selector requested by a URL when a previous New Topic step is still saved, so opening or reloading the selector cannot restore the wrong picker.
+
+- [#1957](https://github.com/learningeconomy/LearnCard/pull/1957) [`95f865a4c259b85001687703540fbd3b2247e48a`](https://github.com/learningeconomy/LearnCard/commit/95f865a4c259b85001687703540fbd3b2247e48a) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - React Query cache fixes (LC-2349 to LC-2355): managed-boost writes use the same key as the list, LearnCard App drops saved caches from other app versions, ScoutPass waits for SQLite instead of dropping saves, malformed cached lists no longer crash readers, web logout deletes the saved cache before redirect, profile switches reset non-profile-scoped queries, and delete restores stale-time on the profile it pinned.
+
+- [#1940](https://github.com/learningeconomy/LearnCard/pull/1940) [`9e3acfb60a70e46d621da26846549489a45a144f`](https://github.com/learningeconomy/LearnCard/commit/9e3acfb60a70e46d621da26846549489a45a144f) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Point staging.learncard.ai (`staging` and `keycloak-staging` overlays) at the staging AI Passport backend (`https://staging-lca-backend.fly.dev`) instead of production `api.learncloud.ai`. Production is unchanged.
+
+- [#1953](https://github.com/learningeconomy/LearnCard/pull/1953) [`4d23346b7f5980dbbeb18ff77fd49a3154578a4c`](https://github.com/learningeconomy/LearnCard/commit/4d23346b7f5980dbbeb18ff77fd49a3154578a4c) Thanks [@smurflo2](https://github.com/smurflo2)! - Remove the duplicate credential and skill totals row from the dashboard while preserving card totals and collection-error recovery.
+
+- [#1990](https://github.com/learningeconomy/LearnCard/pull/1990) [`c4e1e5ec0b1463b4e7f9b519337417a8b66a05f6`](https://github.com/learningeconomy/LearnCard/commit/c4e1e5ec0b1463b4e7f9b519337417a8b66a05f6) Thanks [@smurflo2](https://github.com/smurflo2)! - fix: [LC-2257] Keep saved collection state scoped to its contents and account, skip unreadable earlier saves, wait for account restoration before passcode entry, show sender profile images, and clarify the newest-snapshot saved list.
+
+- [#1967](https://github.com/learningeconomy/LearnCard/pull/1967) [`930fd98004eaa978d71f417817a2d18bc84cc1a2`](https://github.com/learningeconomy/LearnCard/commit/930fd98004eaa978d71f417817a2d18bc84cc1a2) Thanks [@Custard7](https://github.com/Custard7)! - Userflow fails closed: if the tenant config cannot be resolved, no Userflow project is loaded (previously it fell back to LearnCard's tokens).
+
+- [#1942](https://github.com/learningeconomy/LearnCard/pull/1942) [`4caf6a99c7a204d7f211737190d85eeebe736eb0`](https://github.com/learningeconomy/LearnCard/commit/4caf6a99c7a204d7f211737190d85eeebe736eb0) Thanks [@Custard7](https://github.com/Custard7)! - VetPass web now deploys from CI like LearnCard: staging on `main` pushes that affect the app, and production (`vetpass.app`) with LearnCard releases. CI web builds now bake the configured tenant and stage. LearnCard staging previously baked production config, which the edge overlay masked. The `alpha.vetpass.app` stage is retired, and email origin lookup still resolves any `*.vetpass.app` host to VetPass.
+
+- [#1925](https://github.com/learningeconomy/LearnCard/pull/1925) [`13e0809239cd73c5153a3ff82b268afb21b665b2`](https://github.com/learningeconomy/LearnCard/commit/13e0809239cd73c5153a3ff82b268afb21b665b2) Thanks [@Custard7](https://github.com/Custard7)! - Prepare VetPass to use escrow recovery on LearnCard's escrow enclave. The enclave serves one tenant: it signs and checks its own authority tenant label (`learncard`). Before this change VetPass sent its app tenant (`vetpass`) instead, so its first authority-state read failed.
+
+    - **sss-key-manager:** new optional `escrow.authorityTenant`, used for everything the enclave signs or checks (intent tenant, authority state, hold and code-delivery records, persisted recovery expectations). `tenantId` is still sent as `X-Tenant-Id` and used for branding. It defaults to `tenantId`, so LearnCard and ScoutPass behave as before. If signed evidence carries another label, the client throws the new `EscrowAuthorityTenantMismatchError` (a subclass of `EscrowEvidenceError` that names both labels) before rotating shares or taking any recovery step. A malformed label throws in `createSSSStrategy`.
+    - **learn-card-base:** new tenant config field `auth.sss.escrowAuthorityTenant` (validated), forwarded with the escrow trust policy by `getEscrowStrategyConfig`. Also adds the helpers `getEscrowAuthorityTenant`, `escrowAuthorityBrandName`, `getEscrowEmailSenderBrand` and `getEscrowEmailSender` (compares the app's `branding.name` with the enclave brand).
+    - **lca-api:** checks escrow intents and authority state against the new `ESCROW_AUTHORITY_TENANT` setting (default `learncard`, so no infrastructure change), not the client-supplied `X-Tenant-Id`. It also refuses an enroll when the authority state it reads carries a different tenant. Holds, emails and links still use the app tenant. The default is global, so the ScoutPass deployment (escrow off) must set its own value before it turns escrow on.
+    - **learn-card-app:** no VetPass config change: VetPass escrow stays off at every stage until the SSS switch turns it on together with LearnCard production. A new test keeps it off until then, and afterwards fails if VetPass and LearnCard differ in key derivation, escrow mode, pins or authority tenant at any deployed stage. When the enclave's email brand differs from the app's, the recovery screens explain that the code and some other emails come from LearnCard (4 locales).
+    - **escrow-canary:** tier 3 reports any `EscrowEvidenceError` subclass, including the new tenant mismatch, as `evidence` rather than `unexpected`.
+
+- [#1951](https://github.com/learningeconomy/LearnCard/pull/1951) [`c8b190860d8ea6b3c76992ed53a795092479fd67`](https://github.com/learningeconomy/LearnCard/commit/c8b190860d8ea6b3c76992ed53a795092479fd67) Thanks [@Custard7](https://github.com/Custard7)! - VetPass staging (`staging.vetpass.app`) now signs in with SSS and enrolls in escrow recovery on the staging enclave, using LearnCard's authority tenant (`escrowAuthorityTenant: "learncard"`) and LearnCard staging's enclave pins. Existing VetPass staging accounts are upgraded from Web3Auth on their next sign-in. VetPass production stays on Web3Auth until the SSS switch. Recovery emails from the enclave still say "LearnCard", and the app explains this.
+
+- [#1992](https://github.com/learningeconomy/LearnCard/pull/1992) [`18451f510c3d8a91343e6cbc6ffd5d129d771119`](https://github.com/learningeconomy/LearnCard/commit/18451f510c3d8a91343e6cbc6ffd5d129d771119) Thanks [@smurflo2](https://github.com/smurflo2)! - fix: [LC-2294] Remove routine credential loading text and continuation buttons while preserving automatic pagination and retry.
+
+    Keep screen-reader announcement regions mounted while idle so search and loading failures can be announced without restoring routine visible status text.
+
+    Keep automatic pagination connected when switching between Card and List views so older credentials remain reachable.
+
+- [#1987](https://github.com/learningeconomy/LearnCard/pull/1987) [`278e88258bb918c3e794f9ec3bd148b6e40afeec`](https://github.com/learningeconomy/LearnCard/commit/278e88258bb918c3e794f9ec3bd148b6e40afeec) Thanks [@Custard7](https://github.com/Custard7)! - Fix "no such table: users" when creating an account on web after signing out in the same tab. Logout deletes the browser's SQLite store, but table setup was remembered for the whole page load; it is now re-checked each time the database is opened. Onboarding no longer fails when only the local user cache write fails.
+
+- [#1971](https://github.com/learningeconomy/LearnCard/pull/1971) [`03e81d9908d3ba9eae473103ead4fff6099b7f02`](https://github.com/learningeconomy/LearnCard/commit/03e81d9908d3ba9eae473103ead4fff6099b7f02) Thanks [@Custard7](https://github.com/Custard7)! - Web3Auth sign-in now checks which method the account signs in with before deriving a key. If the account uses SSS and this login would derive a different key, sign-in stops and asks the user to update the app instead of creating a different, empty identity. Accounts migrated from Web3Auth keep signing in with Web3Auth through the login they migrated with: lca-api records that login at `/keys/migrate` (`web3AuthLogin`, only when it is the account's sole login) and reports `isWeb3AuthLogin` from `/keys/auth-share`. Migrations from before this change have no recorded login and are stopped on Web3Auth builds.
+
+- Updated dependencies [[`0caa0e478bce246793893e488f37ee90c9b00a1a`](https://github.com/learningeconomy/LearnCard/commit/0caa0e478bce246793893e488f37ee90c9b00a1a), [`13e0809239cd73c5153a3ff82b268afb21b665b2`](https://github.com/learningeconomy/LearnCard/commit/13e0809239cd73c5153a3ff82b268afb21b665b2), [`fea9c25ec76f230944a1713500a280c80e2a9cc0`](https://github.com/learningeconomy/LearnCard/commit/fea9c25ec76f230944a1713500a280c80e2a9cc0), [`bde3fe0f15a780d9fafc699096a9a0307502f529`](https://github.com/learningeconomy/LearnCard/commit/bde3fe0f15a780d9fafc699096a9a0307502f529), [`784f0c9b346a5f7e4e2c618a9b976dcaa90fafe3`](https://github.com/learningeconomy/LearnCard/commit/784f0c9b346a5f7e4e2c618a9b976dcaa90fafe3), [`751579d9c14116dbf6d0e7f7d62f489c81c39db2`](https://github.com/learningeconomy/LearnCard/commit/751579d9c14116dbf6d0e7f7d62f489c81c39db2), [`2c60b1a760958cbfe2525bc951d2381332e1aa48`](https://github.com/learningeconomy/LearnCard/commit/2c60b1a760958cbfe2525bc951d2381332e1aa48), [`13e0809239cd73c5153a3ff82b268afb21b665b2`](https://github.com/learningeconomy/LearnCard/commit/13e0809239cd73c5153a3ff82b268afb21b665b2)]:
+    - @learncard/network-brain-client@2.7.0
+    - @learncard/sss-key-manager@0.3.0
+    - @learncard/helpers@1.8.0
+    - @learncard/credential-library@2.1.7
+    - @learncard/lca-api-plugin@2.0.16
+    - @learncard/ler-rs-plugin@0.1.35
+    - @learncard/open-badge-v2-plugin@1.1.45
+    - @learncard/render-method-plugin@13.0.0
+    - @learncard/react@3.0.5
+
+## Unreleased
+
+### Patch Changes
+
+- Fix incomplete earned-credential searches, navigation-dependent dashboard totals, internal-only recent pages, and collection loading-error recovery (LC-2294). Keep matches and loaded cards visible while work remains, expose keyboard-accessible continuation/retry and live status, and isolate account-scoped collection data.
+
+## 1.100.9
+
+### Patch Changes
+
+- [#1929](https://github.com/learningeconomy/LearnCard/pull/1929) [`2c75125b4e03dfb2cc7579cfa5b796b3519e3ac4`](https://github.com/learningeconomy/LearnCard/commit/2c75125b4e03dfb2cc7579cfa5b796b3519e3ac4) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Fix native sign-in failing at Web3Auth account setup. Web3Auth's session server rejects CORS from Capacitor's localhost origin, so native builds now derive the key without saving an SDK session there. Web behavior is unchanged.
+
+- [#1923](https://github.com/learningeconomy/LearnCard/pull/1923) [`27be1a449118c3c9b69f1fd961cf0b7fe3cbcdb6`](https://github.com/learningeconomy/LearnCard/commit/27be1a449118c3c9b69f1fd961cf0b7fe3cbcdb6) Thanks [@Custard7](https://github.com/Custard7)! - PIN sign-in: wrong PIN entries made during the same sign-in on the same device are now treated as the user's own typos (own-typos rule, approved). They no longer trigger the "someone may have tried your PIN" warning, and they no longer block the same-PIN budget refresh. Only wrong entries recorded before the sign-in started, or entries from anywhere else during it, still count. The coordinator records the PIN status when the flow starts, counts its own mismatch responses, and passes both to the strategy (`input.pinAttempts`). The strategy refreshes the PIN only when nothing was recorded before the flow and every status read shows exactly the flow's own entries. lca-api now accepts a non-zero `expectedPinCharges.wrongAttempts`, but still writes only while the PIN shows exactly those charges, so a foreign entry that lands at any point still blocks the refresh. A flow is bound to one PIN generation and ends at any sign-in, and lca-api answers "Incorrect PIN." only for a wrong entry it actually recorded (otherwise CONFLICT). Sign-up now requires a recovery PIN ("Create your PIN": "You'll use it to sign in on new devices."), but it fails open. The step is skipped when escrow is not confirmed available in time. A save that errors or hangs (30s deadline) shows the error and allows a retry, and "Skip for now" appears from the second failed save (the announced error then says so, and focus returns to the PIN boxes); that skip writes no prompt flag, so the first-time PIN prompt asks again on a later start.
+
+    App copy and layout: the new-device PIN screen is now "Confirm it's you" ("Enter your 6-digit PIN to finish signing in."), without the tinted panel behind the PIN boxes, with "Other ways to confirm", "Approve from another device", "Show N more", and one quiet "Trouble signing in?" link to the 7-day path (accounts without a PIN keep their existing screen). The post-PIN-sign-in sheet replaces its yes/no question with "You're signed in" / "Done" plus a quiet "Lost a device? Secure your account" link, or, when wrong entries other than the user's own typos are recorded, an amber "Someone may have tried your PIN" warning leading with "Choose a new PIN" (with "Not now"). Account Recovery settings replace the boxed "Signed in somewhere you don't recognize?" card with a quiet "Sign out of other devices" row under "Security" at the end, marked with an amber dot while wrong PIN entries other than the user's excused own typos are recorded against the current PIN (`ready.escrowPinAttention`); the secure flow's confirm screen keeps the full explanation, now uses a red destructive button, and focuses Cancel first. Translated into es, fr and ar.
+
+- [#1928](https://github.com/learningeconomy/LearnCard/pull/1928) [`e6ce315cf2fa13247b41952977649ca265dfec54`](https://github.com/learningeconomy/LearnCard/commit/e6ce315cf2fa13247b41952977649ca265dfec54) Thanks [@Custard7](https://github.com/Custard7)! - Restore quiet retry for Web3Auth sign-in network failures. Since the multi-tab sign-in fix, every Web3Auth error was rewritten to a generic message before the auth coordinator saw it, so connectivity failures showed the "We couldn't finish signing you in" error screen instead of returning to idle and retrying.
+
+    Record which Web3Auth setup step failed (init, connect, identity check, private key, ...) and a redacted error type, code and message in the "Web3Auth account setup failed" log, so production sign-in failures can be diagnosed.
+
+- Updated dependencies [[`27be1a449118c3c9b69f1fd961cf0b7fe3cbcdb6`](https://github.com/learningeconomy/LearnCard/commit/27be1a449118c3c9b69f1fd961cf0b7fe3cbcdb6)]:
+    - @learncard/sss-key-manager@0.2.7
+    - @learncard/credential-library@2.1.6
+    - @learncard/helpers@1.7.3
+    - @learncard/lca-api-plugin@2.0.15
+    - @learncard/ler-rs-plugin@0.1.34
+    - @learncard/open-badge-v2-plugin@1.1.44
+    - @learncard/render-method-plugin@12.0.2
+    - @learncard/react@3.0.4
+
+## 1.100.8
+
+### Patch Changes
+
+- [#1897](https://github.com/learningeconomy/LearnCard/pull/1897) [`372c1431e78a9708454f9c4c2f2c99dd5486b8e9`](https://github.com/learningeconomy/LearnCard/commit/372c1431e78a9708454f9c4c2f2c99dd5486b8e9) Thanks [@Custard7](https://github.com/Custard7)! - Keep the user's recovery PIN after a PIN recovery: the post-recovery re-enrollment now re-sets the PIN the user just entered (fresh attempt budget) instead of clearing it. Hold recovery, resumed recoveries and failed re-enrollment still clear the PIN, and the app only asks for a new PIN when it was cleared.
+
+- [#1905](https://github.com/learningeconomy/LearnCard/pull/1905) [`c20460f6fef685272227f506f536b6811f90b8a0`](https://github.com/learningeconomy/LearnCard/commit/c20460f6fef685272227f506f536b6811f90b8a0) Thanks [@Custard7](https://github.com/Custard7)! - Make the recovery PIN the main way to sign in on a new device, without resetting the account. A PIN sign-in now keeps the account's shares, history, recovery methods and escrow: the device stores the released recovery piece at the current version and re-sets the same PIN for a fresh attempt budget only when no wrong entry is recorded against it; otherwise the PIN keeps its reduced budget and the app asks for a new, different PIN (refusing the PIN just used, also after a restart on that device, via a tag keyed by the account key), asking again on each app start until one is chosen; the same-PIN refresh is skipped when another charge landed during the release, and lca-api writes it only while the PIN still shows the charges the client saw (`expectedPinCharges`) (a lost login is linked with the new `POST /keys/recovery-session/pin-sign-in`, accepted only after a PIN release). The server emails the account's verified addresses on every PIN sign-in ("New device signed in with your PIN. Not you? Secure your account."), and the PIN status reports earlier wrong entries. The app leads its recovery screen with PIN entry (no sign-out warnings on that path; the 7-day hold keeps them), asks once after signing in whether a device was lost or the PIN is known to someone else (warning about earlier wrong entries), and adds "Secure my account" / "Sign out of all other devices" (`POST /keys/revoke-other-devices`), reachable from that question, Account Recovery settings and the email link `/account/secure`. That action re-splits the key, purges older versions and unlinks every login except the current one; it does not change the key itself, so a device that is already signed in may keep working until it signs out (the app says so). The revoke emails the account's contact and verified recovery addresses (new `account-secured` template, written for an owner who did not do it and may have lost their login: it says the recovery methods were reset and points to the tenant's support address, or to the organization when there is none). Every recovery token (recovery-email code, phrase, passkey, backup, waiting-period hold and PIN) is now bound to an account security epoch that every revoke and wiping rebind advances, so no token minted before one can rebind or re-link after it. Recovery is one-at-a-time: the coordinator rejects a second recovery while one is pending (`RecoveryInProgressError`; after a cancel, a new recovery-email code can be requested at once) and the app disables switching methods while a PIN sign-in is in flight. `@learncard/email-templates` omits an absent `locale` rather than passing `undefined` (`exactOptionalPropertyTypes`-safe) and exports each template from one declaration.
+
+- Updated dependencies [[`372c1431e78a9708454f9c4c2f2c99dd5486b8e9`](https://github.com/learningeconomy/LearnCard/commit/372c1431e78a9708454f9c4c2f2c99dd5486b8e9), [`c20460f6fef685272227f506f536b6811f90b8a0`](https://github.com/learningeconomy/LearnCard/commit/c20460f6fef685272227f506f536b6811f90b8a0)]:
+    - @learncard/sss-key-manager@0.2.6
+    - @learncard/credential-library@2.1.5
+    - @learncard/helpers@1.7.2
+    - @learncard/lca-api-plugin@2.0.14
+    - @learncard/ler-rs-plugin@0.1.33
+    - @learncard/open-badge-v2-plugin@1.1.43
+    - @learncard/render-method-plugin@12.0.1
+    - @learncard/react@3.0.3
+
+## 1.100.7
+
+### Patch Changes
+
+- [#1831](https://github.com/learningeconomy/LearnCard/pull/1831) [`02f4f3f703747b5b8cfd63474329cb8ec373d639`](https://github.com/learningeconomy/LearnCard/commit/02f4f3f703747b5b8cfd63474329cb8ec373d639) Thanks [@smurflo2](https://github.com/smurflo2)! - fix: [LC-2257] Clarify that shared collections are saved for reference and guide users to their saved collections in Data & Sharing.
+
+    Keep received collections discoverable without owner-sharing access, avoid loading hidden owner links, and consume the saved-view shortcut after opening its destination.
+
+    Leave no empty shared-section spacing when owner sharing is unavailable and no collections have been received.
+
+- [#1886](https://github.com/learningeconomy/LearnCard/pull/1886) [`a8a94b97e5b984a87500bc21c6d1278ca55d62db`](https://github.com/learningeconomy/LearnCard/commit/a8a94b97e5b984a87500bc21c6d1278ca55d62db) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Stop the share-link telemetry scrubber from overflowing the stack on cyclic Sentry events and breadcrumbs. Circular references now come back as `'[Circular]'`, and Date values are no longer flattened to `{}`.
+
+- [#1881](https://github.com/learningeconomy/LearnCard/pull/1881) [`f0d032cae7eade9eee2e263a7b549a7eaba9b881`](https://github.com/learningeconomy/LearnCard/commit/f0d032cae7eade9eee2e263a7b549a7eaba9b881) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Count bare OpenBadgeCredential skill alignments in the skills hub, and skip alignments without a `targetUrl` instead of crashing the hub.
+
+- [#1882](https://github.com/learningeconomy/LearnCard/pull/1882) [`546ccf5505c4a6cbefb6b24206ece36157b87a54`](https://github.com/learningeconomy/LearnCard/commit/546ccf5505c4a6cbefb6b24206ece36157b87a54) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Skills map and skill counts now drop LearnCloud copies whose network credential was revoked on LearnNetwork with no status list. Copies record the network credential they came from (`networkUri`) and their status is checked through it. A status check that comes back unclear no longer brings back skills from a credential already seen revoked, including when the credential briefly fails to load. Only credentials that carry skills are checked, and status-list results are reused for five minutes or until a revoke or suspend clears them.
+
+- [#1850](https://github.com/learningeconomy/LearnCard/pull/1850) [`578e831f41bc762ff12e5ad9be6ba765f2bed33d`](https://github.com/learningeconomy/LearnCard/commit/578e831f41bc762ff12e5ad9be6ba765f2bed33d) Thanks [@Custard7](https://github.com/Custard7)! - Prepare production for the Web3Auth → SSS migration: point SSS at lca-api's REST base (`/api`), refuse to migrate a key whose DID doesn't match the account (`verifyMigrationIdentity`), re-derive provisional migrations on a new device instead of stranding them, prompt escrow-enrolled accounts without a PIN once per device, and add the `sss-pilot` tenant overlays.
+
+- [#1837](https://github.com/learningeconomy/LearnCard/pull/1837) [`9ca23fb866dcfa7c9cc1c63db3dd5f3c25917334`](https://github.com/learningeconomy/LearnCard/commit/9ca23fb866dcfa7c9cc1c63db3dd5f3c25917334) Thanks [@goblincore](https://github.com/goblincore)! - Coordinate shared SQLite connection and schema ownership, preserve successful operations when cleanup fails, and clear existing logout tables without requiring eagerly initialized schemas. Load web SQLite locally in LearnCard App and ScoutPass.
+
+- Updated dependencies [[`b0c7891371fa621a1c2c4a419a1d4f330ed2993a`](https://github.com/learningeconomy/LearnCard/commit/b0c7891371fa621a1c2c4a419a1d4f330ed2993a)]:
+    - @learncard/sss-key-manager@0.2.5
+    - @learncard/credential-library@2.1.4
+    - @learncard/lca-api-plugin@2.0.13
+    - @learncard/react@3.0.2
+
+## 1.100.6
+
+### Patch Changes
+
+- [#1773](https://github.com/learningeconomy/LearnCard/pull/1773) [`eb3ff0177cfeeac012b996cae4d13622efe4053a`](https://github.com/learningeconomy/LearnCard/commit/eb3ff0177cfeeac012b996cae4d13622efe4053a) Thanks [@goblincore](https://github.com/goblincore)! - Wait and retry document uploads when extraction capacity is busy, with bounded backoff, cancellation, and localized feedback. Stop waiting on account changes or when the upload screen closes, and preserve results from requests already accepted for extraction.
+
+- [#1788](https://github.com/learningeconomy/LearnCard/pull/1788) [`5c1cc2d52589fd3548c1f729614a1e663486dcb3`](https://github.com/learningeconomy/LearnCard/commit/5c1cc2d52589fd3548c1f729614a1e663486dcb3) Thanks [@smurflo2](https://github.com/smurflo2)! - fix: [LC-2258] Preserve Passport categories across private-link previews and shared collections, including wallet-index categories such as Work Experience, Resume, and Professional Title. Ignore unrecognized category hints and infer their display category from the original credential. Use a static own-key lookup for category hints instead of scanning the allowlist for each credential.
+
+- [#1816](https://github.com/learningeconomy/LearnCard/pull/1816) [`616d4e3bf506aa14852e66c0423f232906e2c339`](https://github.com/learningeconomy/LearnCard/commit/616d4e3bf506aa14852e66c0423f232906e2c339) Thanks [@goblincore](https://github.com/goblincore)! - Correct unsigned credential preview labels, ordinary evidence link types, and mapped award dates on desktop and mobile.
+
+    Keep calendar award dates consistent across timezones and recognize uploaded MP4, MOV, and WebM evidence from file metadata.
+
+    Retain verification for signed credentials in preview mode and recognize direct HTTP(S) video-file evidence links.
+
+- [#1822](https://github.com/learningeconomy/LearnCard/pull/1822) [`2632ee46db2f5433af040c41daab71d4ff5d06d7`](https://github.com/learningeconomy/LearnCard/commit/2632ee46db2f5433af040c41daab71d4ff5d06d7) Thanks [@goblincore](https://github.com/goblincore)! - Improve recipient review with expandable descriptions and a visible 2,000-character authoring limit, shared versus personal evidence summaries, and explicit issuance completion feedback.
+
+- [#1783](https://github.com/learningeconomy/LearnCard/pull/1783) [`8ca7c2e41ebc59c9e921fe1af9a01320483a50a9`](https://github.com/learningeconomy/LearnCard/commit/8ca7c2e41ebc59c9e921fe1af9a01320483a50a9) Thanks [@rhen92](https://github.com/rhen92)! - fix: [LC-2255] Improve Phone Number Login Error Handling and Verification Code Flow
+
+- [#1803](https://github.com/learningeconomy/LearnCard/pull/1803) [`d3b26c1d7a154997e10f64bc825c5be40635cc2a`](https://github.com/learningeconomy/LearnCard/commit/d3b26c1d7a154997e10f64bc825c5be40635cc2a) Thanks [@leif-squeak](https://github.com/apps/leif-squeak)! - fix(claim): avoid duplicate VC-API completion requests
+
+- [#1729](https://github.com/learningeconomy/LearnCard/pull/1729) [`af3e0abb8e4e247c0ff1c7076b1ffa6e58256a9f`](https://github.com/learningeconomy/LearnCard/commit/af3e0abb8e4e247c0ff1c7076b1ffa6e58256a9f) Thanks [@gerardopar](https://github.com/gerardopar)! - feat: [LC-2262]: Add credential targeting and triggers to in-app messages
+
+- [#1526](https://github.com/learningeconomy/LearnCard/pull/1526) [`9be748a0487b79ce4c2d43b7039824928a92dfcc`](https://github.com/learningeconomy/LearnCard/commit/9be748a0487b79ce4c2d43b7039824928a92dfcc) Thanks [@Custard7](https://github.com/Custard7)! - Allow users to zoom LearnCard in web browsers while preserving native viewport behavior and one main landmark per page.
+
+- [#1785](https://github.com/learningeconomy/LearnCard/pull/1785) [`4fae096473fd0824be1dd6aefb4a783062377104`](https://github.com/learningeconomy/LearnCard/commit/4fae096473fd0824be1dd6aefb4a783062377104) Thanks [@gerardopar](https://github.com/gerardopar)! - feat(campaigns): add audience management and shared engagement state [LC-2265]
+
+- [#1763](https://github.com/learningeconomy/LearnCard/pull/1763) [`eabb09dd327580b6157e65a20c2533ddea1f7b47`](https://github.com/learningeconomy/LearnCard/commit/eabb09dd327580b6157e65a20c2533ddea1f7b47) Thanks [@gerardopar](https://github.com/gerardopar)! - feat: [LC-2263] - Add Stories & Iframe in-app message presentations
+
+- [#1777](https://github.com/learningeconomy/LearnCard/pull/1777) [`d1708a1ce43f052862fedda2cf0d922a71ad1762`](https://github.com/learningeconomy/LearnCard/commit/d1708a1ce43f052862fedda2cf0d922a71ad1762) Thanks [@smurflo2](https://github.com/smurflo2)! - feat: [LC-2245] Add issuer LinkedIn organization IDs, stable certification IDs, and opt-in localized social previews. Keep each preview bound to one encrypted presentation so a new share does not replace an earlier card; refresh metadata in place and recreate deleted references. Audit publisher and creation/update times, support owner/profile cleanup, preserve decryptable card URLs, and isolate private updates to their exact share record.
+
+    Extract stable UUIDs from recognized LearnCard credential addresses to fit LinkedIn's certification ID field, retain other complete IDs only within the 80-character limit, and preserve family record identity independently of loaded pages. Use only eligible credential/achievement artwork for public previews, never recipient-photo fallbacks. Enable posting only after explicit preview publication succeeds and associate the disabled action with its consent explanation. Keep unresolved issuer placeholders out of LinkedIn organization names.
+
+    Keep the share-preview request type in a type-only network-plugin import so consumers using `verbatimModuleSyntax` can typecheck.
+
+- [#1745](https://github.com/learningeconomy/LearnCard/pull/1745) [`eb2150a8a50dfc2a002b8829f732da25a8bd775d`](https://github.com/learningeconomy/LearnCard/commit/eb2150a8a50dfc2a002b8829f732da25a8bd775d) Thanks [@rhen92](https://github.com/rhen92)! - fix: [LC-2259 & LC-2256] Fix credential names, caret symbol, preview button
+
+- Updated dependencies [[`616d4e3bf506aa14852e66c0423f232906e2c339`](https://github.com/learningeconomy/LearnCard/commit/616d4e3bf506aa14852e66c0423f232906e2c339), [`11f18bde5808075df401e17d2b3cc40a0cdbdac7`](https://github.com/learningeconomy/LearnCard/commit/11f18bde5808075df401e17d2b3cc40a0cdbdac7)]:
+    - @learncard/react@3.0.1
+    - @learncard/credential-library@2.1.4
+    - @learncard/helpers@1.7.1
+    - @learncard/lca-api-plugin@2.0.12
+    - @learncard/ler-rs-plugin@0.1.32
+    - @learncard/open-badge-v2-plugin@1.1.42
+    - @learncard/render-method-plugin@12.0.0
+    - @learncard/sss-key-manager@0.2.4
+
+## 1.100.5
+
+### Patch Changes
+
+- [#1659](https://github.com/learningeconomy/LearnCard/pull/1659) [`6ce7894920aa756231168950779e600a93d5a7d5`](https://github.com/learningeconomy/LearnCard/commit/6ce7894920aa756231168950779e600a93d5a7d5) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Require challenge-based authentication for external AI Passport consent callbacks, including contract-provided redirects. Validate known destinations before saving consent and only report success after returned destinations and proofs are checked. Preserve in-app consent, relative navigation, and unrelated delegated consent integrations, including tenants with placeholder AI service configuration. Show a refresh-and-sign-in recovery message for rejected legacy callbacks.
+
+    Before release, confirm supported LearnCard and AI Passport versions and rollback plans no longer require legacy unchallenged callbacks. Already-running clients must refresh and sign in again to acquire this cleanup.
+
+- [#1694](https://github.com/learningeconomy/LearnCard/pull/1694) [`5005858e8ffaebb83ae6be53908cd36b9ff3adf8`](https://github.com/learningeconomy/LearnCard/commit/5005858e8ffaebb83ae6be53908cd36b9ff3adf8) Thanks [@goblincore](https://github.com/goblincore)! - Prevent login from stalling after logout while other app tabs remain open. Preserve Firebase-managed database connections and clear authenticated sessions through Firebase sign-out. Add safe ScoutPass login diagnostics.
+
+    Coordinate Web3Auth account setup across browser tabs so Firebase sign-in propagation does not reuse a token concurrently. Validate restored account identity and replace raw provider errors with safe sign-in messages.
+
+    Clear stale account state when sign-out propagates to an already-open tab, without reopening its cached account or changing cold offline startup behavior.
+
+    Bound queued Web3Auth lock acquisition without interrupting an active SDK operation, and verify Firebase sign-out removed this app's persisted user with a bounded, read-only diagnostic check.
+
+- [#1769](https://github.com/learningeconomy/LearnCard/pull/1769) [`62a8c3e281e5ced669161a7144d34f3e17cbeae8`](https://github.com/learningeconomy/LearnCard/commit/62a8c3e281e5ced669161a7144d34f3e17cbeae8) Thanks [@smurflo2](https://github.com/smurflo2)! - fix: [LC-2202] Clarify extraction and confirmed save outcomes, keep saved originals accessible, avoid empty source credentials, and improve save responsiveness. Revalidate development assets to avoid stale Brave caches.
+
+    Open empty or unreadable uploads from their feedback filename without saving a source credential. Preview supported filename extensions when device MIME types are missing or generic, while rejecting explicit HTML/SVG types.
+
+    Keep blank files out of mixed and reopened reviews, preserve saved documents when processing is blocked, and localize extraction errors and retry actions.
+
+    Keep readable legacy originals accessible alongside removable unavailable records, refresh document lists without stale cached results, and verify a résumé's identity before deleting it.
+
+    Hide original-document records consistently from Recently Added and its full credential list without hiding issued credentials or published résumés.
+
+    Preserve original-only uploads when AI is disabled, without calling the model or offering extraction retry; loading settings and service refusals leave saved originals unchanged.
+
+    Keep CLI logging usable before SDK artifacts are built by separating operational diagnostics from SDK-backed credential validators.
+
+- [#1718](https://github.com/learningeconomy/LearnCard/pull/1718) [`d40cb07be34fbd7fcb078eadd84b0c0df97a937a`](https://github.com/learningeconomy/LearnCard/commit/d40cb07be34fbd7fcb078eadd84b0c0df97a937a) Thanks [@goblincore](https://github.com/goblincore)! - Import and edit spreadsheet recipients on the Issue page, issue through durable inbox batches, and recover interrupted runs from IndexedDB without resending successful or unconfirmed rows. Support standard Open Badges Evidence without requiring LearnCard extension contexts.
+
+    All sends to specific people now require local IndexedDB recovery and Web Locks, including picker-only profile sends. Signing out clears local recovery records for privacy; accepted server work can continue. Restore issue lifecycle analytics, add dismissible saved-run reminders and receipt-only delivery checks, and reject edits to submitted rows with a clear message. Import XLSX content without counting formatting-only trailing ranges against row limits.
+
+    Evidence attachments retain standard names and URLs but omit unsupported EvidenceFile, fileName, and fileType extensions in every issuance mode, including single sends. Changing credential type keeps recipient values for review instead of clearing imported data.
+
+- [#1720](https://github.com/learningeconomy/LearnCard/pull/1720) [`3231ed0b37d9af8c8e49c17f89b62778aec34f5c`](https://github.com/learningeconomy/LearnCard/commit/3231ed0b37d9af8c8e49c17f89b62778aec34f5c) Thanks [@goblincore](https://github.com/goblincore)! - Import spreadsheets from the Issue import modal and choose column mappings for independent grades, numeric credits, standard Evidence, awarded dates, and description text. Preserve source cells across type changes, zero credits across editor round trips, and the original awarded date independently of issuance time. Use shared field materialization in previews, queued issuance, and local profile signing without modifying signed credentials.
+
+    The network plugin and brain-service now coerce declared OBv3/CLR credit fields to finite numbers and normalize awarded dates to UTC before signing. Blank credit and optional award-date fields are omitted; malformed nonblank fields are rejected (BAD_REQUEST in brain-service). Calendar days use midnight UTC, while timestamps require complete seconds and an explicit timezone. Offset spelling is normalized while preserving the instant; signed credentials are left unchanged.
+
+    Bound XLSX archive expansion and member counts before spreadsheet parsing, isolate workbook parsing in a browser worker with a deadline, and stop CSV parsing at its row/column/cell budgets. Retry cold concurrent API/worker schema creation through Neo4j managed write transactions.
+
+- [#1743](https://github.com/learningeconomy/LearnCard/pull/1743) [`7ff06628cd51fdb19ab66db335284fec143d249c`](https://github.com/learningeconomy/LearnCard/commit/7ff06628cd51fdb19ab66db335284fec143d249c) Thanks [@goblincore](https://github.com/goblincore)! - Migrate styles to Tailwind 4.3. The published React styles now require Safari/iOS 16.4+, Chrome/Edge/Android WebView 111+, or Firefox 128+; this raises the supported browser floor and requires a major release of `@learncard/react`.
+
+    Keep importing `dist/main.css` for card styles and optionally `dist/base.css` for the global reset. Card palette and font utilities retain literal values rather than inheriting host Tailwind tokens. Existing global utility class names remain subject to the normal stylesheet cascade. See the package README for migration and native release requirements.
+
+- [#1659](https://github.com/learningeconomy/LearnCard/pull/1659) [`6ce7894920aa756231168950779e600a93d5a7d5`](https://github.com/learningeconomy/LearnCard/commit/6ce7894920aa756231168950779e600a93d5a7d5) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Preserve the new-session chatbot after inline consent, validate the selected consent destination, and clarify how to restart AI Passport sign-in.
+
+- Updated dependencies [[`3231ed0b37d9af8c8e49c17f89b62778aec34f5c`](https://github.com/learningeconomy/LearnCard/commit/3231ed0b37d9af8c8e49c17f89b62778aec34f5c), [`7ff06628cd51fdb19ab66db335284fec143d249c`](https://github.com/learningeconomy/LearnCard/commit/7ff06628cd51fdb19ab66db335284fec143d249c)]:
+    - @learncard/helpers@1.7.0
+    - @learncard/react@3.0.0
+    - @learncard/credential-library@2.1.3
+    - @learncard/lca-api-plugin@2.0.11
+    - @learncard/ler-rs-plugin@0.1.31
+    - @learncard/open-badge-v2-plugin@1.1.41
+    - @learncard/render-method-plugin@11.0.0
+    - @learncard/sss-key-manager@0.2.3
+
+## Unreleased
+
+- LC-2202: Add per-file extraction feedback, reviewed retry, and confirmed save counts for résumés, certificates, transcripts and diplomas. Empty results and files with no readable text no longer create placeholder “Raw Artifact” credentials, including in mixed batches and reopened reviews. Transient processing failures preserve accessible originals. Retry failed persistence without duplicating confirmed writes or replacing a newer saved résumé.
+- LC-2202: Remove a document and its upload feedback together immediately on deletion. Restore both if deletion fails, without replacing other files' outcomes.
+- LC-2202: Show extraction failures immediately with inline original-save progress instead of keeping the extraction overlay open during storage.
+- LC-2202: Consolidate upload success into a single document card with confirmed credential counts, filename-to-open, and delete. Move Update/Add More below saved documents and remove the separate success and Open/Download/Try Again boxes.
+- LC-2202: Tighten the gap before Add in the empty résumé upload state while preserving spacing below saved documents.
+- LC-2202: Hide uploaded original-document records from Recently Added and its full credential list without hiding extracted credentials or published résumés.
+- LC-2202: Finish selected-credential saving after confirmed storage instead of waiting for per-credential sharing. Synchronize consented sharing once in the background, then refresh insights.
+- LC-2202: Open empty/unreadable uploads from their feedback filename without creating a saved source credential. Preview supported extensions when a device supplies a missing/generic MIME type, without overriding explicit HTML/SVG types.
+- LC-2202: Leave saved documents unchanged while AI settings are loading or processing requests are rejected/incompatible. Preserve original-only uploads when AI is disabled, without model calls or futile extraction retries. Localize failure reasons.
+- LC-2202: Isolate unavailable originals without hiding valid or readable legacy documents. Keep unavailable records deletable, refresh saved documents without stale index results, and protect newer résumés from stale deletion.
+- LC-2202: Keep unexpected résumé processing errors visible outside credential review, and distinguish save errors without hiding the review or exposing internal error text.
+- LC-2202: Give each new extraction review independent draft identities so repeated service IDs cannot drop edits or associate credentials with another file. Preserve those identities across save retries.
+
 ## 1.100.4
 
 ### Patch Changes

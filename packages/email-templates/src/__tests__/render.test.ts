@@ -28,6 +28,13 @@ const VETPASS_BRANDING: Partial<TenantBranding> = {
  * produce output without throwing.
  */
 const TEMPLATE_FIXTURES: { [K in TemplateId]: TemplateDataMap[K] } = {
+    announcement: {
+        title: 'New learning opportunities',
+        body: 'Explore the latest programs.',
+        ctaLabel: 'Explore',
+        ctaUrl: 'https://learncard.app/m/programs?utm_source=email',
+        unsubscribeUrl: 'https://learncard.app/unsubscribe?token=example',
+    },
     'embed-email-verification': {
         verificationCode: '123456',
         verificationEmail: 'test@example.com',
@@ -138,6 +145,11 @@ const TEMPLATE_FIXTURES: { [K in TemplateId]: TemplateDataMap[K] } = {
         credential: { name: 'Introduction to Biology' },
     },
     'account-sign-in-changed': {},
+    'contract-request-invite': {
+        inviteUrl: 'https://learncard.app',
+        referrer: { name: 'Hire Heroes USA' },
+        contractOwner: { name: 'Hiring Our Heroes' },
+    },
 
     'escrow-hold-started': {
         requestedAt: 'September 25, 2026, 3:00 PM',
@@ -165,6 +177,21 @@ const TEMPLATE_FIXTURES: { [K in TemplateId]: TemplateDataMap[K] } = {
         lockedAt: 'September 25, 2026, 3:00 PM',
         releaseAfter: 'October 2, 2026, 3:00 PM',
         cancelUrl: 'https://learncard.app/recovery/cancel?token=abc123',
+    },
+    'escrow-pin-sign-in': {
+        signedInAt: 'October 2, 2026, 3:00 PM',
+        secureUrl: 'https://learncard.app/account/secure',
+    },
+    'account-secured': {
+        securedAt: 'October 2, 2026, 3:00 PM',
+    },
+    'escrow-reset-started': {
+        requestedAt: 'September 25, 2026, 3:00 PM',
+        releaseAfter: 'October 2, 2026, 3:00 PM',
+    },
+    'sign-in-email-changed': {
+        changedAt: 'November 20, 2026, 3:00 PM',
+        maskedEmail: 'p*******@example.com',
     },
 };
 
@@ -552,6 +579,179 @@ describe('renderEmail — escrow hold lifecycle', () => {
         expect(html).not.toContain('undefined');
     });
 
+    it('escrow-pin-sign-in includes the sign-in date and the secure-account link', async () => {
+        const data = TEMPLATE_FIXTURES['escrow-pin-sign-in'];
+        const { html, text, subject } = await renderEmail(
+            'escrow-pin-sign-in',
+            DEFAULT_BRANDING,
+            data
+        );
+
+        expect(html).toContain(data.signedInAt);
+        expect(html).toContain(data.secureUrl);
+        expect(text).toContain('Not you? Secure your account.');
+        expect(text).toContain('Secure my account');
+        expect(subject).toBe('New device signed in with your PIN');
+        assertNoJargon(html);
+        assertNoJargon(text);
+        assertNoJargon(subject);
+    });
+
+    it('escrow-pin-sign-in formats the ISO timestamp lca-api sends, per locale', async () => {
+        const iso = '2026-11-02T15:04:05.123Z';
+        const en = await renderEmail('escrow-pin-sign-in', DEFAULT_BRANDING, {
+            signedInAt: iso,
+            secureUrl: 'https://learncard.app/account/secure',
+        });
+        const fr = await renderEmail(
+            'escrow-pin-sign-in',
+            DEFAULT_BRANDING,
+            { signedInAt: iso, secureUrl: 'https://learncard.app/account/secure' },
+            'fr'
+        );
+
+        expect(en.text).not.toContain(iso);
+        expect(en.text).toContain('November 2, 2026');
+        expect(en.text).toContain('UTC');
+        expect(fr.text).toContain('2 novembre 2026');
+    });
+
+    it('escrow-pin-sign-in carries tenant branding', async () => {
+        const { html } = await renderEmail('escrow-pin-sign-in', VETPASS_BRANDING, {
+            signedInAt: 'October 2, 2026, 3:00 PM',
+            secureUrl: 'https://vetpass.app/account/secure',
+        });
+
+        expect(html).toContain('VetPass');
+        expect(html).toContain('https://vetpass.app/account/secure');
+    });
+
+    it('account-secured works for an owner who did not do it (no secure link, support first)', async () => {
+        const data = TEMPLATE_FIXTURES['account-secured'];
+        const { html, text, subject } = await renderEmail(
+            'account-secured',
+            DEFAULT_BRANDING,
+            data
+        );
+
+        expect(html).toContain(data.securedAt);
+        expect(subject).toBe('Other devices were signed out of your account');
+        // The owner's login may be gone, so the notice must not depend on the in-app action.
+        expect(html).not.toContain('/account/secure');
+        expect(text).toContain('your own sign-in may have been removed');
+        // The revoke reset every recovery method and removed automatic recovery, so the
+        // lost-login path is not offered as the way back; support is.
+        expect(text).toContain('reset its recovery methods');
+        expect(text).not.toContain('I lost access to my school email or login');
+        expect(text).toContain(`Contact ${DEFAULT_BRANDING.supportEmail} right away`);
+        expect(html).toContain(`href="${DEFAULT_BRANDING.appUrl}"`);
+        assertNoJargon(html);
+        assertNoJargon(text);
+        assertNoJargon(subject);
+    });
+
+    it('account-secured formats the ISO timestamp lca-api sends, per locale', async () => {
+        const iso = '2026-11-02T15:04:05.123Z';
+        const en = await renderEmail('account-secured', DEFAULT_BRANDING, { securedAt: iso });
+        const es = await renderEmail('account-secured', DEFAULT_BRANDING, { securedAt: iso }, 'es');
+
+        expect(en.text).not.toContain(iso);
+        expect(en.text).toContain('November 2, 2026');
+        expect(en.text).toContain('UTC');
+        expect(es.text).toContain('2 de noviembre de 2026');
+        expect(es.subject).not.toBe(en.subject);
+    });
+
+    it('account-secured carries tenant branding and the tenant support address', async () => {
+        const { html, text } = await renderEmail('account-secured', VETPASS_BRANDING, {
+            securedAt: 'October 2, 2026, 3:00 PM',
+        });
+
+        expect(html).toContain('VetPass');
+        expect(text).toContain(`Contact ${VETPASS_BRANDING.supportEmail} right away`);
+        expect(html).toContain(`href="${VETPASS_BRANDING.appUrl}"`);
+        expect(text).not.toContain(DEFAULT_BRANDING.supportEmail);
+    });
+
+    it('account-secured points to the organization when the tenant has no support address', async () => {
+        const { text } = await renderEmail(
+            'account-secured',
+            { ...DEFAULT_BRANDING, supportEmail: '' },
+            TEMPLATE_FIXTURES['account-secured']
+        );
+
+        expect(text).not.toContain('Contact  right away');
+        expect(text).toContain(
+            `Contact the organization that gave you access to ${DEFAULT_BRANDING.brandName} right away`
+        );
+        expect(text).not.toContain('I lost access to my school email or login');
+    });
+
+    it('escrow-reset-started tells the school address without a cancel link (LC-2409)', async () => {
+        const iso = {
+            requestedAt: '2026-11-19T15:00:00.000Z',
+            releaseAfter: '2026-11-26T15:00:00.000Z',
+        };
+        const { html, text, subject } = await renderEmail(
+            'escrow-reset-started',
+            DEFAULT_BRANDING,
+            iso
+        );
+
+        expect(subject).toBe('A PIN reset was started on your account');
+        expect(text).toContain('November 19, 2026');
+        expect(text).toContain('November 26, 2026');
+        expect(text).toContain('school email');
+        // A recycled or shared school inbox must not be able to cancel the owner's reset.
+        expect(html).not.toContain('/recovery/cancel');
+        expect(text).toContain(`contact ${DEFAULT_BRANDING.supportEmail} right away`);
+        assertNoJargon(html);
+        assertNoJargon(text);
+        assertNoJargon(subject);
+
+        const fallback = await renderEmail(
+            'escrow-reset-started',
+            { ...DEFAULT_BRANDING, supportEmail: '' },
+            iso
+        );
+        expect(fallback.text).toContain(
+            `contact the organization that gave you access to ${DEFAULT_BRANDING.brandName}`
+        );
+    });
+
+    it('sign-in-email-changed names the masked new address and sends the reader to the school (LC-2409)', async () => {
+        const { html, text, subject } = await renderEmail(
+            'sign-in-email-changed',
+            DEFAULT_BRANDING,
+            {
+                changedAt: '2026-11-20T15:00:00.000Z',
+                maskedEmail: 'p*******@example.com',
+            }
+        );
+
+        expect(subject).toBe('Your sign-in email was changed');
+        expect(text).toContain('November 20, 2026');
+        expect(text).toContain('was changed to p*******@example.com');
+        expect(text).toContain('sign in with your school account');
+        expect(text).toContain(
+            `contact your school or ${DEFAULT_BRANDING.supportEmail} right away`
+        );
+        // No link: the reader acts through their school sign-in, not this email.
+        expect(html).not.toContain('/recovery/cancel');
+        assertNoJargon(html);
+        assertNoJargon(text);
+        assertNoJargon(subject);
+
+        const noAddress = await renderEmail(
+            'sign-in-email-changed',
+            { ...DEFAULT_BRANDING, supportEmail: '' },
+            { changedAt: '2026-11-20T15:00:00.000Z' }
+        );
+        expect(noAddress.text).toContain('account was changed.');
+        expect(noAddress.text).not.toContain('undefined');
+        expect(noAddress.text).toContain('contact your school right away');
+    });
+
     it('all escrow hold templates include the "This wasn\'t me" cancel CTA when a cancel URL is present', async () => {
         const started = await renderEmail(
             'escrow-hold-started',
@@ -744,5 +944,74 @@ describe('renderEmail — edge cases', () => {
         });
 
         expect(html).toContain('no-recipient-token');
+    });
+});
+
+describe('announcement', () => {
+    it('omits the button and fallback in HTML and text when no campaign destination exists', async () => {
+        const { ctaUrl, ...content } = TEMPLATE_FIXTURES.announcement;
+        const data = { ...content, ctaLabel: 'Unique campaign action' };
+        const { html, text } = await renderEmail('announcement', VETPASS_BRANDING, data);
+        for (const output of [html, text]) {
+            expect(output).not.toContain(ctaUrl);
+            expect(output).not.toContain(data.ctaLabel);
+            expect(output).not.toContain('/m/');
+            expect(output).toContain(data.body);
+            expect(output).toContain(data.unsubscribeUrl);
+        }
+    });
+
+    it('renders escaped authored copy, CTA and unsubscribe in HTML and text', async () => {
+        const data = {
+            ...TEMPLATE_FIXTURES.announcement,
+            body: '<script>alert(1)</script>\nSecond line',
+        };
+        const { html, text, subject } = await renderEmail('announcement', VETPASS_BRANDING, data);
+        expect(subject).toBe(data.title);
+        expect(html).toContain('VetPass');
+        expect(html).not.toContain('<script>alert');
+        expect(html).toContain('&lt;script&gt;');
+        for (const output of [html, text]) {
+            expect(output).toContain(data.ctaUrl);
+            expect(output).toContain(data.unsubscribeUrl);
+            expect(output).toContain('Second line');
+        }
+    });
+});
+
+describe('renderEmail — contract-request-invite', () => {
+    const data = TEMPLATE_FIXTURES['contract-request-invite'];
+
+    it('names both parties and links to the app', async () => {
+        const { html, text, subject } = await renderEmail(
+            'contract-request-invite',
+            DEFAULT_BRANDING,
+            data
+        );
+        expect(subject).toBe('Hire Heroes USA would like to connect you with Hiring Our Heroes');
+        expect(html).toContain('https://learncard.app');
+        expect(text).toContain('Hire Heroes USA');
+        expect(text).toContain('Hiring Our Heroes');
+        expect(text).toContain('Review request');
+    });
+
+    it('uses neutral wording when a name is missing', async () => {
+        const { text, subject } = await renderEmail('contract-request-invite', DEFAULT_BRANDING, {
+            inviteUrl: 'https://learncard.app',
+            referrer: { name: 'Hire Heroes USA' },
+        });
+        expect(subject).toBe('You have a new connection request');
+        expect(text).not.toContain('Hire Heroes USA');
+    });
+
+    it('renders in Spanish', async () => {
+        const { subject, text } = await renderEmail(
+            'contract-request-invite',
+            DEFAULT_BRANDING,
+            data,
+            'es'
+        );
+        expect(subject).toBe('Hire Heroes USA quiere conectarte con Hiring Our Heroes');
+        expect(text).toContain('Revisar solicitud');
     });
 });

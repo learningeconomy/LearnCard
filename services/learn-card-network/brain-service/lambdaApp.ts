@@ -13,19 +13,25 @@ import app from './src/openapi';
 import skillsViewerApp from './src/skills-viewer';
 import statusListsApp from './src/status-lists';
 import credentialRefreshApp from './src/credential-refresh';
+import campaignUnsubscribeApp from './src/campaign-unsubscribe';
 import { appRouter, createContext } from './src/app';
+import { createHcpAuthApp, hcpLambdaRequest } from './src/hcp';
+import { getRecognitionOAuthServer } from './src/recognition/oauth/runtime';
 import { publicShareLinkCacheControlHeaders } from './src/routes';
 import { deliverQueuedNotification } from './src/helpers/notificationQueue.helpers';
+import { processCampaignDispatchJob } from './src/helpers/campaign-queue.helpers';
 import { startSkillEmbeddingBackfill } from './src/helpers/skill-embedding.helpers';
 import { createOpenApiAwsLambdaHandler } from './src/helpers/shim';
 import {
-    handleTrpcError,
+    createTrpcErrorHandler,
     sentryBeforeSend,
     getTracesSampleRate,
 } from './src/helpers/sentry.helpers';
 import { environment } from './src/config/environment';
 import { toServerlessApplication } from './src/helpers/serverlessApplication';
 import { runInboxMaintenance } from './src/helpers/inbox-maintenance.helpers';
+import { purgeExpiredIntegrationEvents } from './src/helpers/integration-events.helpers';
+import { expireContractRequestInvites } from './src/helpers/contract-request-invites.helpers';
 import {
     inboxBatchResponseMeta,
     withInboxBatchBodyLimit,
@@ -48,6 +54,8 @@ startSkillEmbeddingBackfill().catch(err =>
     console.error('Skill embedding backfill startup error:', err)
 );
 
+const handleTrpcError = createTrpcErrorHandler(Object.keys(appRouter._def.procedures));
+
 export const swaggerUiHandler = serverlessHttp(toServerlessApplication(app), {
     basePath: '/docs',
 });
@@ -64,6 +72,36 @@ export const credentialRefreshHandler: typeof credentialRefreshProxy = async (ev
     return credentialRefreshProxy(event, context);
 };
 
+// LC-2464: HCP OAuth AS + MCP for auth.<tenant> hosts. Built on first request so a bad
+// HCP config fails that function's requests, not every handler's cold start.
+let hcpAuthProxy: ReturnType<typeof serverlessHttp> | undefined;
+export const hcpAuthHandler: ReturnType<typeof serverlessHttp> = async (event, context) => {
+    hcpAuthProxy ??= serverlessHttp(createHcpAuthApp(), { request: hcpLambdaRequest });
+    return hcpAuthProxy(event, context);
+};
+
+let recognitionOAuthProxy: ReturnType<typeof serverlessHttp> | undefined;
+export const recognitionOAuthHandler: ReturnType<typeof serverlessHttp> = async (
+    event,
+    context
+) => {
+    const oauth = getRecognitionOAuthServer();
+    if (!oauth) return { statusCode: 404, body: '' };
+    recognitionOAuthProxy ??= serverlessHttp(oauth.app);
+    return recognitionOAuthProxy(event, context);
+};
+
+const campaignUnsubscribeProxy = serverlessHttp(
+    toServerlessApplication(campaignUnsubscribeApp.server)
+);
+export const campaignUnsubscribeHandler: typeof campaignUnsubscribeProxy = async (
+    event,
+    context
+) => {
+    await campaignUnsubscribeApp.ready();
+    return campaignUnsubscribeProxy(event, context);
+};
+
 export const _openApiHandler = createOpenApiAwsLambdaHandler({
     router: appRouter,
     responseMeta: meta => {
@@ -73,6 +111,7 @@ export const _openApiHandler = createOpenApiAwsLambdaHandler({
                 'Access-Control-Allow-Origin': '*',
                 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
                 'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+                'Access-Control-Expose-Headers': 'X-Request-Id',
                 ...publicShareLinkCacheControlHeaders(meta.paths),
             },
         };
@@ -93,6 +132,7 @@ export const _trpcHandler = withInboxBatchBodyLimit(
                     'Access-Control-Allow-Origin': '*',
                     'Access-Control-Allow-Methods': '*',
                     'Access-Control-Allow-Headers': 'authorization',
+                    'Access-Control-Expose-Headers': 'X-Request-Id',
                     ...publicShareLinkCacheControlHeaders(paths),
                 },
             };
@@ -110,6 +150,8 @@ export const openApiHandler = Sentry.AWSLambda.wrapHandler(
                     'Access-Control-Allow-Origin': '*',
                     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
                     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+                    'Access-Control-Expose-Headers': 'X-Request-Id',
+                    'X-Request-Id': event.requestContext.requestId,
                 },
             };
         }
@@ -127,11 +169,21 @@ export const trpcHandler = Sentry.AWSLambda.wrapHandler(
                     'Access-Control-Allow-Origin': '*',
                     'Access-Control-Allow-Headers': '*',
                     'Access-Control-Allow-Methods': '*',
+                    'Access-Control-Expose-Headers': 'X-Request-Id',
+                    'X-Request-Id': event.requestContext.requestId,
                 },
             };
         }
 
-        return _trpcHandler(event, context);
+        const result = await _trpcHandler(event, context);
+        return {
+            ...result,
+            headers: {
+                ...result.headers,
+                'Access-Control-Expose-Headers': 'X-Request-Id',
+                'X-Request-Id': event.requestContext.requestId,
+            },
+        };
     }
 );
 
@@ -197,7 +249,30 @@ export const notificationsWorker: SQSHandler = Sentry.AWSLambda.wrapHandler(asyn
     } satisfies SQSBatchResponse;
 });
 
+export const campaignDispatchWorker: SQSHandler = Sentry.AWSLambda.wrapHandler(async event => {
+    // batchSize=1; throwing lets SQS apply the construct's retry/DLQ policy.
+    for (const record of event.Records) {
+        await processCampaignDispatchJob(JSON.parse(record.body));
+    }
+});
+
 export const inboxMaintenanceHandler = Sentry.AWSLambda.wrapHandler(async (): Promise<void> => {
+    // Daily retention for the integration change feed. It must not block inbox maintenance.
+    try {
+        const purged = await purgeExpiredIntegrationEvents({ limit: 500, budgetMs: 120_000 });
+        console.log('Integration event retention completed', purged);
+    } catch {
+        console.warn('integration_events: purge_pending');
+    }
+
     const counts = await runInboxMaintenance();
     console.log('Universal Inbox maintenance completed', counts);
+
+    // Same daily schedule. A failure here must not fail the inbox maintenance run.
+    try {
+        const expired = await expireContractRequestInvites();
+        console.log('Contract request invite expiry completed', { expired });
+    } catch {
+        console.warn('contract_request_invite: expiry_pending');
+    }
 });

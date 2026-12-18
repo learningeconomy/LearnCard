@@ -4,6 +4,21 @@ on:
     push:
         branches:
             - main
+    # The separate recovery workflow calls the same deployment path with a
+    # production-only bundle override. Ordinary dispatches do not expose it.
+    # Remaining github.event.inputs references read the caller's dispatch inputs;
+    # avoid adding service or publishing input names to the recovery workflow.
+    workflow_call:
+        inputs:
+            target-environment:
+                type: string
+                required: true
+            deploy-frontend:
+                type: boolean
+                required: true
+            capgo-bundle-version:
+                type: string
+                required: true
     workflow_dispatch:
         inputs:
             # Environment selection
@@ -17,6 +32,8 @@ on:
                     - production
                     - scouts
                     - scouts-staging
+                    - vetpass
+                    - vetpass-staging
             # Component selection - which things to deploy
             deploy-brain-service:
                 description: 'Deploy Brain Service (Network API)'
@@ -38,13 +55,18 @@ on:
                 required: false
                 default: false
                 type: boolean
-            capgo-bundle-version:
-                description: 'LearnCard production frontend recovery only: <current package version>-recovery.N (unused N). Preserves future release versions; must satisfy native/channel update rules.'
-                required: false
-                default: ''
-                type: string
             deploy-ai-agent:
                 description: 'Deploy AI Agent (ECS + Trigger.dev)'
+                required: false
+                default: false
+                type: boolean
+            deploy-ai-passport-backend:
+                description: 'Deploy AI Passport Backend (Fly; staging or production only)'
+                required: false
+                default: false
+                type: boolean
+            deploy-ai-passport-mcp:
+                description: 'Deploy AI Passport MCP server (Fly; staging or production only)'
                 required: false
                 default: false
                 type: boolean
@@ -77,9 +99,17 @@ jobs:
     determine-affected:
         name: Determine Affected Projects
         runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            actions: read
         outputs:
             affected: ${{ steps.affected.outputs.affected }}
-            is_release: ${{ steps.check_release.outputs.is_release }}
+            base: ${{ steps.range.outputs.base }}
+            head: ${{ steps.range.outputs.head }}
+            tests_reused: ${{ steps.test-proof.outputs.reused || 'false' }}
+            reused_test_projects: ${{ steps.test-proof.outputs.projects || '' }}
+            # always()-based publishers must not run after range selection fails.
+            is_release: ${{ job.status == 'success' && steps.check_release.outputs.is_release || 'false' }}
             is_manual: ${{ steps.check_manual.outputs.is_manual }}
             # For production releases, check which services have version changes
             brain_service_changed: ${{ steps.check_versions.outputs.brain_service_changed }}
@@ -88,6 +118,16 @@ jobs:
             ai_agent_changed: ${{ steps.check_versions.outputs.ai_agent_changed }}
             lca_app_changed: ${{ steps.check_versions.outputs.lca_app_changed }}
             native_plugin_changed: ${{ steps.check_versions.outputs.native_plugin_changed }}
+            aip_backend_changed: ${{ steps.check_versions.outputs.aip_backend_changed }}
+            # AI Passport legs are computed separately (aip-env) so they can't disturb the
+            # LearnCard/ScoutPass matrices above.
+            aip_backend_deployment_matrix: ${{ steps.aip-env.outputs.aip_backend_deployment_matrix }}
+            aip_backend_matrix_has_legs: ${{ steps.aip-env.outputs.aip_backend_matrix_has_legs }}
+            aip_mcp_deployment_matrix: ${{ steps.mcp-env.outputs.aip_mcp_deployment_matrix }}
+            aip_mcp_matrix_has_legs: ${{ steps.mcp-env.outputs.aip_mcp_matrix_has_legs }}
+            # MCP staging is its own job (deploy-ai-passport-mcp-staging), so the production
+            # matrix above can never select it.
+            mcp_staging_deploy: ${{ steps.mcp-staging-env.outputs.mcp_staging_deploy }}
             # Dynamic environment names
             # target_frontend_env is only consumed by publish-native-apps (fastlane);
             # Netlify/CapGo deploys fan out over frontend_deployment_matrix instead.
@@ -95,15 +135,15 @@ jobs:
             service_deployment_matrix: ${{ steps.set-env.outputs.service_deployment_matrix }}
             frontend_deployment_matrix: ${{ steps.set-env.outputs.frontend_deployment_matrix }}
             frontend_matrix_has_legs: ${{ steps.set-env.outputs.frontend_matrix_has_legs }}
+            native_plugin_needed: ${{ steps.native-plugin.outputs.needed }}
         steps:
-            # Recovery validation needs only the checkout; ordinary manual runs still skip it.
             - name: Checkout Repo
               if: github.event_name != 'workflow_dispatch' || inputs.capgo-bundle-version != ''
               uses: actions/checkout@v7
               with:
                   fetch-depth: 0
 
-            # Validate before any service or frontend deployment can start.
+            # Fail before any deployments if the recovery override is invalid.
             - name: Validate CapGo recovery input
               if: inputs.capgo-bundle-version != ''
               env:
@@ -112,7 +152,6 @@ jobs:
                   DEPLOY_FRONTEND: ${{ inputs.deploy-frontend }}
               run: node scripts/validate-capgo-recovery-version.mjs
 
-            # Set deployment flags only after recovery input validation succeeds.
             - name: Check if this is a manual dispatch
               id: check_manual
               run: |
@@ -140,6 +179,32 @@ jobs:
               if: github.event_name != 'workflow_dispatch'
               run: git fetch --no-tags --prune origin main
 
+            - name: Select last successful deployment range
+              if: github.event_name != 'workflow_dispatch'
+              id: range
+              uses: actions/github-script@v8
+              env:
+                  IS_RELEASE: ${{ steps.check_release.outputs.is_release }}
+              with:
+                  # Retry transient API failures before using the conservative fallback.
+                  retries: 3
+                  script: |
+                      const { resolveDeployRange } = require('./scripts/resolve-deploy-range.cjs');
+                      const range = await resolveDeployRange({
+                        github,
+                        repo: context.repo,
+                        head: context.sha,
+                        runId: context.runId,
+                        release: process.env.IS_RELEASE === 'true',
+                        warn: message => core.warning(message),
+                      });
+                      core.setOutput('base', range.base);
+                      core.setOutput('head', range.head);
+                      await core.summary.addHeading('Deployment comparison range').addTable([
+                        [{ data: 'Field', header: true }, { data: 'Value', header: true }],
+                        ...Object.entries(range).map(([key, value]) => [key, value]),
+                      ]).write();
+
             - name: Use Composite Setup Action
               if: github.event_name != 'workflow_dispatch'
               uses: ./.github/actions/setup
@@ -147,65 +212,63 @@ jobs:
             - name: Get Affected List
               if: github.event_name != 'workflow_dispatch'
               id: affected
+              env:
+                  NX_BASE: ${{ steps.range.outputs.base }}
+                  NX_HEAD: ${{ steps.range.outputs.head }}
               run: |
                   set -o pipefail
-                  affected="$(bunx nx show projects --affected --base=HEAD~1 --head=HEAD | paste -sd, -)"
+                  affected="$(bunx nx show projects --affected --base="$NX_BASE" --head="$NX_HEAD" | paste -sd, -)"
                   echo "affected=$affected" >> "$GITHUB_OUTPUT"
                   echo "Affected projects: $affected"
+
+            - name: Check merge-queue test proof
+              id: test-proof
+              if: github.event_name == 'push' && steps.check_release.outputs.is_release != 'true' && steps.affected.outputs.affected != ''
+              uses: actions/github-script@v8
+              env:
+                  NX_BASE: ${{ steps.range.outputs.base }}
+                  NX_HEAD: ${{ steps.range.outputs.head }}
+              with:
+                  retries: 0
+                  script: |
+                      const { execFileSync } = require('node:child_process');
+                      const fs = require('node:fs');
+                      const path = require('node:path');
+                      let result = { reused: false, reason: 'selection-unavailable' };
+                      try {
+                        const file = path.join(process.env.RUNNER_TEMP, 'deploy-test-selection.json');
+                        execFileSync('bunx', ['nx', 'affected', '--target=test', `--base=${process.env.NX_BASE}`, `--head=${process.env.NX_HEAD}`, `--graph=${file}`], { timeout: 20000, maxBuffer: 1024 * 1024 });
+                        const { resolveReuse } = require('./scripts/deploy-test-proof.cjs');
+                        result = await resolveReuse({ github, repo: context.repo,
+                          repositoryId: context.payload.repository.id,
+                          base: process.env.NX_BASE, head: process.env.NX_HEAD,
+                          graph: JSON.parse(fs.readFileSync(file, 'utf8')) });
+                      } catch {
+                        // Optional evidence lookup cannot replace the fallback test gate.
+                      }
+                      core.setOutput('reused', String(result.reused));
+                      core.setOutput('projects', result.reused ? '' : (result.projects || []).join(','));
+                      try {
+                        await core.summary.addHeading('Deploy test reuse').addCodeBlock(JSON.stringify(result, null, 2)).write();
+                      } catch {
+                        core.warning('Deploy test-reuse summary unavailable.');
+                      }
 
             - name: Check version changes for release
               if: github.event_name != 'workflow_dispatch'
               id: check_versions
+              env:
+                  NX_BASE: ${{ steps.range.outputs.base }}
+                  NX_HEAD: ${{ steps.range.outputs.head }}
               run: |
-                  # Check which packages had version changes in this commit
-                  CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD)
-
-                  if echo "$CHANGED_FILES" | grep -q "services/learn-card-network/brain-service/package.json"; then
-                    echo "brain_service_changed=true" >> $GITHUB_OUTPUT
-                    echo "Brain service version changed"
-                  else
-                    echo "brain_service_changed=false" >> $GITHUB_OUTPUT
-                  fi
-
-                  if echo "$CHANGED_FILES" | grep -q "services/learn-card-network/learn-cloud-service/package.json"; then
-                    echo "learn_cloud_changed=true" >> $GITHUB_OUTPUT
-                    echo "LearnCloud version changed"
-                  else
-                    echo "learn_cloud_changed=false" >> $GITHUB_OUTPUT
-                  fi
-
-                  if echo "$CHANGED_FILES" | grep -q "services/learn-card-network/lca-api/package.json"; then
-                    echo "lca_api_changed=true" >> $GITHUB_OUTPUT
-                    echo "LCA API version changed"
-                  else
-                    echo "lca_api_changed=false" >> $GITHUB_OUTPUT
-                  fi
-
-                  if echo "$CHANGED_FILES" | grep -q "services/learn-card-network/ai-agent/package.json"; then
-                    echo "ai_agent_changed=true" >> $GITHUB_OUTPUT
-                    echo "AI Agent service version changed"
-                  else
-                    echo "ai_agent_changed=false" >> $GITHUB_OUTPUT
-                  fi
-
-                  if echo "$CHANGED_FILES" | grep -q "apps/learn-card-app/package.json"; then
-                    echo "lca_app_changed=true" >> $GITHUB_OUTPUT
-                    echo "LearnCard App version changed"
-                  else
-                    echo "lca_app_changed=false" >> $GITHUB_OUTPUT
-                  fi
-
-                  if echo "$CHANGED_FILES" | grep -qE "packages/plugins/didkit-plugin-node/(native|src)/"; then
-                    echo "native_plugin_changed=true" >> $GITHUB_OUTPUT
-                    echo "Native DIDKit plugin changed - will wait for prebuilds"
-                  else
-                    echo "native_plugin_changed=false" >> $GITHUB_OUTPUT
-                  fi
+                  # A package-file edit alone is not a version bump.
+                  node scripts/resolve-deploy-range.cjs changes "$NX_BASE" "$NX_HEAD"
 
             - name: Determine Deployment Environments
               id: set-env
               run: |
-                  LC_STAGING='{"name":"LearnCard Staging","brain_env":"learn-cloud-network-api-staging","cloud_env":"learn-cloud-storage-api-staging","lca_api_env":"learn-card-app-api-staging"}'
+                  # hcp_oauth turns on the brain's HCP OAuth AS (HCP_OAUTH_DEPLOYMENT). Official LearnCard staging only.
+                  LC_STAGING='{"name":"LearnCard Staging","brain_env":"learn-cloud-network-api-staging","cloud_env":"learn-cloud-storage-api-staging","lca_api_env":"learn-card-app-api-staging","hcp_oauth":"learncard-staging"}'
                   LC_PRODUCTION='{"name":"LearnCard Production","brain_env":"learn-cloud-network-api-production","cloud_env":"learn-cloud-storage-api-production","lca_api_env":"learn-card-app-api-production"}'
                   # tenant selects the services' config.<tenant>.<stage>.json; LearnCard is the default.
                   SCOUTS_STAGING='{"tenant":"scouts","name":"ScoutPass Staging","brain_env":"scout-network-api-staging","cloud_env":"scout-storage-api-staging","lca_api_env":"scout-app-api-staging"}'
@@ -220,6 +283,21 @@ jobs:
                   LC_FE_PRODUCTION='{"name":"LearnCard Production","environment":"learn-card-app-production","capgo":true}'
                   SCOUTS_FE_STAGING='{"name":"ScoutPass Staging","environment":"scout-app-staging","capgo":false,"stage":"staging"}'
                   SCOUTS_FE_PRODUCTION='{"name":"ScoutPass Production","environment":"scout-app-production","capgo":true,"stage":"production"}'
+                  # VetPass is a learn-card-app tenant on the LearnCard network services, so it
+                  # has frontend legs only (no service legs). Automatic runs ship it alongside
+                  # LearnCard (staging on affected main pushes, production on releases); manual
+                  # runs deploy it alone via the 'vetpass' / 'vetpass-staging' targets, like
+                  # ScoutPass. TENANT/STAGE come from the GitHub Environment. No CapGo: VetPass
+                  # has no OTA channel.
+                  VETPASS_FE_STAGING='{"name":"VetPass Staging","environment":"vetpass-app-staging","capgo":false}'
+                  VETPASS_FE_PRODUCTION='{"name":"VetPass Production","environment":"vetpass-app-production","capgo":false}'
+                  # Ride-along variants for automatic runs. tenant_leg=true makes the leg
+                  # continue-on-error, so a VetPass failure can't fail deploy-frontend's aggregate
+                  # result, which gates LearnCard native publishing, the production smoketest and
+                  # Jira tagging. A failing ride-along leg alerts Slack itself. Manual VetPass
+                  # dispatches use the plain legs, so their failure fails the run.
+                  VETPASS_FE_STAGING_RIDEALONG="${VETPASS_FE_STAGING%\}},\"tenant_leg\":true}"
+                  VETPASS_FE_PRODUCTION_RIDEALONG="${VETPASS_FE_PRODUCTION%\}},\"tenant_leg\":true}"
 
                   set_service_matrix() {
                     local legs
@@ -244,15 +322,29 @@ jobs:
                     tr ',' '\n' <<< "$AFFECTED" | grep -qx "$1"
                   }
 
-                  if [[ "${{ github.event_name }}" == 'workflow_dispatch' && "${{ github.event.inputs.target-environment }}" == 'scouts' ]]; then
+                  if [[ "${{ github.event_name }}" == 'workflow_dispatch' && ("${{ inputs.target-environment }}" == 'vetpass' || "${{ inputs.target-environment }}" == 'vetpass-staging') ]]; then
+                    # VetPass runs on the LearnCard services; deploy those via 'staging'/'production'.
+                    if [[ "${{ github.event.inputs.deploy-brain-service }}" == 'true' || "${{ github.event.inputs.deploy-learn-cloud }}" == 'true' || "${{ github.event.inputs.deploy-lca-api }}" == 'true' ]]; then
+                      echo "::error::VetPass has no services of its own (it uses LearnCard's). Untick the service boxes, or dispatch 'staging'/'production' to deploy LearnCard services."
+                      exit 1
+                    fi
+                    set_service_matrix
+                    if [[ "${{ inputs.target-environment }}" == 'vetpass' ]]; then
+                      echo "frontend_env=vetpass-app-production" >> "$GITHUB_OUTPUT"
+                      set_frontend_matrix "$VETPASS_FE_PRODUCTION"
+                    else
+                      echo "frontend_env=vetpass-app-staging" >> "$GITHUB_OUTPUT"
+                      set_frontend_matrix "$VETPASS_FE_STAGING"
+                    fi
+                  elif [[ "${{ github.event_name }}" == 'workflow_dispatch' && "${{ inputs.target-environment }}" == 'scouts' ]]; then
                     echo "frontend_env=scout-app-production" >> "$GITHUB_OUTPUT"
                     set_service_matrix "$SCOUTS_PRODUCTION"
                     set_frontend_matrix "$SCOUTS_FE_PRODUCTION"
-                  elif [[ "${{ github.event_name }}" == 'workflow_dispatch' && "${{ github.event.inputs.target-environment }}" == 'scouts-staging' ]]; then
+                  elif [[ "${{ github.event_name }}" == 'workflow_dispatch' && "${{ inputs.target-environment }}" == 'scouts-staging' ]]; then
                     echo "frontend_env=scout-app-staging" >> "$GITHUB_OUTPUT"
                     set_service_matrix "$SCOUTS_STAGING"
                     set_frontend_matrix "$SCOUTS_FE_STAGING"
-                  elif [[ "${{ github.event_name }}" == 'workflow_dispatch' && "${{ github.event.inputs.target-environment }}" == 'production' ]]; then
+                  elif [[ "${{ github.event_name }}" == 'workflow_dispatch' && "${{ inputs.target-environment }}" == 'production' ]]; then
                     echo "frontend_env=learn-card-app-production" >> "$GITHUB_OUTPUT"
                     set_service_matrix "$LC_PRODUCTION"
                     set_frontend_matrix "$LC_FE_PRODUCTION"
@@ -266,7 +358,7 @@ jobs:
                     echo "frontend_env=learn-card-app-production" >> "$GITHUB_OUTPUT"
                     set_service_matrix "$LC_PRODUCTION"
                     if [[ "${{ steps.check_versions.outputs.lca_app_changed }}" == 'true' ]]; then
-                      set_frontend_matrix "$LC_FE_PRODUCTION"
+                      set_frontend_matrix "$LC_FE_PRODUCTION" "$VETPASS_FE_PRODUCTION_RIDEALONG"
                     else
                       set_frontend_matrix
                     fi
@@ -277,7 +369,7 @@ jobs:
                     # Netlify branch builds), only when their Nx project is affected.
                     FE_LEGS=()
                     if is_affected learn-card-app; then
-                      FE_LEGS+=("$LC_FE_STAGING")
+                      FE_LEGS+=("$LC_FE_STAGING" "$VETPASS_FE_STAGING_RIDEALONG")
                     fi
                     if is_affected scouts; then
                       FE_LEGS+=("$SCOUTS_FE_STAGING")
@@ -285,11 +377,240 @@ jobs:
                     set_frontend_matrix "${FE_LEGS[@]}"
                   fi
 
+            # Only the Lambda deploys (brain, LearnCloud, LCA API) ship the native addon.
+            # Tests don't need it: the services fall back to WASM (PR test.yml runs the
+            # same affected tests without it). Keep this in sync with those jobs' `if`s.
+            - name: Determine whether the native DIDKit plugin is needed
+              id: native-plugin
+              env:
+                  IS_MANUAL: ${{ steps.check_manual.outputs.is_manual }}
+                  IS_RELEASE: ${{ steps.check_release.outputs.is_release }}
+                  AFFECTED: ${{ steps.affected.outputs.affected }}
+                  MANUAL_SERVICES: ${{ github.event.inputs.deploy-brain-service }},${{ github.event.inputs.deploy-learn-cloud }},${{ github.event.inputs.deploy-lca-api }}
+                  RELEASE_SERVICES: ${{ steps.check_versions.outputs.brain_service_changed }},${{ steps.check_versions.outputs.learn_cloud_changed }},${{ steps.check_versions.outputs.lca_api_changed }}
+              run: |
+                  needed=false
+                  if [[ "$IS_MANUAL" == 'true' ]]; then
+                    [[ ",$MANUAL_SERVICES," == *,true,* ]] && needed=true
+                  elif [[ "$IS_RELEASE" == 'true' ]]; then
+                    [[ ",$RELEASE_SERVICES," == *,true,* ]] && needed=true
+                  else
+                    # Substring match, like the deploy jobs' contains().
+                    for project in network-brain-service learn-cloud-service lca-api-service; do
+                      [[ "$AFFECTED" == *"$project"* ]] && needed=true
+                    done
+                  fi
+                  echo "needed=$needed" >> "$GITHUB_OUTPUT"
+                  echo "Native DIDKit plugin needed: $needed"
+
+            # AI Passport backend deploys (Fly). Automatic legs need the repo var
+            # AIP_DEPLOY_ENABLED='true'. Production pins lca-backend only; ai-passport is retired.
+            # Manual dispatch ignores the var so ops can still ship staging or lca-backend.
+            - name: Determine AI Passport Deployments
+              id: aip-env
+              env:
+                  EVENT_NAME: ${{ github.event_name }}
+                  TARGET_ENVIRONMENT: ${{ inputs.target-environment }}
+                  DEPLOY_BACKEND: ${{ inputs.deploy-ai-passport-backend }}
+                  IS_RELEASE: ${{ steps.check_release.outputs.is_release }}
+                  BACKEND_CHANGED: ${{ steps.check_versions.outputs.aip_backend_changed }}
+                  AFFECTED: ${{ steps.affected.outputs.affected }}
+                  AIP_DEPLOY_ENABLED: ${{ vars.AIP_DEPLOY_ENABLED }}
+              run: |
+                  # Production pins lca-backend only; the ai-passport Fly app is retired.
+                  # Staging reads FLY_APP_NAME from its GitHub Environment.
+                  BE_STAGING='{"name":"AI Passport API Staging","environment":"ai-passport-api-staging","stage":"staging","fly_app":""}'
+                  BE_LCA_PRODUCTION='{"name":"LCA Backend Production","environment":"ai-passport-lca-backend-production","stage":"production","fly_app":"lca-backend"}'
+
+                  set_matrix() {
+                    local key="$1" legs
+                    shift
+                    legs=$(IFS=,; echo "$*")
+                    echo "${key}_deployment_matrix={\"include\":[${legs}]}" >> "$GITHUB_OUTPUT"
+                    if [[ -n "$legs" ]]; then
+                      echo "${key}_matrix_has_legs=true" >> "$GITHUB_OUTPUT"
+                    else
+                      echo "${key}_matrix_has_legs=false" >> "$GITHUB_OUTPUT"
+                    fi
+                  }
+
+                  # Exact match so a project whose name prefixes another can't false-match.
+                  is_affected() {
+                    tr ',' '\n' <<< "$AFFECTED" | grep -qx "$1"
+                  }
+
+                  BE_LEGS=()
+                  if [[ "$EVENT_NAME" == 'workflow_dispatch' ]]; then
+                    case "$TARGET_ENVIRONMENT" in
+                      staging)
+                        if [[ "$DEPLOY_BACKEND" == 'true' ]]; then
+                          BE_LEGS+=("$BE_STAGING")
+                        fi
+                        ;;
+                      production)
+                        if [[ "$DEPLOY_BACKEND" == 'true' ]]; then
+                          BE_LEGS+=("$BE_LCA_PRODUCTION")
+                        fi
+                        ;;
+                      *)
+                        if [[ "$DEPLOY_BACKEND" == 'true' ]]; then
+                          echo "::warning::AI Passport deploys only target staging or production; ignoring for $TARGET_ENVIRONMENT."
+                        fi
+                        ;;
+                    esac
+                  elif [[ "$AIP_DEPLOY_ENABLED" != 'true' ]]; then
+                    echo "Automatic AI Passport deploys are off (repo var AIP_DEPLOY_ENABLED != 'true')."
+                  elif [[ "$IS_RELEASE" == 'true' ]]; then
+                    if [[ "$BACKEND_CHANGED" == 'true' ]]; then
+                      BE_LEGS+=("$BE_LCA_PRODUCTION")
+                    fi
+                  else
+                    if is_affected ai-passport-backend; then
+                      BE_LEGS+=("$BE_STAGING")
+                    fi
+                  fi
+
+                  set_matrix aip_backend "${BE_LEGS[@]}"
+
+            # AI Passport MCP server, production (Fly). Separate from the API legs so the API can
+            # cut over without the MCP host. Automatic legs stay off until the repo var
+            # MCP_DEPLOY_ENABLED is 'true', so merging doesn't race whoever deploys mcp-learncard
+            # today. Manual dispatch ignores the var. Enabled automatic runs deploy every snapshot,
+            # independent of the general Deploy baseline (including flag-off successful runs).
+            # Staging is the separate deploy-ai-passport-mcp-staging job (mcp-staging-env below).
+            - name: Determine AI Passport MCP Deployments
+              id: mcp-env
+              env:
+                  EVENT_NAME: ${{ github.event_name }}
+                  TARGET_ENVIRONMENT: ${{ inputs.target-environment }}
+                  DEPLOY_MCP: ${{ inputs.deploy-ai-passport-mcp }}
+                  IS_RELEASE: ${{ steps.check_release.outputs.is_release }}
+                  MCP_DEPLOY_ENABLED: ${{ vars.MCP_DEPLOY_ENABLED }}
+              run: |
+                  MCP_PRODUCTION='{"name":"AI Passport MCP Production","environment":"ai-passport-mcp-production","stage":"production","fly_app":"mcp-learncard"}'
+
+                  LEGS=()
+                  if [[ "$EVENT_NAME" == 'workflow_dispatch' ]]; then
+                    if [[ "$DEPLOY_MCP" == 'true' ]]; then
+                      case "$TARGET_ENVIRONMENT" in
+                        staging) ;; # deploy-ai-passport-mcp-staging handles this target
+                        production) LEGS+=("$MCP_PRODUCTION") ;;
+                        *) echo "::warning::AI Passport MCP deploys only target staging or production; ignoring for $TARGET_ENVIRONMENT." ;;
+                      esac
+                    fi
+                  elif [[ "$MCP_DEPLOY_ENABLED" != 'true' ]]; then
+                    echo "Automatic AI Passport MCP deploys are off (repo var MCP_DEPLOY_ENABLED != 'true')."
+                  elif [[ "$IS_RELEASE" == 'true' ]]; then
+                    LEGS+=("$MCP_PRODUCTION")
+                  fi
+
+                  legs=$(IFS=,; echo "${LEGS[*]}")
+                  echo "aip_mcp_deployment_matrix={\"include\":[${legs}]}" >> "$GITHUB_OUTPUT"
+                  if [[ -n "$legs" ]]; then
+                    echo "aip_mcp_matrix_has_legs=true" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "aip_mcp_matrix_has_legs=false" >> "$GITHUB_OUTPUT"
+                  fi
+
+            # MCP staging keeps its own baseline: the last Deploy run where the staging job succeeded
+            # (scripts/resolve-mcp-staging-range.cjs). Only looked up when this run could deploy it.
+            - name: Select last successful MCP staging deployment range
+              id: mcp-staging-range
+              if: github.event_name != 'workflow_dispatch' && steps.check_release.outputs.is_release != 'true' && vars.MCP_STAGING_DEPLOY_ENABLED == 'true'
+              uses: actions/github-script@v8
+              with:
+                  retries: 3
+                  script: |
+                      const { resolveMcpStagingRange } = require('./scripts/resolve-mcp-staging-range.cjs');
+                      const range = await resolveMcpStagingRange({
+                        github,
+                        repo: context.repo,
+                        head: context.sha,
+                        runId: context.runId,
+                        warn: message => core.warning(message),
+                      });
+                      core.setOutput('base', range.base);
+                      core.setOutput('head', range.head);
+                      await core.summary.addHeading('MCP staging comparison range').addTable([
+                        [{ data: 'Field', header: true }, { data: 'Value', header: true }],
+                        ...Object.entries(range).map(([key, value]) => [key, value]),
+                      ]).write();
+
+            - name: Get MCP staging affected list
+              id: mcp-staging-affected
+              if: steps.mcp-staging-range.outcome == 'success'
+              env:
+                  NX_BASE: ${{ steps.mcp-staging-range.outputs.base }}
+                  NX_HEAD: ${{ steps.mcp-staging-range.outputs.head }}
+              run: |
+                  set -o pipefail
+                  affected="$(bunx nx show projects --affected --base="$NX_BASE" --head="$NX_HEAD" | paste -sd, -)"
+                  echo "affected=$affected" >> "$GITHUB_OUTPUT"
+                  echo "MCP staging affected projects: $affected"
+
+            # AI Passport MCP server, staging (Fly app mcp-learncard-staging), its own job. Automatic
+            # runs need the repo var MCP_STAGING_DEPLOY_ENABLED='true' (the production leg's
+            # MCP_DEPLOY_ENABLED stays separate, so enabling staging never enables production).
+            # A push deploys when Nx marks ai-passport-backend affected, the same signal the staging
+            # API leg uses (it covers src/, Dockerfile.mcp, fly.mcp.staging.toml and every workspace
+            # package the server imports), or when this workflow changed in the compared range.
+            # The range starts at the last Deploy run in which this job itself succeeded, not at the
+            # shared Deploy baseline, so changes merged while the switch was off still deploy later.
+            # Release commits skip it. Manual dispatch ignores the var.
+            - name: Determine AI Passport MCP Staging Deployment
+              id: mcp-staging-env
+              env:
+                  EVENT_NAME: ${{ github.event_name }}
+                  TARGET_ENVIRONMENT: ${{ inputs.target-environment }}
+                  DEPLOY_MCP: ${{ inputs.deploy-ai-passport-mcp }}
+                  IS_RELEASE: ${{ steps.check_release.outputs.is_release }}
+                  AFFECTED: ${{ steps.mcp-staging-affected.outputs.affected }}
+                  NX_BASE: ${{ steps.mcp-staging-range.outputs.base }}
+                  NX_HEAD: ${{ steps.mcp-staging-range.outputs.head }}
+                  MCP_STAGING_DEPLOY_ENABLED: ${{ vars.MCP_STAGING_DEPLOY_ENABLED }}
+              run: |
+                  # Exact match so a project whose name prefixes another can't false-match.
+                  is_affected() {
+                    tr ',' '\n' <<< "$AFFECTED" | grep -qx "$1"
+                  }
+
+                  deploy=false
+                  if [[ "$EVENT_NAME" == 'workflow_dispatch' ]]; then
+                    if [[ "$DEPLOY_MCP" == 'true' && "$TARGET_ENVIRONMENT" == 'staging' ]]; then
+                      deploy=true
+                    fi
+                  elif [[ "$MCP_STAGING_DEPLOY_ENABLED" != 'true' ]]; then
+                    echo "Automatic AI Passport MCP staging deploys are off (repo var MCP_STAGING_DEPLOY_ENABLED != 'true')."
+                  elif [[ "$IS_RELEASE" == 'true' ]]; then
+                    echo "Release commits don't deploy MCP staging."
+                  elif is_affected ai-passport-backend; then
+                    echo "ai-passport-backend is affected."
+                    deploy=true
+                  else
+                    # git diff --quiet exits 1 when the file differs and anything else when it can't
+                    # compare (bad base, shallow clone). A staging redeploy is idempotent, so when we
+                    # can't tell, deploy and say so rather than skip a change.
+                    rc=0
+                    git diff --quiet "$NX_BASE" "$NX_HEAD" -- .github/workflows/deploy.yml || rc=$?
+                    if [[ "$rc" == 0 ]]; then
+                      echo "Nothing the MCP staging image depends on changed."
+                    elif [[ "$rc" == 1 ]]; then
+                      echo "deploy.yml changed in $NX_BASE..$NX_HEAD."
+                      deploy=true
+                    else
+                      echo "::warning::Couldn't compare deploy.yml over $NX_BASE..$NX_HEAD (git exited $rc). Deploying MCP staging to be safe."
+                      deploy=true
+                    fi
+                  fi
+                  echo "mcp_staging_deploy=$deploy" >> "$GITHUB_OUTPUT"
+
     # ============================================================================
     # BUILD NATIVE PLUGIN (for Lambda deploys - Linux x64)
     # ============================================================================
     build-native-plugin:
         name: Build Native DIDKit Plugin
+        needs: [determine-affected]
+        if: needs.determine-affected.outputs.native_plugin_needed == 'true'
         runs-on: ubuntu-latest
         steps:
             - name: Checkout Repo
@@ -300,7 +621,7 @@ jobs:
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.2
+                  bun-version: 1.4.5
 
             - name: Setup Bun cache
               uses: actions/cache@v6
@@ -338,7 +659,7 @@ jobs:
                   strip -x *.node
 
             - name: Upload native binary
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: didkit-native-linux-x64
                   path: |
@@ -352,7 +673,7 @@ jobs:
     # ============================================================================
     test-affected:
         name: Test Affected Projects
-        needs: [determine-affected, build-native-plugin]
+        needs: [determine-affected]
         if: |
             needs.determine-affected.outputs.affected != '' &&
             needs.determine-affected.outputs.is_release != 'true' &&
@@ -360,36 +681,64 @@ jobs:
         runs-on: ubuntu-latest
         environment: ci-tests
         steps:
+            - name: Record reused queue tests
+              if: needs.determine-affected.outputs.tests_reused == 'true'
+              run: echo 'The exact deployment range passed audited queue tests; see Determine Affected Projects for proof.' >> "$GITHUB_STEP_SUMMARY"
+
             - name: Checkout Repo
+              if: needs.determine-affected.outputs.tests_reused != 'true'
               uses: actions/checkout@v7
               with:
                   fetch-depth: 0
 
-            - name: Download native plugin binary
-              uses: actions/download-artifact@v4
-              with:
-                  name: didkit-native-linux-x64
-                  path: packages/plugins/didkit-plugin-node
+            # Ensure the full-tree fallback also resolves in this runner's clone.
+            - name: Prepare full-tree comparison fallback
+              if: needs.determine-affected.outputs.tests_reused != 'true'
+              run: git hash-object -t tree -w --stdin </dev/null
 
             - name: Use Composite Setup Action
+              if: needs.determine-affected.outputs.tests_reused != 'true'
               uses: ./.github/actions/setup
 
             # Same as test.yml: install the escrow crates' pinned toolchain once, so
             # nx's parallel `cargo test` runs don't race to install it (rustfmt conflict).
             - name: Install pinned Rust toolchain
+              if: needs.determine-affected.outputs.tests_reused != 'true'
               working-directory: services/escrow-enclave-app
               run: rustup toolchain install
 
+            - name: Test retry reporting contract
+              if: needs.determine-affected.outputs.tests_reused != 'true'
+              run: node --test scripts/ci-test-retries/retry.test.cjs
+
             - name: Run tests
-              uses: nick-fields/retry@v2
-              with:
-                  # Matches test.yml; a large squash can make most projects affected.
-                  timeout_minutes: 20
-                  max_attempts: 3
-                  command: bunx nx affected --target=test --base=HEAD~1 --head=HEAD
+              if: needs.determine-affected.outputs.tests_reused != 'true'
+              id: tests
+              # Match the PR test budget: the same full affected graph can run
+              # considerably slower on some hosted runners.
+              timeout-minutes: 25
+              run: |
+                  args=(--target=test --base="$NX_BASE" --head="$NX_HEAD" --output-style=stream)
+                  if [[ -n "$REUSED_TEST_PROJECTS" ]]; then
+                    echo "Reusing verified queue tests for: $REUSED_TEST_PROJECTS" >> "$GITHUB_STEP_SUMMARY"
+                    args+=(--exclude="$REUSED_TEST_PROJECTS")
+                  fi
+                  bunx nx affected "${args[@]}"
               env:
-                  SEED: ${{ secrets.SEED }}
-                  LEARN_CLOUD_SEED: ${{ secrets.LEARN_CLOUD_SEED }}
+                  REUSED_TEST_PROJECTS: ${{ needs.determine-affected.outputs.reused_test_projects }}
+                  LC_CI_TEST_RETRY: '1'
+                  LC_CI_TEST_REPORT_DIR: ${{ runner.temp }}/learncard-ci-test-reports
+                  NX_BASE: ${{ needs.determine-affected.outputs.base }}
+                  NX_HEAD: ${{ needs.determine-affected.outputs.head }}
+                  SEED: ${{ secrets.SEED || 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }}
+                  LEARN_CLOUD_SEED: ${{ secrets.LEARN_CLOUD_SEED || 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }}
+
+            - name: Summarize test retries
+              if: ${{ always() && needs.determine-affected.outputs.tests_reused != 'true' }}
+              env:
+                  LC_CI_TEST_REPORT_DIR: ${{ runner.temp }}/learncard-ci-test-reports
+                  LC_CI_NX_OUTCOME: ${{ steps.tests.outcome }}
+              run: node scripts/ci-test-retries/summary.cjs
 
     # ============================================================================
     # SERVICE DEPLOYMENTS
@@ -416,14 +765,34 @@ jobs:
             matrix: ${{ fromJSON(needs.determine-affected.outputs.service_deployment_matrix) }}
         environment: ${{ matrix.brain_env }}
         steps:
+            # Selected deploys fail (not skip) without the native plugin, so frontend,
+            # npm, and docker gates see a failure instead of an OK-looking skip.
+            - name: Require native DIDKit plugin
+              if: needs.build-native-plugin.result != 'success'
+              env:
+                  NATIVE_RESULT: ${{ needs.build-native-plugin.result }}
+              run: |
+                  if [[ "$NATIVE_RESULT" == 'skipped' ]]; then
+                    echo "::error::Native DIDKit build was skipped, but this deploy was selected. native_plugin_needed is out of sync with this job's selection."
+                  else
+                    echo "::error::Native DIDKit build is a prerequisite for this deploy and finished with: $NATIVE_RESULT"
+                  fi
+                  exit 1
+
             - name: Checkout Repo
               uses: actions/checkout@v7
 
             - name: Download native plugin binary
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   name: didkit-native-linux-x64
                   path: packages/plugins/didkit-plugin-node
+
+            # The serverless-deploy script smoke-loads the native layer, which must run on Node 24.
+            - name: Set up Lambda Node 24 runtime tools
+              uses: actions/setup-node@v7
+              with:
+                  node-version-file: .nvmrc
 
             - name: Use Composite Setup Action
               uses: ./.github/actions/setup
@@ -504,7 +873,12 @@ jobs:
                   fi
 
             - name: Deploy Brain Service Lambda
-              run: bunx nx serverless-deploy network-brain-service --stage ${{ vars.SERVERLESS_STAGE }} --region ${{ vars.SERVERLESS_REGION }}
+              run: |
+                  # Serverless uses the stage default only when the override is unset.
+                  if [[ -z "${SERVERLESS_CACHE_INSTANCE_SIZE:-}" ]]; then
+                      unset SERVERLESS_CACHE_INSTANCE_SIZE
+                  fi
+                  bunx nx serverless-deploy network-brain-service --stage ${{ vars.SERVERLESS_STAGE }} --region ${{ vars.SERVERLESS_REGION }}
               env:
                   # serverless-esbuild invokes pnpm despite the Bun packageManager; remove once that boundary is gone.
                   COREPACK_ENABLE_STRICT: '0'
@@ -517,17 +891,31 @@ jobs:
                   SERVERLESS_REGION: ${{ vars.SERVERLESS_REGION }}
                   SERVERLESS_SERVICE_NAME: ${{ vars.SERVERLESS_SERVICE_NAME }}
                   APP_STORE_ADMIN_PROFILE_IDS: ${{ vars.APP_STORE_ADMIN_PROFILE_IDS }}
+                  CAMPAIGN_ADMIN_PROFILE_IDS: ${{ vars.CAMPAIGN_ADMIN_PROFILE_IDS }}
                   # Optional per-stage runtime-secrets bundle id. When set, the bundle
                   # supplies the credentials below and serverless.function-env.cjs omits the
                   # GitHub fallbacks. Non-secret per-stage config (DOMAIN_NAME, SENTRY_ENV,
                   # POSTMARK_FROM_EMAIL, MESSAGEBIRD_ORIGINATOR, CLIENT_APP_DOMAIN_NAME,
                   # the SHARE_LINK_MAINTENANCE_* trust/maintenance values, OIDC_TRUSTED_ISSUERS,
                   # OIDC_EXPECTED_AUDIENCE, CREDENTIAL_REFRESH_ENABLED / _NOTIFICATION_WINDOW_HOURS,
-                  # SKILL_EMBEDDING_GOOGLE_MODEL) is checked in under config/, not passed here.
+                  # SKILL_EMBEDDING_BEDROCK_* / SKILL_EMBEDDING_DIMENSION / SKILL_EMBEDDING_GOOGLE_MODEL)
+                  # is checked in under config/, not passed here. Nova skill embeddings use the Lambda
+                  # role (SigV4); the Google key below serves the legacy read path (LC-2206).
                   RUNTIME_SECRETS_ID: ${{ vars.RUNTIME_SECRETS_ID }}
                   CONFIG_TENANT: ${{ matrix.tenant || 'learncard' }}
+                  # LC-2464: HCP OAuth AS opt-in (auth host + tenant/KMS config). Empty on every other leg.
+                  HCP_OAUTH_DEPLOYMENT: ${{ matrix.hcp_oauth || '' }}
                   # Credential fallbacks: used only when RUNTIME_SECRETS_ID is unset.
                   CREDENTIAL_REFRESH_DIGEST_SECRET: ${{ secrets.CREDENTIAL_REFRESH_DIGEST_SECRET }}
+                  # Optional Recognition issuer settings for LearnCard staging with no runtime bundle.
+                  RECOGNITION_OAUTH_ISSUER_URL: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && vars.RECOGNITION_OAUTH_ISSUER_URL || '' }}
+                  RECOGNITION_RESOURCE_URL: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && vars.RECOGNITION_RESOURCE_URL || '' }}
+                  RECOGNITION_PERSONAL_ARTWORK_ORIGIN: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && vars.RECOGNITION_PERSONAL_ARTWORK_ORIGIN || '' }}
+                  RECOGNITION_SITE_URL: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && vars.RECOGNITION_SITE_URL || '' }}
+                  RECOGNITION_OAUTH_BROKER_KEY: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && secrets.RECOGNITION_OAUTH_BROKER_KEY || '' }}
+                  RECOGNITION_OAUTH_SIGNING_KEY: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && secrets.RECOGNITION_OAUTH_SIGNING_KEY || '' }}
+                  RECOGNITION_PERSONAL_CHAT_CLIENT_ID: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && vars.RECOGNITION_PERSONAL_CHAT_CLIENT_ID || '' }}
+                  RECOGNITION_PERSONAL_CHAT_SENDER_PROFILE_ID: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && vars.RECOGNITION_PERSONAL_CHAT_SENDER_PROFILE_ID || '' }}
                   # LC-2189: private request fingerprint key, stable across Brain deploys.
                   SHARE_LINK_REQUEST_HASH_SECRET: ${{ secrets.SHARE_LINK_REQUEST_HASH_SECRET }}
                   SEED: ${{ secrets.SEED }}
@@ -572,14 +960,34 @@ jobs:
             matrix: ${{ fromJSON(needs.determine-affected.outputs.service_deployment_matrix) }}
         environment: ${{ matrix.cloud_env }}
         steps:
+            # Selected deploys fail (not skip) without the native plugin, so frontend,
+            # npm, and docker gates see a failure instead of an OK-looking skip.
+            - name: Require native DIDKit plugin
+              if: needs.build-native-plugin.result != 'success'
+              env:
+                  NATIVE_RESULT: ${{ needs.build-native-plugin.result }}
+              run: |
+                  if [[ "$NATIVE_RESULT" == 'skipped' ]]; then
+                    echo "::error::Native DIDKit build was skipped, but this deploy was selected. native_plugin_needed is out of sync with this job's selection."
+                  else
+                    echo "::error::Native DIDKit build is a prerequisite for this deploy and finished with: $NATIVE_RESULT"
+                  fi
+                  exit 1
+
             - name: Checkout Repo
               uses: actions/checkout@v7
 
             - name: Download native plugin binary
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   name: didkit-native-linux-x64
                   path: packages/plugins/didkit-plugin-node
+
+            # The serverless-deploy script smoke-loads the native layer, which must run on Node 24.
+            - name: Set up Lambda Node 24 runtime tools
+              uses: actions/setup-node@v7
+              with:
+                  node-version-file: .nvmrc
 
             - name: Use Composite Setup Action
               uses: ./.github/actions/setup
@@ -629,7 +1037,12 @@ jobs:
                   fi
 
             - name: Deploy LearnCloud Lambda
-              run: bunx nx serverless-deploy learn-cloud-service --stage ${{ vars.SERVERLESS_STAGE }} --region ${{ vars.SERVERLESS_REGION }}
+              run: |
+                  # Serverless uses the stage default only when the override is unset.
+                  if [[ -z "${SERVERLESS_CACHE_INSTANCE_SIZE:-}" ]]; then
+                      unset SERVERLESS_CACHE_INSTANCE_SIZE
+                  fi
+                  bunx nx serverless-deploy learn-cloud-service --stage ${{ vars.SERVERLESS_STAGE }} --region ${{ vars.SERVERLESS_REGION }}
               env:
                   # serverless-esbuild invokes pnpm despite the Bun packageManager; remove once that boundary is gone.
                   COREPACK_ENABLE_STRICT: '0'
@@ -682,14 +1095,33 @@ jobs:
             matrix: ${{ fromJSON(needs.determine-affected.outputs.service_deployment_matrix) }}
         environment: ${{ matrix.lca_api_env }}
         steps:
+            # Selected deploys fail (not skip) without the native plugin, so frontend,
+            # npm, and docker gates see a failure instead of an OK-looking skip.
+            - name: Require native DIDKit plugin
+              if: needs.build-native-plugin.result != 'success'
+              env:
+                  NATIVE_RESULT: ${{ needs.build-native-plugin.result }}
+              run: |
+                  if [[ "$NATIVE_RESULT" == 'skipped' ]]; then
+                    echo "::error::Native DIDKit build was skipped, but this deploy was selected. native_plugin_needed is out of sync with this job's selection."
+                  else
+                    echo "::error::Native DIDKit build is a prerequisite for this deploy and finished with: $NATIVE_RESULT"
+                  fi
+                  exit 1
+
             - name: Checkout Repo
               uses: actions/checkout@v7
 
             - name: Download native plugin binary
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   name: didkit-native-linux-x64
                   path: packages/plugins/didkit-plugin-node
+
+            - name: Set up LCA Node 24 runtime tools
+              uses: actions/setup-node@v7
+              with:
+                  node-version-file: .nvmrc
 
             - name: Use Composite Setup Action
               uses: ./.github/actions/setup
@@ -776,6 +1208,11 @@ jobs:
                   # unless ESCROW_ENCLAVE_MODE is set; the kill switch halts releases immediately.
                   ESCROW_ENCLAVE_MODE: ${{ vars.ESCROW_ENCLAVE_MODE }}
                   ESCROW_RELEASE_KILL_SWITCH: ${{ vars.ESCROW_RELEASE_KILL_SWITCH }}
+                  # Archived legacy keys for the account upgrade; off unless enabled. Bucket and
+                  # key ARN also scope the IAM grant in serverless.yml (empty = no grant).
+                  LEGACY_KEY_ARCHIVE_ENABLED: ${{ vars.LEGACY_KEY_ARCHIVE_ENABLED }}
+                  LEGACY_KEY_ARCHIVE_BUCKET: ${{ vars.LEGACY_KEY_ARCHIVE_BUCKET }}
+                  LEGACY_KEY_ARCHIVE_KMS_KEY_ARN: ${{ vars.LEGACY_KEY_ARCHIVE_KMS_KEY_ARN }}
                   # Deploy-time only (serverless.yml PrivateLink resources); empty = none created.
                   ESCROW_ENCLAVE_ENDPOINT_SERVICE_NAME: ${{ vars.ESCROW_ENCLAVE_ENDPOINT_SERVICE_NAME }}
                   ESCROW_ENCLAVE_HOSTNAME: ${{ vars.ESCROW_ENCLAVE_HOSTNAME }}
@@ -803,6 +1240,9 @@ jobs:
         uses: ./.github/workflows/open-api-generator.yml
         with:
             affected: ${{ needs.determine-affected.outputs.affected }}
+        secrets:
+            E2E_RUNNER_APP_ID: ${{ secrets.E2E_RUNNER_APP_ID }}
+            E2E_RUNNER_PRIVATE_KEY: ${{ secrets.E2E_RUNNER_PRIVATE_KEY }}
 
     # ============================================================================
     # FRONTEND DEPLOYMENTS
@@ -814,6 +1254,8 @@ jobs:
     # ============================================================================
     deploy-frontend:
         name: Deploy Frontend (${{ matrix.name }})
+        permissions:
+            contents: read
         needs:
             [
                 determine-affected,
@@ -821,14 +1263,18 @@ jobs:
                 deploy-brain-service,
                 deploy-learn-cloud,
                 deploy-lca-api,
+                build-native-plugin,
             ]
         if: |
             always() &&
             !cancelled() &&
+            needs.build-native-plugin.result != 'failure' &&
+            needs.build-native-plugin.result != 'cancelled' &&
             needs.determine-affected.outputs.frontend_matrix_has_legs == 'true' &&
             (
-                (needs.determine-affected.outputs.is_manual == 'true' && github.event.inputs.deploy-frontend == 'true') ||
-                (needs.determine-affected.outputs.is_manual == 'true' && github.event.inputs.target-environment == 'scouts') ||
+                (needs.determine-affected.outputs.is_manual == 'true' && inputs.deploy-frontend == true) ||
+                (needs.determine-affected.outputs.is_manual == 'true' && inputs.target-environment == 'scouts') ||
+                (needs.determine-affected.outputs.is_manual == 'true' && startsWith(inputs.target-environment, 'vetpass')) ||
                 (needs.determine-affected.outputs.is_release == 'true' && needs.determine-affected.outputs.lca_app_changed == 'true') ||
                 (needs.determine-affected.outputs.is_manual != 'true' && needs.determine-affected.outputs.is_release != 'true' && needs.test-affected.result == 'success')
             ) &&
@@ -836,6 +1282,9 @@ jobs:
             !contains(needs.deploy-learn-cloud.result, 'failure') &&
             !contains(needs.deploy-lca-api.result, 'failure')
         runs-on: ubuntu-latest
+        # Ride-along tenant legs (VetPass on automatic runs) must not block LearnCard: their
+        # failure shows on the leg and alerts Slack, not in needs.deploy-frontend.result.
+        continue-on-error: ${{ matrix.tenant_leg == true }}
         strategy:
             fail-fast: false
             matrix: ${{ fromJSON(needs.determine-affected.outputs.frontend_deployment_matrix) }}
@@ -923,15 +1372,48 @@ jobs:
               working-directory: apps/scouts
               run: bun scripts/lc.ts stage-env "${{ matrix.stage || 'production' }}" | tee -a "$GITHUB_OUTPUT"
 
+            # learn-card-app's `build` script re-runs prepare-native-config with
+            # ${TENANT:-learncard} ${STAGE:+--stage $STAGE}, so both must be passed here or
+            # the build re-bakes LearnCard production over the tenant prepared above.
             - name: Build App
               run: bunx nx build ${{ steps.vars.outputs.project_name }}
               env:
+                  TENANT: ${{ vars.TENANT || 'learncard' }}
+                  STAGE: ${{ vars.STAGE || '' }}
                   NODE_ENV: ${{ vars.NODE_ENV }}
                   VITE_NODE_ENV: ${{ steps.scouts-stage-env.outputs.VITE_NODE_ENV || vars.VITE_NODE_ENV }}
                   VITE_ENABLE_AUTH_DEBUG_WIDGET: ${{ vars.VITE_ENABLE_AUTH_DEBUG_WIDGET }}
                   VITE_WEB3AUTH_CLIENT_ID: ${{ secrets.VITE_WEB3AUTH_CLIENT_ID }}
                   VITE_WEB3AUTH_RPC_TARGET: ${{ secrets.VITE_WEB3AUTH_RPC_TARGET }}
                   GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+
+            # Guards against the build re-baking the wrong tenant OR the wrong stage (the
+            # original bug was learncard/production baked on staging). The expected stage is
+            # the overlay's declared `stage` (named overlays like keycloak-staging declare
+            # staging), or production when STAGE is empty.
+            - name: Verify baked tenant and stage
+              if: steps.vars.outputs.project_name == 'learn-card-app'
+              working-directory: apps/learn-card-app
+              env:
+                  TENANT: ${{ vars.TENANT || 'learncard' }}
+                  STAGE: ${{ vars.STAGE || '' }}
+              run: |
+                  bun -e '
+                    import { readFileSync } from "fs";
+                    const { TENANT, STAGE } = process.env;
+                    const read = path => JSON.parse(readFileSync(path, "utf-8"));
+                    const baked = read("build/tenant-config.json");
+                    const expectedStage = STAGE
+                      ? read(`environments/${TENANT}/config.${STAGE}.json`).stage
+                      : "production";
+                    const actual = `${baked.tenantId}/${baked.stage}`;
+                    const expected = `${TENANT}/${expectedStage}`;
+                    if (actual !== expected) {
+                      console.log(`::error::build/tenant-config.json is ${actual}, expected ${expected}; refusing to deploy.`);
+                      process.exit(1);
+                    }
+                    console.log(`Baked tenant/stage: ${actual} (${baked.domain})`);
+                  '
 
             - name: Validate Netlify target
               run: |
@@ -960,6 +1442,11 @@ jobs:
                   cp netlify.toml "$STAGE_DIR/"
                   if [[ -d netlify ]]; then
                     cp -R netlify "$STAGE_DIR/netlify"
+                    # The edge bundler cannot import files outside the base dir, so copy the
+                    # canonical, dependency-free registry proxy handler next to the functions.
+                    mkdir -p "$STAGE_DIR/netlify/edge-functions/shared"
+                    cp ../../packages/learn-card-base/src/registry-proxy/registryProxy.ts \
+                      "$STAGE_DIR/netlify/edge-functions/shared/registryProxy.ts"
                   fi
                   cp -R build "$STAGE_DIR/build"
                   # Pin the CLI's repositoryRoot to the stage root so the site's UI base
@@ -1015,7 +1502,7 @@ jobs:
                   fi
 
                   NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=${{ github.workspace }}/scripts/capgo-manifest-diagnostics.cjs" \
-                  bunx --package @capgo/cli@8.50.3 capgo bundle upload \
+                  bunx --package @capgo/cli@8.90.1 capgo bundle upload \
                     ${{ steps.vars.outputs.capgo_id }} \
                     --delta \
                     --path "${{ github.workspace }}/${{ steps.vars.outputs.build_path }}" \
@@ -1037,6 +1524,7 @@ jobs:
                   echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
             - name: Set CapGo Channel
+              id: capgo-set-channel
               if: matrix.capgo
               working-directory: apps/${{ steps.vars.outputs.project_name }}
               env:
@@ -1047,16 +1535,97 @@ jobs:
                     echo "::error::No CapGo bundle version received; aborting channel assignment."
                     exit 1
                   fi
-                  bunx --package @capgo/cli@8.50.3 capgo channel set ${{ steps.capgo-channel.outputs.channel }} \
+                  # --downgrade turns off "Disable auto downgrade under native". iOS
+                  # store builds (20.0.x) are numbered above our bundles (1.100.x), so
+                  # with it on no iPhone takes an OTA update. Set it on every deploy so
+                  # new channels and dashboard edits can't re-enable it.
+                  bunx --package @capgo/cli@8.90.1 capgo channel set ${{ steps.capgo-channel.outputs.channel }} \
                     -s default \
                     -b "$BUNDLE_VERSION" \
                     --self-assign \
+                    --downgrade \
                     ${{ steps.vars.outputs.capgo_id }}
+
+            # Ask Capgo's update endpoint, as an iOS and an Android device, whether users
+            # would actually get the bundle we just published. A successful upload is not
+            # enough: channel settings (e.g. "Disable auto downgrade under native") can
+            # block a whole platform. Non-blocking: a failure here must not skip the
+            # native store publish, so it alerts #release-owner instead.
+            - name: Check OTA delivery (Capgo canary)
+              id: capgo-canary
+              if: matrix.capgo
+              continue-on-error: true
+              env:
+                  CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
+                  CAPGO_APP_ID: ${{ steps.vars.outputs.capgo_id }}
+                  CAPGO_CHANNEL: ${{ steps.capgo-channel.outputs.channel }}
+                  BUNDLE_VERSION: ${{ steps.capgo-upload.outputs.version }}
+                  APP_PACKAGE_JSON: apps/${{ steps.vars.outputs.project_name }}/package.json
+                  APP_LABEL: ${{ matrix.name }}
+                  # Native versions come from Capgo's device list. Overrides must be set on the
+                  # leg's GitHub *environment*, never repo-wide: LearnCard and ScoutPass have
+                  # different native version numbers.
+                  CANARY_NATIVE_IOS: ${{ vars.CAPGO_CANARY_NATIVE_IOS }}
+                  CANARY_NATIVE_ANDROID: ${{ vars.CAPGO_CANARY_NATIVE_ANDROID }}
+                  CANARY_GH_ENVIRONMENT: ${{ matrix.environment }}
+                  CANARY_ALERT_FILE: ${{ runner.temp }}/capgo-canary-alert.txt
+                  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+              run: node scripts/release-alerts/capgo-canary.mjs
+
+            # Also covers the upload or channel step failing outright (no bundle went out).
+            - name: Alert release owner (OTA delivery)
+              if: |
+                  always() && matrix.capgo &&
+                  (steps.capgo-canary.outcome == 'failure' ||
+                   steps.capgo-upload.outcome == 'failure' ||
+                   steps.capgo-set-channel.outcome == 'failure')
+              continue-on-error: true
+              env:
+                  SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+                  RELEASE_ALERT_CHANNEL: ${{ vars.RELEASE_ALERT_SLACK_CHANNEL || '#release-owner' }}
+                  # If the bot can't post (e.g. not invited), the alert goes to deploy-errors
+                  # instead of being lost behind continue-on-error.
+                  SLACK_FALLBACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEPLOY_ERRORS_URL }}
+                  ALERT_FILE: ${{ runner.temp }}/capgo-canary-alert.txt
+                  UPLOAD_OUTCOME: ${{ steps.capgo-upload.outcome }}
+                  CHANNEL_OUTCOME: ${{ steps.capgo-set-channel.outcome }}
+                  LEG: ${{ matrix.name }}
+                  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+              run: |
+                  # The canary writes its own alert. Without one, say which step actually failed.
+                  if [[ ! -s "$ALERT_FILE" ]]; then
+                    if [[ "$UPLOAD_OUTCOME" == "success" && "$CHANNEL_OUTCOME" == "success" ]]; then
+                      TITLE=":rotating_light: *OTA canary crashed: ${LEG}*"
+                      DETAIL="The bundle was uploaded and the channel set, but the Capgo canary crashed before it could check delivery. Check the run."
+                    else
+                      TITLE=":rotating_light: *OTA bundle was not published: ${LEG}*"
+                      DETAIL="The Capgo upload or channel step failed, so users are not getting this release over the air."
+                    fi
+                    printf '%s\n%s\n<%s|Deploy run>\n' "$TITLE" "$DETAIL" "$RUN_URL" > "$ALERT_FILE"
+                  fi
+                  node scripts/release-alerts/slack.mjs "$ALERT_FILE"
+
+            # Tenant legs are continue-on-error, so their failure doesn't fail the run and the
+            # global failure notification never fires. Alert the same channel directly.
+            - name: Notify tenant deploy failure
+              if: failure() && matrix.tenant_leg == true && github.ref == 'refs/heads/main'
+              uses: rtCamp/action-slack-notify@v2
+              env:
+                  SLACK_USERNAME: GitHub Actions CI
+                  SLACK_TITLE: 'Tenant frontend deploy failed: ${{ matrix.name }}'
+                  SLACK_MESSAGE: |
+                      *${{ matrix.name }}* failed in Deploy run #${{ github.run_number }} (`${{ github.sha }}`). LearnCard deploys were not blocked.
+                      Check the run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+                  SLACK_COLOR: 'danger'
+                  SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEPLOY_ERRORS_URL }}
+                  MSG_MINIMAL: 'true'
 
     # ============================================================================
     # JIRA RELEASE TAGGING (production only, non-blocking)
     # ============================================================================
     tag-jira-release:
+        permissions:
+            contents: read
         name: Tag Jira Release
         needs:
             [
@@ -1072,7 +1641,7 @@ jobs:
             !cancelled() &&
             (
                 needs.determine-affected.outputs.is_release == 'true' ||
-                (needs.determine-affected.outputs.is_manual == 'true' && (github.event.inputs.target-environment == 'production' || github.event.inputs.target-environment == 'scouts'))
+                (needs.determine-affected.outputs.is_manual == 'true' && (inputs.target-environment == 'production' || inputs.target-environment == 'scouts'))
             ) &&
             (
                 needs.deploy-brain-service.result == 'success' ||
@@ -1291,15 +1860,70 @@ jobs:
             releaseNotes: '- Critical Bug Fixes and Security Patches'
         secrets: inherit
 
+    # Tell the release owner when a native store release did not go out. The generic
+    # "Deploy failed" notifier fires for many unrelated reasons, so an App Store failure
+    # used to look like every other failure. Runs on failure, skip (frontend failed) and
+    # cancellation, naming the platform and the reason from the job log.
+    release-delivery-check:
+        name: Alert release owner on native store problems
+        needs: [determine-affected, deploy-frontend, publish-native-apps]
+        if: |
+            always() &&
+            (
+                (needs.determine-affected.outputs.is_manual == 'true' && github.event.inputs.publish-app-stores == 'true') ||
+                (needs.determine-affected.outputs.is_release == 'true' && needs.determine-affected.outputs.lca_app_changed == 'true')
+            ) &&
+            needs.publish-native-apps.result != 'success'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            actions: read
+        steps:
+            - name: Checkout Repo
+              uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+                  sparse-checkout: |
+                      scripts/release-alerts
+                      apps/learn-card-app/package.json
+                      apps/scouts/package.json
+                  sparse-checkout-cone-mode: false
+
+            - name: Describe the native release failure
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  PUBLISH_RESULT: ${{ needs.publish-native-apps.result }}
+                  FRONTEND_RESULT: ${{ needs.deploy-frontend.result }}
+                  TARGET_ENV: ${{ needs.determine-affected.outputs.target_frontend_env }}
+                  ALERT_FILE: ${{ runner.temp }}/native-release-alert.txt
+                  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+              run: |
+                  # VetPass is a learn-card-app tenant, so only ScoutPass has its own version.
+                  case "$TARGET_ENV" in
+                    scout-app-*) PACKAGE_JSON=apps/scouts/package.json ;;
+                    *) PACKAGE_JSON=apps/learn-card-app/package.json ;;
+                  esac
+                  APP_VERSION=$(node -p "require('./$PACKAGE_JSON').version") \
+                    node scripts/release-alerts/native-release-check.mjs
+
+            - name: Alert release owner
+              env:
+                  SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+                  RELEASE_ALERT_CHANNEL: ${{ vars.RELEASE_ALERT_SLACK_CHANNEL || '#release-owner' }}
+                  SLACK_FALLBACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEPLOY_ERRORS_URL }}
+              run: node scripts/release-alerts/slack.mjs "${{ runner.temp }}/native-release-alert.txt"
+
     # ============================================================================
     # DOCKER IMAGES
     # ============================================================================
     push-docker-images:
         name: Push Docker Images
-        needs: [determine-affected, deploy-brain-service, deploy-learn-cloud]
+        needs: [determine-affected, deploy-brain-service, deploy-learn-cloud, build-native-plugin]
         if: |
             always() &&
             !cancelled() &&
+            needs.build-native-plugin.result != 'failure' &&
+            needs.build-native-plugin.result != 'cancelled' &&
             (
                 (needs.determine-affected.outputs.is_manual == 'true' && github.event.inputs.push-docker == 'true') ||
                 (needs.determine-affected.outputs.is_release == 'true' && (needs.determine-affected.outputs.brain_service_changed == 'true' || needs.determine-affected.outputs.learn_cloud_changed == 'true'))
@@ -1345,7 +1969,7 @@ jobs:
 
             - name: Extract metadata for Brain Service
               id: brain-service-meta
-              uses: docker/metadata-action@v5
+              uses: docker/metadata-action@v6
               with:
                   images: welibrary/lcn-brain-service
                   tags: |
@@ -1369,7 +1993,7 @@ jobs:
 
             - name: Extract metadata for Cloud Service
               id: cloud-service-meta
-              uses: docker/metadata-action@v5
+              uses: docker/metadata-action@v6
               with:
                   images: welibrary/lcn-cloud-service
                   tags: |
@@ -1389,10 +2013,19 @@ jobs:
     # ============================================================================
     publish-npm:
         name: Publish Registry Packages
-        needs: [determine-affected, deploy-brain-service, deploy-learn-cloud, deploy-lca-api]
+        needs:
+            [
+                determine-affected,
+                deploy-brain-service,
+                deploy-learn-cloud,
+                deploy-lca-api,
+                build-native-plugin,
+            ]
         if: |
             always() &&
             !cancelled() &&
+            needs.build-native-plugin.result != 'failure' &&
+            needs.build-native-plugin.result != 'cancelled' &&
             (
                 (needs.determine-affected.outputs.is_manual == 'true' && github.event.inputs.publish-npm == 'true') ||
                 needs.determine-affected.outputs.is_release == 'true'
@@ -1416,9 +2049,9 @@ jobs:
               uses: ./.github/actions/setup
 
             - name: Use Node.js 24 for npm trusted publishing
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
-                  node-version: 24.12.0
+                  node-version-file: .nvmrc
                   package-manager-cache: false
 
             - name: Build packages
@@ -1448,6 +2081,12 @@ jobs:
 
                   fs.writeFileSync(path, `${JSON.stringify(pkg, null, 4)}\n`);
                   '
+
+            # Native artifacts publish in a separate workflow. Hold dependent
+            # packages until the exact wrapper and every supported binding are public.
+            - name: Wait for native registry publication
+              timeout-minutes: 46
+              run: node scripts/wait-for-didkit-registry.mjs
 
             - name: Publish Registry Packages
               run: bunx changeset publish
@@ -1492,7 +2131,7 @@ jobs:
             !cancelled() &&
             (
                 (needs.determine-affected.outputs.is_release != 'true' && needs.determine-affected.outputs.is_manual != 'true') ||
-                (needs.determine-affected.outputs.is_manual == 'true' && github.event.inputs.target-environment == 'staging')
+                (needs.determine-affected.outputs.is_manual == 'true' && inputs.target-environment == 'staging')
             ) &&
             (
               needs.deploy-brain-service.result == 'success' ||
@@ -1507,6 +2146,8 @@ jobs:
 
     smoketest-production:
         name: Smoketest Production
+        permissions:
+            contents: read
         needs:
             [
                 determine-affected,
@@ -1520,7 +2161,7 @@ jobs:
             !cancelled() &&
             (
                 needs.determine-affected.outputs.is_release == 'true' ||
-                (needs.determine-affected.outputs.is_manual == 'true' && github.event.inputs.target-environment == 'production')
+                (needs.determine-affected.outputs.is_manual == 'true' && inputs.target-environment == 'production')
             ) &&
             (
               needs.deploy-brain-service.result == 'success' ||
@@ -1547,7 +2188,7 @@ jobs:
             always() &&
             !cancelled() &&
             needs.determine-affected.outputs.is_manual == 'true' &&
-            github.event.inputs.target-environment == 'scouts' &&
+            inputs.target-environment == 'scouts' &&
             (
               needs.deploy-brain-service.result == 'success' ||
               needs.deploy-learn-cloud.result == 'success' ||
@@ -1587,23 +2228,25 @@ jobs:
             - name: Use Composite Setup Action
               uses: ./.github/actions/setup
 
-            # 2026-07-02: Pin only the Changesets subprocess to Node 24.16.0.
-            # Newer runner Node 24 builds can make node-fetch@2 report false
-            # ERR_STREAM_PREMATURE_CLOSE failures while @changesets/changelog-github
-            # fetches GitHub GraphQL changelog data.
-            # Node regression: https://github.com/nodejs/node/issues/63989
-            # Our failed deploy: https://github.com/learningeconomy/LearnCard/actions/runs/28558778835/job/84673047463
-            # Owner: release CI. Revisit after Node's fix is on the runner or Changesets stops using node-fetch@2:
-            # https://github.com/nodejs/node/pull/64004
-            - name: Use Node.js 24.12.0 for Changesets
-              uses: actions/setup-node@v6
+            # 2026-07-02: Changesets was pinned to an older Node 24 because 24.17.0 made
+            # node-fetch@2 report false ERR_STREAM_PREMATURE_CLOSE failures while
+            # @changesets/changelog-github fetched GitHub GraphQL changelog data
+            # (https://github.com/nodejs/node/issues/63989). The fix
+            # (https://github.com/nodejs/node/pull/64004) shipped in Node 24.18, so
+            # .nvmrc (24.22.1) is safe to use. Keep an explicit step so Changesets stays
+            # pinned to the repo Node even if the setup action changes.
+            - name: Use Node.js from .nvmrc for Changesets
+              uses: actions/setup-node@v7
               with:
-                  node-version: 24.12.0
+                  node-version-file: .nvmrc
 
             - name: Create Release Pull Request
               uses: changesets/action@v1
               with:
-                  version: bunx changeset version
+                  # Also adds a patch changeset for @learncard/cli when a package it bundles
+                  # is being released (scripts/release-bundled-dependents.mjs); Changesets
+                  # alone only bumps dependents whose declared range is left.
+                  version: bun run changeset:version
                   commit: 'chore(release): version packages'
                   title: 'chore(release): version packages'
               env:
@@ -1637,7 +2280,7 @@ jobs:
               uses: actions/checkout@v7
 
             - name: Set up AI Agent Node LTS
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version-file: services/learn-card-network/ai-agent/.nvmrc
                   package-manager-cache: false
@@ -1686,16 +2329,6 @@ jobs:
         steps:
             - name: Checkout repository
               uses: actions/checkout@v7
-
-            - name: Set up AI Agent Node LTS
-              uses: actions/setup-node@v6
-              with:
-                  node-version-file: services/learn-card-network/ai-agent/.nvmrc
-                  package-manager-cache: false
-
-            - name: Use composite setup action
-              uses: ./.github/actions/setup
-
             - name: Validate deployment configuration
               env:
                   ECR_REPOSITORY_URL: ${{ vars.AI_AGENT_ECR_REPOSITORY_URL }}
@@ -1728,12 +2361,9 @@ jobs:
                     exit 1
                   fi
 
-            # The native prebuild workflow publishes independently of Deploy.
-            # Trigger installs this external package from npm, not the checkout.
-            - name: Wait for Trigger native package publication
-              timeout-minutes: 16
-              run: node scripts/wait-for-trigger-native-package.mjs
-
+            # Build, push and scan the image first: none of it changes anything live,
+            # and it no longer waits behind the npm registry gates below (up to
+            # ~17 min on release runs, timed against the native prebuild workflow).
             - name: Configure AWS credentials
               uses: aws-actions/configure-aws-credentials@v5
               with:
@@ -1769,24 +2399,20 @@ jobs:
                     exit 1
                   fi
 
-            - name: Deploy Trigger.dev tasks
-              working-directory: services/learn-card-network/ai-agent
-              env:
-                  AI_AGENT_TRIGGER_PROJECT_REF: ${{ vars.AI_AGENT_TRIGGER_PROJECT_REF }}
-                  AI_AGENT_TRIGGER_ENVIRONMENT: ${{ env.TARGET_ENVIRONMENT }}
-                  TRIGGER_ACCESS_TOKEN: ${{ secrets.TRIGGER_ACCESS_TOKEN }}
-              run: bunx trigger deploy --env prod --skip-update-check
-
             - name: Login to Amazon ECR
               uses: aws-actions/amazon-ecr-login@v2
 
             - name: Set up QEMU
-              uses: docker/setup-qemu-action@v3
+              uses: docker/setup-qemu-action@v4
               with:
                   platforms: arm64
 
             - name: Set up Docker Buildx
               uses: docker/setup-buildx-action@v3
+              with:
+                  # The runner is discarded after the job; `buildx rm` spent ~70s
+                  # deleting builder state nobody would reuse.
+                  cleanup: false
 
             - name: Check immutable AI Agent image
               id: image
@@ -1820,8 +2446,9 @@ jobs:
                   push: true
                   platforms: linux/arm64
                   build-args: GIT_SHA=${{ github.sha }}
-                  cache-from: type=gha,scope=ai-agent-image
-                  cache-to: type=gha,mode=max,scope=ai-agent-image
+                  # No GHA layer cache: `COPY . .` invalidates every expensive layer
+                  # on each commit, so the mode=max export (~5 min, >1 GB) never
+                  # hit, and it evicted the repo's other caches (cargo, bun, ...).
                   tags: ${{ vars.AI_AGENT_ECR_REPOSITORY_URL }}:sha-${{ github.sha }}
 
             - name: Reject vulnerable runtime image
@@ -1829,34 +2456,47 @@ jobs:
                   ECR_REPOSITORY_URL: ${{ vars.AI_AGENT_ECR_REPOSITORY_URL }}
               run: |
                   set -euo pipefail
+                  scripts/reject-vulnerable-ecr-image.sh \
+                    --repository-url "$ECR_REPOSITORY_URL" \
+                    --image-tag "sha-${{ github.sha }}"
 
-                  REPOSITORY_NAME="${ECR_REPOSITORY_URL#*/}"
-                  ARM64_DIGEST="$(docker buildx imagetools inspect \
-                    "$ECR_REPOSITORY_URL:sha-${{ github.sha }}" \
-                    --raw | jq -r \
-                    '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64") | .digest')"
+            - name: Set up AI Agent Node LTS
+              uses: actions/setup-node@v7
+              with:
+                  node-version-file: services/learn-card-network/ai-agent/.nvmrc
+                  package-manager-cache: false
 
-                  test -n "$ARM64_DIGEST" || {
-                    echo "::error::Could not resolve the pushed ARM64 image digest"
-                    exit 1
-                  }
+            - name: Use composite setup action
+              uses: ./.github/actions/setup
 
-                  aws ecr wait image-scan-complete \
-                    --repository-name "$REPOSITORY_NAME" \
-                    --image-id "imageDigest=$ARM64_DIGEST"
+            # The native prebuild workflow publishes independently of Deploy.
+            # Trigger installs this external package from npm, not the checkout.
+            - name: Wait for native registry publication
+              timeout-minutes: 46
+              run: node scripts/wait-for-didkit-registry.mjs
 
-                  FINDINGS="$(aws ecr describe-image-scan-findings \
-                    --repository-name "$REPOSITORY_NAME" \
-                    --image-id "imageDigest=$ARM64_DIGEST" \
-                    --query imageScanFindings.findingSeverityCounts \
-                    --output json)"
-                  CRITICAL_FINDINGS="$(jq -r '.CRITICAL // 0' <<< "$FINDINGS")"
-                  HIGH_FINDINGS="$(jq -r '.HIGH // 0' <<< "$FINDINGS")"
+            # Publication waiting has its own budget; keep the fresh Linux install
+            # and runtime verification after all native artifacts are available.
+            - name: Verify Trigger native package installation
+              timeout-minutes: 16
+              run: node scripts/wait-for-trigger-native-package.mjs
 
-                  if (( CRITICAL_FINDINGS > 0 || HIGH_FINDINGS > 0 )); then
-                    echo "::error::ARM64 runtime image has $CRITICAL_FINDINGS critical and $HIGH_FINDINGS high findings"
-                    exit 1
-                  fi
+            # The registry gates above can take up to ~an hour; re-assume the role so
+            # the remaining AWS steps never run on a session issued before them.
+            - name: Refresh AWS credentials
+              uses: aws-actions/configure-aws-credentials@v5
+              with:
+                  role-to-assume: ${{ vars.AI_AGENT_AWS_ROLE_ARN }}
+                  role-session-name: learncard-ai-agent-${{ env.TARGET_ENVIRONMENT }}-${{ github.run_id }}
+                  aws-region: ${{ env.AWS_DEFAULT_REGION }}
+
+            - name: Deploy Trigger.dev tasks
+              working-directory: services/learn-card-network/ai-agent
+              env:
+                  AI_AGENT_TRIGGER_PROJECT_REF: ${{ vars.AI_AGENT_TRIGGER_PROJECT_REF }}
+                  AI_AGENT_TRIGGER_ENVIRONMENT: ${{ env.TARGET_ENVIRONMENT }}
+                  TRIGGER_ACCESS_TOKEN: ${{ secrets.TRIGGER_ACCESS_TOKEN }}
+              run: bunx trigger deploy --env prod --skip-update-check
 
             - name: Deploy ECS/Fargate service
               env:
@@ -1920,7 +2560,7 @@ jobs:
                   bun run --cwd services/learn-card-network/ai-agent smoke:staging
 
             - name: Verify readable CloudWatch application logs
-              if: always() && env.TARGET_ENVIRONMENT == 'staging'
+              if: always() && env.TARGET_ENVIRONMENT == 'staging' && (steps.staging-smoke.outcome == 'success' || steps.staging-smoke.outcome == 'failure')
               uses: nick-fields/retry@v2
               with:
                   timeout_seconds: 20
@@ -1943,7 +2583,7 @@ jobs:
                       printf '%s\n' "$MESSAGES"
 
             - name: Require staging smoke success
-              if: always() && env.TARGET_ENVIRONMENT == 'staging'
+              if: always() && env.TARGET_ENVIRONMENT == 'staging' && (steps.staging-smoke.outcome == 'success' || steps.staging-smoke.outcome == 'failure')
               env:
                   SMOKE_OUTCOME: ${{ steps.staging-smoke.outcome }}
               run: |
@@ -1951,3 +2591,687 @@ jobs:
                     echo "::error::Authenticated staging smoke test failed"
                     exit 1
                   fi
+
+    # ============================================================================
+    # AI PASSPORT BACKEND DEPLOYMENTS (Fly)
+    # Triggers (automatic legs need the repo var AIP_DEPLOY_ENABLED='true'):
+    #   - Push: staging when Nx marks ai-passport-backend affected
+    #   - Release: production when that project's package.json version changed
+    #   - Manual: deploy-ai-passport-backend, staging or production
+    # GitHub Environments, FLY_API_TOKEN and the staging overrides: ENVIRONMENTS.md.
+    # ============================================================================
+    deploy-ai-passport-backend:
+        name: Deploy AI Passport Backend (${{ matrix.name }})
+        timeout-minutes: 30
+        needs: [determine-affected, test-affected]
+        if: |
+            always() &&
+            !cancelled() &&
+            needs.determine-affected.result == 'success' &&
+            needs.determine-affected.outputs.aip_backend_matrix_has_legs == 'true' &&
+            (
+              needs.determine-affected.outputs.is_manual == 'true' ||
+              needs.determine-affected.outputs.is_release == 'true' ||
+              needs.test-affected.result == 'success'
+            )
+        permissions:
+            contents: read
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix: ${{ fromJSON(needs.determine-affected.outputs.aip_backend_deployment_matrix) }}
+        environment: ${{ matrix.environment }}
+        concurrency:
+            group: deploy-ai-passport-backend-${{ matrix.environment }}
+            cancel-in-progress: false
+        steps:
+            - name: Checkout Repo
+              uses: actions/checkout@v7
+
+            # Production deploys exactly what AI-Passport's deploy-fly.yml did: fly.toml plus the
+            # app's existing Fly secrets, no overrides. Staging must override every value that
+            # would otherwise point at production (fly.toml's role ARN, the code-default DID and
+            # contract URI), and the job refuses to deploy staging with production values.
+            - name: Validate Fly target and staging overrides
+              id: fly-target
+              env:
+                  ENVIRONMENT: ${{ matrix.environment }}
+                  STAGE: ${{ matrix.stage }}
+                  PINNED_APP: ${{ matrix.fly_app }}
+                  FLY_APP_NAME: ${{ vars.FLY_APP_NAME }}
+                  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  AIP_LEARNCARD_DID_WEB: ${{ vars.AIP_LEARNCARD_DID_WEB }}
+                  AIP_LEARNCARD_CONTRACT_URI: ${{ vars.AIP_LEARNCARD_CONTRACT_URI }}
+                  AIP_LEARNCARD_NETWORK_URL: ${{ vars.AIP_LEARNCARD_NETWORK_URL }}
+                  AIP_LEARNCARD_CLOUD_URL: ${{ vars.AIP_LEARNCARD_CLOUD_URL }}
+                  AIP_LCA_URL: ${{ vars.AIP_LCA_URL }}
+                  AIP_DOMAIN: ${{ vars.AIP_DOMAIN }}
+                  AIP_CORS_ORIGINS: ${{ vars.AIP_CORS_ORIGINS }}
+                  AIP_AWS_ROLE_ARN: ${{ vars.AIP_AWS_ROLE_ARN }}
+                  AIP_BEDROCK_GUARDRAIL_ID: ${{ vars.AIP_BEDROCK_GUARDRAIL_ID }}
+                  AIP_BEDROCK_GUARDRAIL_VERSION: ${{ vars.AIP_BEDROCK_GUARDRAIL_VERSION }}
+              run: |
+                  failed=0
+                  fail() { echo "::error::$1"; failed=1; }
+
+                  if [[ -z "$FLY_API_TOKEN" ]]; then
+                    fail "FLY_API_TOKEN secret is missing in environment '$ENVIRONMENT'."
+                  fi
+
+                  APP="${PINNED_APP:-$FLY_APP_NAME}"
+                  if [[ -z "$APP" ]]; then
+                    fail "FLY_APP_NAME var is missing in environment '$ENVIRONMENT'."
+                  elif [[ -n "$PINNED_APP" && -n "$FLY_APP_NAME" && "$FLY_APP_NAME" != "$PINNED_APP" ]]; then
+                    fail "FLY_APP_NAME ($FLY_APP_NAME) in '$ENVIRONMENT' doesn't match the pinned app $PINNED_APP."
+                  fi
+
+                  OVERRIDES="$RUNNER_TEMP/fly-env-overrides"
+                  : > "$OVERRIDES"
+
+                  if [[ "$STAGE" == 'staging' ]]; then
+                    # Production values staging must never inherit. Keep in sync with
+                    # services/ai-passport-backend/src/constants/env.ts and fly.toml.
+                    PROD_DID='did:web:network.learncard.com:users:ai-passport'
+                    PROD_CONTRACT_URI='lc:network:network.learncard.com/trpc:contract:fd6649c7-52c9-4d02-b5ab-fade649d5a0b'
+                    PROD_ROLE_ARN=$(sed -n 's/^ *AWS_ROLE_ARN *= *"\(.*\)"/\1/p' services/ai-passport-backend/fly.toml)
+
+                    case "$APP" in
+                      ai-passport|lca-backend|claude-ai-passport)
+                        fail "Staging can't deploy to the production Fly app $APP." ;;
+                    esac
+
+                    for name in AIP_LEARNCARD_DID_WEB AIP_LEARNCARD_CONTRACT_URI AIP_DOMAIN AIP_CORS_ORIGINS \
+                                AIP_AWS_ROLE_ARN AIP_BEDROCK_GUARDRAIL_ID AIP_BEDROCK_GUARDRAIL_VERSION; do
+                      if [[ -z "${!name}" ]]; then
+                        fail "$name var is missing in environment '$ENVIRONMENT'."
+                      fi
+                    done
+
+                    if [[ "$AIP_LEARNCARD_DID_WEB" == "$PROD_DID" ]]; then
+                      fail "AIP_LEARNCARD_DID_WEB is the production AI Passport DID."
+                    fi
+                    if [[ "$AIP_LEARNCARD_CONTRACT_URI" == "$PROD_CONTRACT_URI" ]]; then
+                      fail "AIP_LEARNCARD_CONTRACT_URI is the production consent contract."
+                    fi
+                    if [[ -n "$PROD_ROLE_ARN" && "$AIP_AWS_ROLE_ARN" == "$PROD_ROLE_ARN" ]]; then
+                      fail "AIP_AWS_ROLE_ARN is the production privacy-runtime role from fly.toml."
+                    fi
+                    if [[ -n "$AIP_BEDROCK_GUARDRAIL_VERSION" && ! "$AIP_BEDROCK_GUARDRAIL_VERSION" =~ ^[1-9][0-9]*$ ]]; then
+                      fail "AIP_BEDROCK_GUARDRAIL_VERSION must be a published numeric version, not DRAFT."
+                    fi
+
+                    add_env() {
+                      if [[ -n "$2" ]]; then
+                        printf '%s\n' "--env" "$1=$2" >> "$OVERRIDES"
+                      fi
+                    }
+                    add_env LEARNCARD_DID_WEB "$AIP_LEARNCARD_DID_WEB"
+                    add_env LEARNCARD_CONTRACT_URI "$AIP_LEARNCARD_CONTRACT_URI"
+                    add_env LEARNCARD_NETWORK_URL "$AIP_LEARNCARD_NETWORK_URL"
+                    add_env LEARNCARD_CLOUD_URL "$AIP_LEARNCARD_CLOUD_URL"
+                    add_env LCA_URL "$AIP_LCA_URL"
+                    add_env DOMAIN "$AIP_DOMAIN"
+                    add_env CORS_ORIGINS "$AIP_CORS_ORIGINS"
+                    add_env AWS_ROLE_ARN "$AIP_AWS_ROLE_ARN"
+                    add_env BEDROCK_GUARDRAIL_ID "$AIP_BEDROCK_GUARDRAIL_ID"
+                    add_env BEDROCK_GUARDRAIL_VERSION "$AIP_BEDROCK_GUARDRAIL_VERSION"
+                  fi
+
+                  if [[ "$failed" != 0 ]]; then
+                    exit 1
+                  fi
+
+                  echo "app=$APP" >> "$GITHUB_OUTPUT"
+                  echo "overrides=$OVERRIDES" >> "$GITHUB_OUTPUT"
+                  echo "Deploying $STAGE to Fly app $APP with $(( $(wc -l < "$OVERRIDES") / 2 )) env override(s)."
+
+            - name: Set up flyctl
+              uses: superfly/flyctl-actions/setup-flyctl@1.6
+
+            # validateBackendEnvironment() exits 1 before the HTTP server binds when any of these is
+            # missing, and the only trace is a bare service_start_failed event, so the health probe
+            # just times out. Check names (never values) before shipping a release that can't boot.
+            # Keep in sync with services/ai-passport-backend/src/constants/env.ts.
+            - name: Check required Fly secrets
+              env:
+                  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  FLY_APP: ${{ steps.fly-target.outputs.app }}
+              run: |
+                  set -euo pipefail
+                  # List first and fail on auth/API errors so they can't look like missing names.
+                  # A compound list in command substitution can keep going after flyctl exits
+                  # unauthorized, which is what happened on the retired ai-passport app:
+                  # https://github.com/learningeconomy/LearnCard/actions/runs/44586993630/job/135783405007
+                  secrets_json=$(flyctl secrets list --app "$FLY_APP" --json) || {
+                    status=$?
+                    echo "::error::flyctl failed to list secrets for app $FLY_APP (exit $status). If the error above is unauthorized, the FLY_API_TOKEN for this environment cannot access that app. This is not a missing-secrets failure."
+                    exit "$status"
+                  }
+                  present=$(
+                    {
+                      jq -r '.[] | (.Name // .name)' <<< "$secrets_json"
+                      sed -n '/^\[env\]/,/^\[/s/^ *\([A-Z0-9_]*\) *=.*/\1/p' services/ai-passport-backend/fly.toml
+                    } | sort -u
+                  )
+                  missing=()
+                  for name in MONGO_URI SEED JWT_SECRET REDIS_HOST REDIS_PORT AI_PRIVACY_KEY; do
+                    grep -qx "$name" <<< "$present" || missing+=("$name")
+                  done
+                  if (( ${#missing[@]} )); then
+                    echo "::error::Fly app $FLY_APP is missing required secrets: ${missing[*]}. The API exits on boot without them."
+                    exit 1
+                  fi
+
+            # Same invocation as AI-Passport's deploy-fly.yml: the build context is the monorepo
+            # root (the frozen install in Dockerfile.api needs every workspace manifest) and
+            # fly.toml's dockerfile path resolves next to the config.
+            - name: Deploy to Fly
+              env:
+                  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  FLY_APP: ${{ steps.fly-target.outputs.app }}
+                  OVERRIDES: ${{ steps.fly-target.outputs.overrides }}
+              run: |
+                  mapfile -t ENV_ARGS < "$OVERRIDES"
+                  flyctl deploy . \
+                    --remote-only \
+                    --config services/ai-passport-backend/fly.toml \
+                    --app "$FLY_APP" \
+                    "${ENV_ARGS[@]}"
+
+            # fly.toml has no health check, so probe /health here. Machines scale to zero, so the
+            # retries also cover the cold start.
+            - name: Verify deployment health
+              env:
+                  FLY_APP: ${{ steps.fly-target.outputs.app }}
+              run: |
+                  curl --fail --silent --show-error \
+                    --retry 10 --retry-delay 6 --retry-all-errors --max-time 20 \
+                    "https://$FLY_APP.fly.dev/health"
+
+            # The app logs only safe event codes, so the machine log is the fastest way to tell a
+            # boot crash (service_start_failed, restart loop) from a slow cold start.
+            - name: Show Fly machine logs on failure
+              if: failure() && steps.fly-target.outputs.app != ''
+              env:
+                  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  FLY_APP: ${{ steps.fly-target.outputs.app }}
+              run: flyctl logs --app "$FLY_APP" --no-tail | tail -n 200 || true
+
+    # ============================================================================
+    # AI PASSPORT MCP SERVER DEPLOYMENTS (Fly)
+    # Triggers (automatic legs need the repo var MCP_DEPLOY_ENABLED='true'):
+    #   - Every release: production (mcp-learncard), independent of the shared baseline
+    #   - Manual: deploy-ai-passport-mcp, production (staging: deploy-ai-passport-mcp-staging)
+    # Each Environment sets FLY_API_TOKEN (secret), MCP_DOMAIN/MCP_SERVER_URL/Qdrant vars,
+    # MCP_REDIS_PREFIX, optional MCP_SMOKE_TOKEN.
+    # Rollout and rollback: services/ai-passport-backend/MCP-DEPLOY.md.
+    # ============================================================================
+    deploy-ai-passport-mcp:
+        name: Deploy AI Passport MCP (${{ matrix.name }})
+        timeout-minutes: 30
+        needs: [determine-affected, test-affected]
+        if: |
+            always() &&
+            !cancelled() &&
+            needs.determine-affected.result == 'success' &&
+            needs.determine-affected.outputs.aip_mcp_matrix_has_legs == 'true' &&
+            (
+              needs.determine-affected.outputs.is_manual == 'true' ||
+              needs.determine-affected.outputs.is_release == 'true' ||
+              needs.test-affected.result == 'success' ||
+              (
+                needs.test-affected.result == 'skipped' &&
+                needs.determine-affected.outputs.affected == ''
+              )
+            )
+        permissions:
+            contents: read
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix: ${{ fromJSON(needs.determine-affected.outputs.aip_mcp_deployment_matrix) }}
+        environment: ${{ matrix.environment }}
+        concurrency:
+            group: deploy-ai-passport-mcp-${{ matrix.environment }}
+            cancel-in-progress: false
+        steps:
+            - name: Checkout Repo
+              uses: actions/checkout@v7
+
+            # DOMAIN is the OAuth issuer and MCP_SERVER_URL the protected resource. Both default to
+            # localhost in code, so the job refuses to ship without explicit values and passes them
+            # as --env so the deploy, not leftover Fly secrets, decides what the server advertises.
+            - name: Validate Fly target and URLs
+              id: fly-target
+              env:
+                  ENVIRONMENT: ${{ matrix.environment }}
+                  STAGE: ${{ matrix.stage }}
+                  PINNED_APP: ${{ matrix.fly_app }}
+                  FLY_APP_NAME: ${{ vars.FLY_APP_NAME }}
+                  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  MCP_DOMAIN: ${{ vars.MCP_DOMAIN }}
+                  MCP_SERVER_URL: ${{ vars.MCP_SERVER_URL }}
+                  QDRANT_HOST: ${{ vars.QDRANT_HOST }}
+                  QDRANT_PORT: ${{ vars.QDRANT_PORT }}
+                  QDRANT_HTTPS: ${{ vars.QDRANT_HTTPS }}
+                  MCP_REDIS_PREFIX: ${{ vars.MCP_REDIS_PREFIX }}
+              run: |
+                  failed=0
+                  fail() { echo "::error::$1"; failed=1; }
+
+                  [[ -n "$FLY_API_TOKEN" ]] || fail "FLY_API_TOKEN secret is missing in environment '$ENVIRONMENT'."
+
+                  APP="${PINNED_APP:-$FLY_APP_NAME}"
+                  if [[ -z "$APP" ]]; then
+                    fail "FLY_APP_NAME var is missing in environment '$ENVIRONMENT'."
+                  elif [[ -n "$PINNED_APP" && -n "$FLY_APP_NAME" && "$FLY_APP_NAME" != "$PINNED_APP" ]]; then
+                    fail "FLY_APP_NAME ($FLY_APP_NAME) in '$ENVIRONMENT' doesn't match the pinned app $PINNED_APP."
+                  fi
+
+                  for name in MCP_DOMAIN MCP_SERVER_URL; do
+                    value="${!name}"
+                    if [[ -z "$value" ]]; then
+                      fail "$name var is missing in environment '$ENVIRONMENT'."
+                    elif [[ ! "$value" =~ ^https:// || "$value" =~ localhost|127\.0\.0\.1 ]]; then
+                      fail "$name must be a public https URL, got '$value'."
+                    fi
+                  done
+
+                  # Host only (not a URL); never print endpoint credentials or values.
+                  if [[ ! "$QDRANT_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ || "$QDRANT_HOST" =~ (^|\.)localhost$|^127\.|^0\.0\.0\.0$ ]]; then
+                    fail "QDRANT_HOST must be a non-loopback reachable hostname, without scheme, port or credentials."
+                  fi
+                  if [[ ! "$QDRANT_PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$QDRANT_PORT < 1 || 10#$QDRANT_PORT > 65535 )); then
+                    fail "QDRANT_PORT must be an explicit port in 1..65535."
+                  fi
+                  [[ "$QDRANT_HTTPS" == true || "$QDRANT_HTTPS" == false ]] || fail "QDRANT_HTTPS must be true or false."
+
+                  if [[ ! "$MCP_REDIS_PREFIX" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$ ]]; then
+                    fail "MCP_REDIS_PREFIX must be an explicit shared Redis key prefix matching the API/worker (not empty; do not rely on the code default)."
+                  fi
+
+                  if [[ "$STAGE" == 'staging' ]]; then
+                    case "$APP" in
+                      mcp-learncard|ai-passport|lca-backend|claude-ai-passport)
+                        fail "Staging can't deploy to the production Fly app $APP." ;;
+                    esac
+                    case "${MCP_SERVER_URL%/}" in
+                      https://mcp.learncard.ai|https://mcp.learncloud.ai)
+                        fail "Staging MCP_SERVER_URL is the production resource URL." ;;
+                    esac
+                  fi
+
+                  if [[ "$failed" != 0 ]]; then
+                    exit 1
+                  fi
+                  echo "app=$APP" >> "$GITHUB_OUTPUT"
+                  echo "Deploying $STAGE MCP to Fly app $APP (issuer $MCP_DOMAIN, resource $MCP_SERVER_URL)."
+
+            - name: Set up flyctl
+              uses: superfly/flyctl-actions/setup-flyctl@1.6
+
+            # start:mcp runs validateBackendEnvironment() and exits before binding without these.
+            # Names only, never values. Keep in sync with services/ai-passport-backend/src/constants/env.ts.
+            - name: Check required Fly secrets
+              env:
+                  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  FLY_APP: ${{ steps.fly-target.outputs.app }}
+              run: |
+                  set -euo pipefail
+                  # List first and fail on auth/API errors so they can't look like missing names.
+                  secrets_json=$(flyctl secrets list --app "$FLY_APP" --json) || {
+                    status=$?
+                    echo "::error::flyctl failed to list secrets for app $FLY_APP (exit $status). If the error above is unauthorized, the FLY_API_TOKEN for this environment cannot access that app. This is not a missing-secrets failure."
+                    exit "$status"
+                  }
+                  secret_names=$(jq -r '.[] | (.Name // .name)' <<< "$secrets_json")
+                  present=$(
+                    {
+                      printf '%s\n' "$secret_names"
+                      sed -n '/^\[env\]/,/^\[/s/^ *\([A-Z0-9_]*\) *=.*/\1/p' services/ai-passport-backend/fly.mcp.toml
+                    } | sort -u
+                  )
+                  missing=()
+                  for name in MONGO_URI SEED JWT_SECRET REDIS_HOST REDIS_PORT AI_PRIVACY_KEY AWS_ROLE_ARN AWS_WEB_IDENTITY_TOKEN_FILE; do
+                    grep -qx "$name" <<< "$present" || missing+=("$name")
+                  done
+                  if (( ${#missing[@]} )); then
+                    echo "::error::Fly app $FLY_APP is missing required secrets: ${missing[*]}. The MCP server exits on boot without them."
+                    exit 1
+                  fi
+                  # Fly secrets win over --env, so a DOMAIN/MCP_SERVER_URL secret would shadow the
+                  # Environment vars. Block before rollout; inspect names only.
+                  for name in DOMAIN MCP_SERVER_URL QDRANT_HOST QDRANT_PORT QDRANT_HTTPS REDIS_PREFIX AWS_BEARER_TOKEN_BEDROCK; do
+                    if grep -qx "$name" <<< "$present"; then
+                      echo "::error::Fly app $FLY_APP has forbidden secret name $name; remove it before rollout (separate approval required)."
+                      exit 1
+                    fi
+                  done
+
+            # Same invocation as the API Fly leg: the build context is the monorepo root, and
+            # fly.mcp.toml's dockerfile path resolves next to the config (Dockerfile.mcp).
+            # The image label is the commit SHA so the smoke step can prove which build is live.
+            - name: Deploy to Fly
+              env:
+                  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  FLY_APP: ${{ steps.fly-target.outputs.app }}
+                  MCP_DOMAIN: ${{ vars.MCP_DOMAIN }}
+                  MCP_SERVER_URL: ${{ vars.MCP_SERVER_URL }}
+                  QDRANT_HOST: ${{ vars.QDRANT_HOST }}
+                  QDRANT_PORT: ${{ vars.QDRANT_PORT }}
+                  QDRANT_HTTPS: ${{ vars.QDRANT_HTTPS }}
+                  MCP_REDIS_PREFIX: ${{ vars.MCP_REDIS_PREFIX }}
+              run: |
+                  flyctl deploy . \
+                    --remote-only \
+                    --config services/ai-passport-backend/fly.mcp.toml \
+                    --app "$FLY_APP" \
+                    --image-label "$GITHUB_SHA" \
+                    --env "DOMAIN=$MCP_DOMAIN" \
+                    --env "MCP_SERVER_URL=$MCP_SERVER_URL" \
+                    --env "QDRANT_HOST=$QDRANT_HOST" \
+                    --env "QDRANT_PORT=$QDRANT_PORT" \
+                    --env "QDRANT_HTTPS=$QDRANT_HTTPS" \
+                    --env "REDIS_PREFIX=$MCP_REDIS_PREFIX"
+
+            - name: Verify deployed SHA
+              env:
+                  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  FLY_APP: ${{ steps.fly-target.outputs.app }}
+              run: |
+                  images=$(flyctl machines list --app "$FLY_APP" --json | jq -r '.[] | select(.config.metadata.fly_process_group // "app" | . == "app") | .config.image')
+                  echo "$images"
+                  [[ -n "$images" ]] || { echo "::error::No app machines found on $FLY_APP."; exit 1; }
+                  if grep -qv ":$GITHUB_SHA\$" <<< "$images"; then
+                    echo "::error::Not every machine on $FLY_APP runs image label $GITHUB_SHA."
+                    exit 1
+                  fi
+
+            # Machines scale to zero, so the smoke script's retries also cover the cold start.
+            - name: Smoke test MCP (metadata, 401, authorized tools)
+              env:
+                  MCP_BASE_URL: https://${{ steps.fly-target.outputs.app }}.fly.dev
+                  EXPECTED_ISSUER: ${{ vars.MCP_DOMAIN }}
+                  EXPECTED_RESOURCE: ${{ vars.MCP_SERVER_URL }}
+                  MCP_SMOKE_TOKEN: ${{ secrets.MCP_SMOKE_TOKEN }}
+              run: services/ai-passport-backend/scripts/smoke-mcp.sh
+
+            - name: Show Fly machine logs on failure
+              if: failure() && steps.fly-target.outputs.app != ''
+              env:
+                  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  FLY_APP: ${{ steps.fly-target.outputs.app }}
+              run: flyctl logs --app "$FLY_APP" --no-tail | tail -n 200 || true
+
+    # ============================================================================
+    # AI PASSPORT MCP SERVER, STAGING (Fly app mcp-learncard-staging)
+    # Triggers:
+    #   - Push to main when the repo var MCP_STAGING_DEPLOY_ENABLED is 'true' and either Nx marks
+    #     ai-passport-backend affected or this workflow changed in the compared range
+    #   - Manual: deploy-ai-passport-mcp with target staging (ignores the var)
+    # Config: services/ai-passport-backend/fly.mcp.staging.toml (issuer, resource URL, service
+    # identity). Everything else the app needs comes from the GitHub Environment
+    # ai-passport-mcp-staging: secret FLY_API_TOKEN and vars MCP_<Fly env name>.
+    # Setup and rollback: services/ai-passport-backend/MCP-STAGING.md.
+    # ============================================================================
+    deploy-ai-passport-mcp-staging:
+        name: Deploy AI Passport MCP (Staging)
+        timeout-minutes: 30
+        needs: [determine-affected, test-affected]
+        if: |
+            always() &&
+            !cancelled() &&
+            needs.determine-affected.result == 'success' &&
+            needs.determine-affected.outputs.mcp_staging_deploy == 'true' &&
+            (
+              needs.determine-affected.outputs.is_manual == 'true' ||
+              needs.test-affected.result == 'success' ||
+              (
+                needs.test-affected.result == 'skipped' &&
+                needs.determine-affected.outputs.affected == ''
+              )
+            )
+        permissions:
+            contents: read
+        runs-on: ubuntu-latest
+        environment: ai-passport-mcp-staging
+        concurrency:
+            group: deploy-ai-passport-mcp-staging
+            cancel-in-progress: false
+        steps:
+            - name: Checkout Repo
+              uses: actions/checkout@v7
+
+            # flyctl rebuilds a machine's env from the toml [env] plus the --env flags of that one
+            # deploy, so every non-secret setting the app needs has to be passed on every deploy.
+            # They come from Environment vars named MCP_<Fly env name>. The job refuses to ship
+            # staging with production values, and it never reads or prints a secret.
+            - name: Validate Fly target and staging env
+              id: fly-target
+              env:
+                  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  PINNED_APP: mcp-learncard-staging
+                  MCP_AWS_ROLE_ARN: ${{ vars.MCP_AWS_ROLE_ARN }}
+                  MCP_BEDROCK_GUARDRAIL_ID: ${{ vars.MCP_BEDROCK_GUARDRAIL_ID }}
+                  MCP_BEDROCK_GUARDRAIL_VERSION: ${{ vars.MCP_BEDROCK_GUARDRAIL_VERSION }}
+                  MCP_QDRANT_HOST: ${{ vars.MCP_QDRANT_HOST }}
+                  MCP_QDRANT_PORT: ${{ vars.MCP_QDRANT_PORT }}
+                  MCP_QDRANT_HTTPS: ${{ vars.MCP_QDRANT_HTTPS }}
+                  MCP_QDRANT_PREFIX: ${{ vars.MCP_QDRANT_PREFIX }}
+                  MCP_MONGO_DB: ${{ vars.MCP_MONGO_DB }}
+                  MCP_REDIS_PREFIX: ${{ vars.MCP_REDIS_PREFIX }}
+                  MCP_LLM_PROVIDER: ${{ vars.MCP_LLM_PROVIDER }}
+                  MCP_EMBEDDINGS_PROVIDER: ${{ vars.MCP_EMBEDDINGS_PROVIDER }}
+                  MCP_EMBEDDINGS_READ_GENERATION: ${{ vars.MCP_EMBEDDINGS_READ_GENERATION }}
+                  MCP_EMBEDDINGS_WRITE_GENERATION: ${{ vars.MCP_EMBEDDINGS_WRITE_GENERATION }}
+                  MCP_EMBEDDINGS_DUAL_WRITE: ${{ vars.MCP_EMBEDDINGS_DUAL_WRITE }}
+                  MCP_BEDROCK_EMBEDDINGS_ENABLED: ${{ vars.MCP_BEDROCK_EMBEDDINGS_ENABLED }}
+              run: |
+                  failed=0
+                  fail() { echo "::error::$1"; failed=1; }
+
+                  CONFIG=services/ai-passport-backend/fly.mcp.staging.toml
+                  PROD_CONFIG=services/ai-passport-backend/fly.mcp.toml
+                  APP="$PINNED_APP"
+                  toml_env() { sed -n "/^\[env\]/,/^\[/s/^ *$1 *= *\"\(.*\)\"/\1/p" "$2"; }
+
+                  [[ -n "$FLY_API_TOKEN" ]] || fail "FLY_API_TOKEN secret is missing in environment 'ai-passport-mcp-staging'."
+
+                  TOML_APP=$(sed -n "s/^app *= *'\(.*\)'/\1/p" "$CONFIG")
+                  [[ "$TOML_APP" == "$APP" ]] || fail "$CONFIG names app '$TOML_APP', expected $APP."
+                  case "$APP" in
+                    mcp-learncard|ai-passport|lca-backend|claude-ai-passport)
+                      fail "Staging can't deploy to the production Fly app $APP." ;;
+                  esac
+
+                  # The issuer and resource URL live in the toml, so the smoke test checks the same
+                  # values the deploy ships. Staging must not advertise a production URL.
+                  ISSUER=$(toml_env DOMAIN "$CONFIG")
+                  RESOURCE=$(toml_env MCP_SERVER_URL "$CONFIG")
+                  for pair in "DOMAIN=$ISSUER" "MCP_SERVER_URL=$RESOURCE"; do
+                    if [[ ! "${pair#*=}" =~ ^https:// || "${pair#*=}" =~ localhost|127\.0\.0\.1 ]]; then
+                      fail "${pair%%=*} in $CONFIG must be a public https URL."
+                    fi
+                  done
+                  case "${RESOURCE%/}" in
+                    https://mcp.learncard.ai|https://mcp.learncloud.ai)
+                      fail "MCP_SERVER_URL in $CONFIG is the production resource URL." ;;
+                  esac
+                  case "${ISSUER%/}" in
+                    https://api.learncloud.ai)
+                      fail "DOMAIN in $CONFIG is the production issuer." ;;
+                  esac
+
+                  PROD_ROLE_ARN=$(toml_env AWS_ROLE_ARN "$PROD_CONFIG")
+                  if [[ -n "$PROD_ROLE_ARN" ]] && grep -qF "$PROD_ROLE_ARN" "$CONFIG"; then
+                    fail "$CONFIG contains the production role ARN from $PROD_CONFIG."
+                  fi
+
+                  # Names map to Fly env names with an MCP_ prefix. Required ones have no safe
+                  # code default for staging; the rest are passed only when set.
+                  REQUIRED=(AWS_ROLE_ARN BEDROCK_GUARDRAIL_ID BEDROCK_GUARDRAIL_VERSION QDRANT_HOST)
+                  OPTIONAL=(QDRANT_PORT QDRANT_HTTPS QDRANT_PREFIX MONGO_DB REDIS_PREFIX LLM_PROVIDER
+                            EMBEDDINGS_PROVIDER EMBEDDINGS_READ_GENERATION EMBEDDINGS_WRITE_GENERATION
+                            EMBEDDINGS_DUAL_WRITE BEDROCK_EMBEDDINGS_ENABLED)
+                  value_of() { local var="MCP_$1"; printf '%s' "${!var}"; }
+
+                  for name in "${REQUIRED[@]}"; do
+                    [[ -n "$(value_of "$name")" ]] || fail "MCP_$name var is missing in environment 'ai-passport-mcp-staging'."
+                  done
+                  for name in "${REQUIRED[@]}" "${OPTIONAL[@]}"; do
+                    if [[ "$(value_of "$name")" == *$'\n'* ]]; then
+                      fail "MCP_$name must be a single line."
+                    fi
+                  done
+
+                  if [[ -n "$(value_of AWS_ROLE_ARN)" && "$(value_of AWS_ROLE_ARN)" == "$PROD_ROLE_ARN" ]]; then
+                    fail "MCP_AWS_ROLE_ARN is the production privacy-runtime role from $PROD_CONFIG."
+                  fi
+                  if [[ -n "$(value_of BEDROCK_GUARDRAIL_VERSION)" && ! "$(value_of BEDROCK_GUARDRAIL_VERSION)" =~ ^[1-9][0-9]*$ ]]; then
+                    fail "MCP_BEDROCK_GUARDRAIL_VERSION must be a published numeric version, not DRAFT."
+                  fi
+
+                  # Host only (not a URL); never print endpoint credentials or values.
+                  QDRANT_HOST=$(value_of QDRANT_HOST)
+                  if [[ -n "$QDRANT_HOST" ]] && [[ ! "$QDRANT_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ || "$QDRANT_HOST" =~ (^|\.)localhost$|^127\.|^0\.0\.0\.0$ ]]; then
+                    fail "MCP_QDRANT_HOST must be a non-loopback reachable hostname, without scheme, port or credentials."
+                  fi
+                  QDRANT_PORT=$(value_of QDRANT_PORT)
+                  if [[ -n "$QDRANT_PORT" ]] && { [[ ! "$QDRANT_PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$QDRANT_PORT < 1 || 10#$QDRANT_PORT > 65535 )); }; then
+                    fail "MCP_QDRANT_PORT must be a port in 1..65535."
+                  fi
+                  QDRANT_HTTPS=$(value_of QDRANT_HTTPS)
+                  if [[ -n "$QDRANT_HTTPS" && "$QDRANT_HTTPS" != true && "$QDRANT_HTTPS" != false ]]; then
+                    fail "MCP_QDRANT_HTTPS must be true or false."
+                  fi
+                  REDIS_PREFIX=$(value_of REDIS_PREFIX)
+                  if [[ -n "$REDIS_PREFIX" && ! "$REDIS_PREFIX" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$ ]]; then
+                    fail "MCP_REDIS_PREFIX must match the API/worker's Redis key prefix and use only letters, digits and ._:-"
+                  fi
+
+                  if [[ "$failed" != 0 ]]; then
+                    exit 1
+                  fi
+
+                  OVERRIDES="$RUNNER_TEMP/mcp-staging-env-overrides"
+                  MANAGED="$RUNNER_TEMP/mcp-staging-env-names"
+                  : > "$OVERRIDES"
+                  : > "$MANAGED"
+                  for name in "${REQUIRED[@]}" "${OPTIONAL[@]}"; do
+                    if [[ -n "$(value_of "$name")" ]]; then
+                      printf '%s\n' "--env" "$name=$(value_of "$name")" >> "$OVERRIDES"
+                      printf '%s\n' "$name" >> "$MANAGED"
+                    fi
+                  done
+
+                  {
+                    echo "app=$APP"
+                    echo "overrides=$OVERRIDES"
+                    echo "managed=$MANAGED"
+                    echo "issuer=$ISSUER"
+                    echo "resource=$RESOURCE"
+                  } >> "$GITHUB_OUTPUT"
+                  echo "Deploying staging MCP to Fly app $APP (issuer $ISSUER, resource $RESOURCE) with env: $(paste -sd' ' "$MANAGED")"
+
+            - name: Set up flyctl
+              uses: superfly/flyctl-actions/setup-flyctl@1.6
+
+            # Names only, never values. Three checks before anything ships:
+            #  1. The secrets start:mcp needs to boot exist (keep in sync with
+            #     services/ai-passport-backend/src/constants/env.ts). AWS_WEB_IDENTITY_TOKEN_FILE is not
+            #     one of them: Fly init maintains it when AWS_ROLE_ARN is set.
+            #  2. No Fly secret shadows a value this deploy passes (a secret wins over [env] and --env).
+            #  3. No machine env key on the live app would be dropped by this deploy.
+            - name: Check Fly secrets and env drift
+              env:
+                  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  FLY_APP: ${{ steps.fly-target.outputs.app }}
+                  MANAGED: ${{ steps.fly-target.outputs.managed }}
+              run: |
+                  set -euo pipefail
+                  CONFIG=services/ai-passport-backend/fly.mcp.staging.toml
+                  # List first and fail on auth/API errors so they can't look like missing names.
+                  secrets_json=$(flyctl secrets list --app "$FLY_APP" --json) || {
+                    status=$?
+                    echo "::error::flyctl failed to list secrets for app $FLY_APP (exit $status). If the error above is unauthorized, the FLY_API_TOKEN for this environment cannot access that app. This is not a missing-secrets failure."
+                    exit "$status"
+                  }
+                  machines_json=$(flyctl machines list --app "$FLY_APP" --json) || {
+                    status=$?
+                    echo "::error::flyctl failed to list machines for app $FLY_APP (exit $status)."
+                    exit "$status"
+                  }
+                  secret_names=$(jq -r '.[] | (.Name // .name)' <<< "$secrets_json")
+                  toml_names=$(sed -n '/^\[env\]/,/^\[/s/^ *\([A-Z0-9_]*\) *=.*/\1/p' "$CONFIG")
+                  managed_names=$(cat "$MANAGED")
+
+                  missing=()
+                  for name in MONGO_URI SEED JWT_SECRET REDIS_HOST REDIS_PORT AI_PRIVACY_KEY; do
+                    grep -qx "$name" <<< "$secret_names" || missing+=("$name")
+                  done
+                  if (( ${#missing[@]} )); then
+                    echo "::error::Fly app $FLY_APP is missing required secrets: ${missing[*]}. The MCP server exits on boot without them."
+                    exit 1
+                  fi
+
+                  for name in $managed_names $toml_names AWS_BEARER_TOKEN_BEDROCK; do
+                    if grep -qx "$name" <<< "$secret_names"; then
+                      echo "::error::Fly app $FLY_APP has a secret named $name. It would shadow the value this deploy passes; remove it before rollout (separate approval required)."
+                      exit 1
+                    fi
+                  done
+
+                  live_names=$(jq -r '.[] | select((.config.metadata.fly_process_group // "app") == "app") | (.config.env // {}) | keys[]' <<< "$machines_json" | sort -u)
+                  known_names=$(printf '%s\n' "$toml_names" "$managed_names" | sort -u)
+                  dropped=$(comm -23 <(printf '%s\n' "$live_names" | sed '/^$/d') <(printf '%s\n' "$known_names" | sed '/^$/d') | { grep -Ev '^(FLY_|PRIMARY_REGION$)' || true; })
+                  if [[ -n "$dropped" ]]; then
+                    echo "::error::Fly app $FLY_APP has machine env keys this deploy would drop (flyctl rebuilds machine env from the toml [env] and --env only): $(paste -sd' ' <<< "$dropped"). Add the matching MCP_<name> var to environment 'ai-passport-mcp-staging', or remove the key from the app under separate approval."
+                    exit 1
+                  fi
+
+            # The build context is the monorepo root, like the API and production MCP legs; the
+            # toml's dockerfile path resolves next to the config (Dockerfile.mcp). The image label
+            # is the commit SHA so the verify step can prove which build is live.
+            - name: Deploy to Fly
+              env:
+                  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  FLY_APP: ${{ steps.fly-target.outputs.app }}
+                  OVERRIDES: ${{ steps.fly-target.outputs.overrides }}
+              run: |
+                  mapfile -t ENV_ARGS < "$OVERRIDES"
+                  flyctl deploy . \
+                    --remote-only \
+                    --config services/ai-passport-backend/fly.mcp.staging.toml \
+                    --app "$FLY_APP" \
+                    --image-label "$GITHUB_SHA" \
+                    "${ENV_ARGS[@]}"
+
+            - name: Verify deployed SHA
+              env:
+                  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  FLY_APP: ${{ steps.fly-target.outputs.app }}
+              run: |
+                  images=$(flyctl machines list --app "$FLY_APP" --json | jq -r '.[] | select(.config.metadata.fly_process_group // "app" | . == "app") | .config.image')
+                  echo "$images"
+                  [[ -n "$images" ]] || { echo "::error::No app machines found on $FLY_APP."; exit 1; }
+                  if grep -qv ":$GITHUB_SHA\$" <<< "$images"; then
+                    echo "::error::Not every machine on $FLY_APP runs image label $GITHUB_SHA."
+                    exit 1
+                  fi
+
+            # Machines scale to zero, so the smoke script's retries also cover the cold start.
+            # MCP_SMOKE_TOKEN is optional; without it the authorized checks are skipped with a warning.
+            - name: Smoke test MCP (metadata, 401, authorized tools)
+              env:
+                  MCP_BASE_URL: https://${{ steps.fly-target.outputs.app }}.fly.dev
+                  EXPECTED_ISSUER: ${{ steps.fly-target.outputs.issuer }}
+                  EXPECTED_RESOURCE: ${{ steps.fly-target.outputs.resource }}
+                  MCP_SMOKE_TOKEN: ${{ secrets.MCP_SMOKE_TOKEN }}
+              run: services/ai-passport-backend/scripts/smoke-mcp.sh
+
+            - name: Show Fly machine logs on failure
+              if: failure() && steps.fly-target.outputs.app != ''
+              env:
+                  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+                  FLY_APP: ${{ steps.fly-target.outputs.app }}
+              run: flyctl logs --app "$FLY_APP" --no-tail | tail -n 200 || true

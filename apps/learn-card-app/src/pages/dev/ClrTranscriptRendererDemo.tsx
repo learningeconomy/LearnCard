@@ -6,8 +6,10 @@ import {
     type SupportedLanguage,
 } from '../../i18n';
 import * as m from '../../paraglide/messages.js';
-import { IonItem, IonLabel, IonList, IonPopover } from '@ionic/react';
+import { AppPopover } from 'learn-card-base/ui/overlays/AppPopover';
+import { AppItem, AppLabel, AppList } from 'learn-card-base/ui/list';
 import type { VC } from '@learncard/types';
+import { unwrapBoostCredential } from 'learn-card-base/helpers/credentialHelpers';
 
 import { CLR_TRANSCRIPT_DEMO_FIXTURES as FIXTURES } from './clrTranscriptDemo.fixtures';
 
@@ -35,7 +37,11 @@ type FixtureKey = keyof typeof FIXTURES;
 const ClrTranscriptRendererDemo = () => {
     const locale = useLocale();
     const changeLocale = useChangeLocale();
-    const [fixture, setFixture] = useState<FixtureKey>('westbridge');
+    const [fixture, setFixture] = useState<FixtureKey>(() =>
+        typeof window !== 'undefined' && window.__CLR_VERIFICATION_FIXTURE__
+            ? 'multiIssuerVerification'
+            : 'westbridge'
+    );
     const [viewer, setViewer] = useState<ClrTranscriptViewer>('student');
     const [surface, setSurface] = useState<ClrTranscriptSurface>(ClrTranscriptSurface.Full);
 
@@ -45,9 +51,10 @@ const ClrTranscriptRendererDemo = () => {
     const [viewerPopoverOpen, setViewerPopoverOpen] = useState(false);
     const [viewerPopoverEvent, setViewerPopoverEvent] = useState<Event | undefined>(undefined);
 
-    const currentModel = normalizeClrTranscriptDisplayModel(
-        FIXTURES[fixture].credential as Record<string, unknown>
-    );
+    const credential = FIXTURES[fixture].credential as unknown as VC;
+    const boost = unwrapBoostCredential(credential) as VC;
+    const certifiedWrapper = boost === credential ? undefined : credential;
+    const currentModel = normalizeClrTranscriptDisplayModel(boost);
 
     return (
         <div className="bg-grayscale-10 h-full overflow-hidden font-poppins flex flex-col pt-[var(--ion-safe-area-top,0px)] pb-[var(--ion-safe-area-bottom,0px)]">
@@ -77,7 +84,7 @@ const ClrTranscriptRendererDemo = () => {
                         </span>
                     </button>
 
-                    <IonPopover
+                    <AppPopover
                         isOpen={fixturePopoverOpen}
                         event={fixturePopoverEvent}
                         reference="event"
@@ -89,9 +96,9 @@ const ClrTranscriptRendererDemo = () => {
                         }}
                     >
                         <div className="bg-white rounded-[16px] p-1.5">
-                            <IonList lines="none" className="bg-transparent">
+                            <AppList lines="none" className="bg-transparent">
                                 {(Object.keys(FIXTURES) as FixtureKey[]).map(key => (
-                                    <IonItem
+                                    <AppItem
                                         key={key}
                                         button
                                         detail={false}
@@ -103,14 +110,14 @@ const ClrTranscriptRendererDemo = () => {
                                             setFixturePopoverOpen(false);
                                         }}
                                     >
-                                        <IonLabel className="text-sm font-medium text-grayscale-900 font-poppins py-1">
+                                        <AppLabel className="text-sm font-medium text-grayscale-900 font-poppins py-1">
                                             {FIXTURES[key].label}
-                                        </IonLabel>
-                                    </IonItem>
+                                        </AppLabel>
+                                    </AppItem>
                                 ))}
-                            </IonList>
+                            </AppList>
                         </div>
-                    </IonPopover>
+                    </AppPopover>
 
                     {/* Viewer picker */}
                     <button
@@ -125,7 +132,7 @@ const ClrTranscriptRendererDemo = () => {
                         <span className="text-grayscale-400 text-xs">▾</span>
                     </button>
 
-                    <IonPopover
+                    <AppPopover
                         isOpen={viewerPopoverOpen}
                         event={viewerPopoverEvent}
                         reference="event"
@@ -137,9 +144,9 @@ const ClrTranscriptRendererDemo = () => {
                         }}
                     >
                         <div className="bg-white rounded-[16px] p-1.5">
-                            <IonList lines="none" className="bg-transparent">
+                            <AppList lines="none" className="bg-transparent">
                                 {(Object.keys(VIEWER_LABELS) as ClrTranscriptViewer[]).map(key => (
-                                    <IonItem
+                                    <AppItem
                                         key={key}
                                         button
                                         detail={false}
@@ -151,14 +158,14 @@ const ClrTranscriptRendererDemo = () => {
                                             setViewerPopoverOpen(false);
                                         }}
                                     >
-                                        <IonLabel className="text-sm font-medium text-grayscale-900 font-poppins py-1">
+                                        <AppLabel className="text-sm font-medium text-grayscale-900 font-poppins py-1">
                                             {VIEWER_LABELS[key]}
-                                        </IonLabel>
-                                    </IonItem>
+                                        </AppLabel>
+                                    </AppItem>
                                 ))}
-                            </IonList>
+                            </AppList>
                         </div>
-                    </IonPopover>
+                    </AppPopover>
                 </div>
 
                 <label className="flex items-center gap-2 text-xs font-medium text-grayscale-700">
@@ -206,21 +213,24 @@ const ClrTranscriptRendererDemo = () => {
                     <ClrTranscriptCard
                         model={currentModel}
                         options={{ viewer, surface }}
-                        boost={FIXTURES[fixture].credential as unknown as VC}
+                        boost={boost}
+                        certifiedWrapper={certifiedWrapper}
                         onViewDetails={() => setSurface(ClrTranscriptSurface.Full)}
                     />
                 )}
                 {surface === ClrTranscriptSurface.Embed && (
                     <ClrTranscriptEmbedWidget
                         model={currentModel}
-                        boost={FIXTURES[fixture].credential as unknown as VC}
+                        boost={boost}
+                        certifiedWrapper={certifiedWrapper}
                         options={{ viewer, surface }}
                     />
                 )}
                 {surface === ClrTranscriptSurface.Full && (
                     <ClrTranscriptFullPage
                         model={currentModel}
-                        boost={FIXTURES[fixture].credential as unknown as VC}
+                        boost={boost}
+                        certifiedWrapper={certifiedWrapper}
                         options={{ viewer, surface }}
                         insetTop={false}
                     />

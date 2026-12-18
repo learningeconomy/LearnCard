@@ -1,6 +1,6 @@
 import React from 'react';
 
-import { useIonModal } from '@ionic/react';
+import { useAppOverlayModal } from 'learn-card-base/ui/overlays/useAppOverlayModal';
 
 import Pencil from '../../../../svgs/Pencil';
 import BoostCMSAppearanceFormModal from './BoostCMSAppearanceFormModal';
@@ -15,7 +15,9 @@ const BoostCMSIDAppearanceController: React.FC<{
     state: BoostCMSState;
     setState?: React.Dispatch<React.SetStateAction<BoostCMSState>>;
     boostUserType?: BoostUserTypeEnum;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     customTypes?: any;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     setCustomTypes?: React.Dispatch<any>;
     disabled?: boolean;
     handleCategoryAndTypeChange?: (
@@ -37,19 +39,22 @@ const BoostCMSIDAppearanceController: React.FC<{
     showEditAppearanceText = true,
 }) => {
     const { newModal, closeModal } = useModal();
-    const [presentCenterModal, dismissCenterModal] = useIonModal(BoostCMSAppearanceFormModal, {
-        state: state,
-        setState: setState,
-        handleCloseModal: () => dismissCenterModal(),
-        boostUserType: boostUserType,
-        customTypes: customTypes,
-        setCustomTypes: setCustomTypes,
-        showCloseButton: true,
-        disabled: disabled,
-        handleCategoryAndTypeChange: handleCategoryAndTypeChange,
-    });
+    const [presentCenterModal, dismissCenterModal] = useAppOverlayModal(
+        BoostCMSAppearanceFormModal,
+        {
+            state: state,
+            setState: setState,
+            handleCloseModal: () => dismissCenterModal(),
+            boostUserType: boostUserType,
+            customTypes: customTypes,
+            setCustomTypes: setCustomTypes,
+            showCloseButton: true,
+            disabled: disabled,
+            handleCategoryAndTypeChange: handleCategoryAndTypeChange,
+        }
+    );
 
-    const [presentSheetModal, dismissSheetModal] = useIonModal(BoostCMSAppearanceFormModal, {
+    const [presentSheetModal, dismissSheetModal] = useAppOverlayModal(BoostCMSAppearanceFormModal, {
         state: state,
         setState: setState,
         handleCloseModal: () => dismissSheetModal(),

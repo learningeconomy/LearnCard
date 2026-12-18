@@ -6,7 +6,7 @@ description: Wallet SDK methods, signatures, return values, and executable examp
 
 Use `learnCard.invoke.<method>` for plugin methods and `learnCard.id`, `read`, `store`, or `index` for control planes. Each section names the required stack: `initLearnCard()` for verification only, `{ seed }` for local signing and LearnCloud, `{ seed, network: true }` for network operations, or `initLCALearnCard` for hosted signing-authority creation. Import initialization functions from `@learncard/init`; return types below describe resolved values (await promises), except synchronous methods explicitly noted.
 
-The examples require Node.js 20+, `@learncard/init`, and a securely generated 32-byte seed encoded as 64 hexadecimal characters in `SECURE_SEED`. Save a snippet as its named `.mjs` file and run it with `node --env-file=.env <filename>`. Never log or commit the seed. Each runnable block is embedded from a snippet covered by `docs-methods.spec.ts`; the claim-hook shape is illustrative, not executable.
+The examples require Node.js 24 or later, `@learncard/init`, and a securely generated 32-byte seed encoded as 64 hexadecimal characters in `SECURE_SEED`. Save a snippet as its named `.mjs` file and run it with `node --env-file=.env <filename>`. Never log or commit the seed. Each runnable block is embedded from a snippet covered by `docs-methods.spec.ts`; the claim-hook shape is illustrative, not executable.
 
 For network examples, use a dedicated test identity. `PROFILE_ID` is your unique public handle; `OTHER_PROFILE_ID` is a second existing profile you control. Run the Profiles example first for connections, sending, templates, metadata, and grants. Identity and verification do not require a network profile; the default DIDKit loader may still fetch its WASM binary. Network examples use the public endpoints unless you configure a different network and cloud.
 
@@ -265,7 +265,7 @@ Expected output: `request: sent`. The E2E test signs in as the second profile, c
 | --------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `send`                                              | `({ type: 'boost', recipient, templateUri?, template?, signedCredential?, ... })` | `SendResponse`, including `credentialUri`, `uri`, `activityId` |
 | `sendCredential`                                    | `(profileId, vc, metadataOrEncrypt?, encrypt?)`                                   | Credential URI                                                 |
-| `getSentCredentials`                                | `(to?)`                                                                           | `SentCredentialInfo[]`                                         |
+| `getSentCredentials`                                | `(to?, endorsementRequestId?)`                                                    | `SentCredentialInfo[]`                                         |
 | `getReceivedCredentials`                            | `(from?)`                                                                         | `SentCredentialInfo[]`                                         |
 | `getIncomingCredentials`                            | `(from?)`                                                                         | `SentCredentialInfo[]`                                         |
 | `acceptCredential`                                  | `(uri, { skipNotification?, metadata? }?)`                                        | Boolean                                                        |
@@ -277,6 +277,8 @@ Expected output: `request: sent`. The E2E test signs in as the second profile, c
 | `deletePresentation`                                | `(uri)`                                                                           | Boolean                                                        |
 
 Supply at least one of `templateUri`, `template`, or `signedCredential` to `send`. The older `sendBoost(profileId, boostUri)` form still exists; new integrations should use `send`. Network acceptance does not automatically maintain your separate LearnCloud personal index; add a storage reference there if your application needs it.
+
+`getSentCredentials(to)` returns up to 25 deliveries by default. To reopen a specific endorsement, pass the recipient's profile ID and the result of `getEndorsementRequestDigest(invitationUrl)` from `@learncard/helpers`. Check that the digest is defined first. This returns only the matching delivery or an empty list; never pass the invitation URL itself as the second argument.
 
 <!-- snippet: methods/send-accept.mjs -->
 
@@ -318,7 +320,7 @@ Expected output: `sent: true`. The E2E recipient reads `getIncomingCredentials(s
 | `getBoost`                                  | `(uri)`                                                    | Boost metadata plus unsigned `boost` |
 | `updateBoost`                               | `(uri, updates, credential?)`                              | Boolean                              |
 | `deleteBoost`                               | `(uri)`                                                    | Boolean                              |
-| `getPaginatedBoosts`                        | `({ limit?, cursor?, query? }?)`                           | Paginated boosts                     |
+| `getPaginatedBoosts`                        | `({ limit?, cursor?, query?, exclude? }?)`                 | Paginated boosts                     |
 | `countBoosts`                               | `(query?)`                                                 | Number                               |
 | `send`                                      | `({ type: 'boost', recipient, templateUri })`              | `SendResponse`                       |
 | `getPaginatedBoostRecipients`               | `(uri, limit?, cursor?, includeUnacceptedBoosts?, query?)` | Paginated recipients                 |
@@ -336,6 +338,8 @@ Expected output: `sent: true`. The E2E recipient reads `getIncomingCredentials(s
 | `revokeBoostRecipient`                      | `(boostUri, recipientProfileId, credentialUri?)`           | Boolean                              |
 
 Recipient lists exclude unaccepted credentials by default. The example passes `true` explicitly so that a just-sent credential is visible before the second profile accepts. Hierarchy and permissions are separate concerns: linking templates does not substitute for checking the caller's permissions.
+
+Pass `exclude` to omit boosts whose name or category matches before pagination. Each field accepts an exact string, a list via `$in`, or a pattern via `$regex`. For example, `exclude: { category: { $in: ['Resume', 'AI Topic'] }, name: { $regex: /^AI Passport credential$/i } }` omits both categories and the generic AI Passport name. A missing name or category does not match an exclusion.
 
 <!-- snippet: methods/templates.mjs -->
 
@@ -388,36 +392,54 @@ Expected output: `draft: true`, `live: true`, `recipient: found`. The live templ
 | `setPrimaryRegisteredSigningAuthority` | `(endpoint, name)`                              | Boolean                      |
 | `getPrimaryRegisteredSigningAuthority` | `()`                                            | Authority or `undefined`     |
 | `generateClaimLink`                    | `(boostUri, claimLinkSA, options?, challenge?)` | `{ boostUri, challenge }`    |
-| `claimBoostWithLink`                   | `(boostUri, challenge)`                         | Credential URI               |
+| `claimBoostWithLink`                   | `(boostUri, challenge, requestId?)`             | Credential URI               |
+| `getClaimBoostWithLinkStatus`          | `(boostUri, challenge, requestId)`              | `ClaimLinkRequestStatus`     |
 
 `generateClaimLink` returns claim parameters, not a fully assembled browser URL. Use the intended app's claim flow to present them, and protect the challenge like a secret. The hosted-authority and automatic-issuance example in [Writing Consented Data](../../core-concepts/consent-and-permissions/writing-consented-data.md) is independently snippet-tested.
+
+For recoverable claims, generate a unique `requestId` before the first attempt and retain it with the same account, network, `boostUri`, and `challenge`. Pass it to `claimBoostWithLink` from the start. After an uncertain response, call `getClaimBoostWithLinkStatus` with those original values:
+
+This status operation uses authenticated `POST /boost/claim/status`, not a read-only GET: it can finish acceptance and usage accounting for an already-stored credential. It never signs another credential. Existing SDK method names are unchanged.
+
+| Status     | Meaning and next action                                                                                                                                     |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `absent`   | No recorded result. Calling `claimBoostWithLink` with the **same request ID** is safe even if an earlier request is still reaching the service.             |
+| `pending`  | The service cannot yet establish a completed result. Check status again; do not replace the request ID or issue another claim.                              |
+| `complete` | `credentialUri` identifies the already-accepted credential. Retrieve it instead of claiming again, even if the link has since expired or reached its limit. |
+| `terminal` | `reason` is `expired`, `exhausted`, or `unavailable`. These are confirmed link conditions, not a classification of network exceptions.                      |
+
+Claiming, saving to the personal collection, and refreshing the app are separate steps. A failed save must reuse the returned credential and reconcile an uncertain index write; it must not start another claim. Calls without `requestId` retain the legacy `NOT_FOUND` / `Challenge not found` link-availability errors used by older clients, including ScoutPass, but do not identify a recoverable operation.
 
 ## Consent
 
 **Stack: `{ seed, network: true }`.** Contracts define requested access; terms record what a participant actually consented to. Keep contract URIs and terms URIs distinct, particularly for updates, withdrawal, synchronization, and transaction queries.
 
-| Method                         | Signature summary                                                 | Returns                        |
-| ------------------------------ | ----------------------------------------------------------------- | ------------------------------ |
-| `createContract`               | `({ name, contract, ...metadata })`                               | Contract URI                   |
-| `getContract`                  | `(contractUri)`                                                   | Contract details               |
-| `getContracts`                 | `({ limit?, cursor?, query? }?)`                                  | Paginated contracts            |
-| `deleteContract`               | `(contractUri)`                                                   | Boolean                        |
-| `consentToContract`            | `(contractUri, { terms, expiresAt?, oneTime? }, recipientToken?)` | `{ termsUri, redirectUrl? }`   |
-| `getConsentedContracts`        | `(options?)`                                                      | Paginated terms                |
-| `updateContractTerms`          | `(termsUri, { terms, expiresAt?, oneTime? })`                     | Boolean                        |
-| `withdrawConsent`              | `(termsUri)`                                                      | Boolean                        |
-| `verifyConsent`                | `(contractUri, profileId)`                                        | Boolean                        |
-| `getConsentFlowData`           | `(contractUri, options?)`                                         | Paginated consent data         |
-| `getConsentFlowDataForDid`     | `(did, options?)`                                                 | Paginated data for DID         |
-| `getAllConsentFlowData`        | `(query?, paginationOptions?)`                                    | Paginated consent data         |
-| `getConsentFlowTransactions`   | `(termsUri, options?)`                                            | Paginated transactions         |
-| `writeCredentialToContract`    | `(did, contractUri, credentialOrJwe, boostUri)`                   | String                         |
-| `syncCredentialsToContract`    | `(termsUri, categories)`; category → URI array                    | Boolean                        |
-| `getCredentialsForContract`    | `(termsUri, options?)`                                            | Paginated contract credentials |
-| `addAutoBoostsToContract`      | `(contractUri, autoboosts)`                                       | Boolean                        |
-| `removeAutoBoostsFromContract` | `(contractUri, boostUris)`                                        | Boolean                        |
+| Method                       | Signature summary                                                   | Returns                                |
+| ---------------------------- | ------------------------------------------------------------------- | -------------------------------------- |
+| `createContract`             | `({ name, contract, ...metadata })`                                 | Contract URI                           |
+| `getContract`                | `(contractUri)`                                                     | Contract details                       |
+| `getContracts`               | `({ limit?, cursor?, query? }?)`                                    | Paginated contracts                    |
+| `deleteContract`             | `(contractUri)`                                                     | Boolean                                |
+| `consentToContract`          | `(contractUri, { terms, expiresAt?, oneTime? }, recipientToken?)`   | `{ termsUri, redirectUrl? }`           |
+| `getConsentedContracts`      | `(options?)`                                                        | Paginated terms                        |
+| `updateContractTerms`        | `(termsUri, { terms, expiresAt?, oneTime? })`                       | Boolean                                |
+| `withdrawConsent`            | `(termsUri)`                                                        | Boolean                                |
+| `verifyConsent`              | `(contractUri, profileId)`                                          | Boolean                                |
+| `getConsentFlowData`         | `(contractUri, options?)`                                           | Paginated consent data                 |
+| `getConsentFlowDataForDid`   | `(did, options?)`                                                   | Paginated data for DID                 |
+| `getAllConsentFlowData`      | `(query?, paginationOptions?)`                                      | Paginated consent data                 |
+| `getConsentFlowTransactions` | `(termsUri, options?)`                                              | Paginated transactions                 |
+| `writeCredentialToContract`  | `(did, contractUri, credentialOrJwe, boostUri)`                     | String                                 |
+| `syncCredentialsToContract`  | `(termsUri, categories)`; category → URI array                      | Boolean                                |
+| `getCredentialsForContract`  | `(termsUri, options?)`                                              | Paginated contract credentials         |
+| `updateContract`             | `(contractUri, changes, { reason?, reconsentDeadline?, dryRun? }?)` | Version, kind, affected users, preview |
+| `getContractVersions`        | `(contractUri)`                                                     | Saved version summaries                |
+| `getConsentStatus`           | `(contractUri, profileId)`                                          | Status, versions, review URL           |
+| `acceptContractUpdate`       | `(termsUri, { version, terms })`                                    | Boolean                                |
 
 AutoBoost entries must identify real templates and configured signing authorities. A contract's requested access is not permission to read every credential; use the participant's current terms and consented data. Start with the tested [ConsentFlow tutorial](../../tutorials/create-a-consentflow.md), then [ConsentFlow Overview](../../core-concepts/consent-and-permissions/consentflow-overview.md) and [Writing Consented Data](../../core-concepts/consent-and-permissions/writing-consented-data.md).
+
+Use [Updating a Contract](../../core-concepts/consent-and-permissions/updating-a-contract.md) to change requested access, writers, or the complete AutoBoost configuration without replacing the URI. Optional additions start off for existing users. Changes requiring approval pause writes until reviewed; retirement preserves holder history.
 
 ## Claim Hooks
 

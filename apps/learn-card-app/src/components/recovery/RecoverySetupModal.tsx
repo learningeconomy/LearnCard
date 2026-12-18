@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { IonIcon } from '@ionic/react';
+import React, { useId, useState } from 'react';
+import { AppIcon } from 'learn-card-base/ui/icon';
 import {
     fingerPrint,
     documentTextOutline,
@@ -10,7 +10,8 @@ import {
     checkmarkOutline,
     mailOutline,
     closeOutline,
-} from 'ionicons/icons';
+    chevronForwardOutline,
+} from 'learn-card-base/icons/ionicons';
 
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
@@ -42,12 +43,29 @@ interface RecoverySetupModalProps extends Partial<AutomaticRecoveryProps> {
     existingMethods: { type: string; createdAt: string }[];
     maskedRecoveryEmail?: string | null;
     isActivationPending?: boolean;
+    /** Why the window opened on its own (`RecoverySetupOptions.reason`): one line of context. */
+    reason?: RecoverySetupReason;
     initialMethod?: RecoverySetupType;
+    /**
+     * Start `initialMethod` on open (passkey: the OS prompt; phrase: generate the words)
+     * because the caller's own button already asked for it. Other methods ignore it.
+     */
+    autoStart?: boolean;
     /** False when emailed recovery keys cannot be sent (no relay key configured). */
     emailAvailable?: boolean;
     onCompleted?: (method: RecoverySetupType) => void;
     onClose: () => void;
     registerCloseRequest?: (fn: () => void) => void;
+    /**
+     * "Sign out of other devices": the same revoke as "Secure my account". The caller
+     * closes this modal and opens the secure flow, whose confirm screen explains it.
+     */
+    onSignOutOtherDevices?: () => void;
+    /**
+     * Shows a small amber dot on "Sign out of other devices". Driven only by signals
+     * that already exist: wrong PIN entries recorded against the current PIN.
+     */
+    signOutAttention?: boolean;
 }
 
 const isValidChallengeOptions = (
@@ -57,6 +75,9 @@ const isValidChallengeOptions = (
     Array.isArray(options) &&
     options.length === challengeCount &&
     options.every(choices => Array.isArray(choices) && choices.length > 1);
+
+/** Why recovery setup opened by itself (shown as one line of context). */
+export type RecoverySetupReason = 'no-way-back-in' | 'shared-contact';
 
 export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
     onSetupPasskey,
@@ -71,7 +92,9 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
     existingMethods,
     maskedRecoveryEmail,
     isActivationPending = false,
+    reason,
     initialMethod,
+    autoStart = false,
     emailAvailable = true,
     onCompleted,
     onClose,
@@ -81,9 +104,13 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
     onEnableEscrowRecovery,
     onSetEscrowPin,
     onClearEscrowPin,
+    onSignOutOtherDevices,
+    signOutAttention = false,
 }) => {
     const webAuthnSupported = isWebAuthnSupported();
     const isNative = Capacitor.isNativePlatform();
+    // The security row's name is its label alone; the signal and caption describe it.
+    const signOutIds = useId();
 
     const hasExistingMethod = (type: string) => existingMethods.some(m => m.type === type);
 
@@ -241,6 +268,19 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
             setLoading(false);
         }
     };
+
+    // Once per open: a caller's own "Add a passkey" / "Save a recovery phrase" button
+    // already asked, so skip this modal's identical button.
+    const autoStartedRef = React.useRef(false);
+    React.useEffect(() => {
+        if (!autoStart || autoStartedRef.current || activeTab !== initialMethod) return;
+        if (isConfigured(activeTab)) return;
+        autoStartedRef.current = true;
+        if (activeTab === 'passkey' && !isNative && webAuthnSupported) void handlePasskeySetup();
+        else if (activeTab === 'phrase') void handleGeneratePhrase();
+        // Mount only: later tab switches are the user's own choice.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const handleGeneratePhrase = async () => {
         setLoading(true);
@@ -576,7 +616,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
 
     const updateWarning = (text: string) => (
         <div className="p-3 bg-amber-50 border border-amber-100 rounded-2xl flex items-start gap-2.5">
-            <IonIcon
+            <AppIcon
                 icon={alertCircleOutline}
                 className="text-amber-500 text-base mt-0.5 shrink-0"
             />
@@ -683,7 +723,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                     aria-label={m['common.close']()}
                     className="absolute top-0 inset-e-0 p-2 rounded-full text-grayscale-500 hover:text-grayscale-700 hover:bg-grayscale-100 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
                 >
-                    <IonIcon icon={closeOutline} className="text-lg" />
+                    <AppIcon icon={closeOutline} className="text-lg" />
                 </button>
 
                 <h2 className="text-xl font-semibold text-grayscale-900 mb-1">
@@ -703,6 +743,17 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                           })
                         : m['recovery.setupRecovery']()}
                 </p>
+
+                {reason && (
+                    <p
+                        className="mt-3 p-3 bg-grayscale-10 border border-grayscale-200 rounded-2xl text-sm text-grayscale-700 leading-relaxed text-start"
+                        data-testid="recovery-setup-reason"
+                    >
+                        {reason === 'shared-contact'
+                            ? m['recovery.setupReason.sharedContact']()
+                            : m['recovery.setupReason.noWayBackIn']()}
+                    </p>
+                )}
             </div>
 
             <div className="mb-6 rounded-2xl border border-grayscale-200 bg-white divide-y divide-grayscale-100">
@@ -722,7 +773,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                     .map(tab => (
                         <div key={tab.id} className="py-3 px-4 flex items-center gap-3">
                             <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-grayscale-100 text-grayscale-500">
-                                <IonIcon icon={tab.icon} className="text-lg" />
+                                <AppIcon icon={tab.icon} className="text-lg" />
                             </div>
                             <div className="flex-1 min-w-0">
                                 <div className="text-sm font-medium text-grayscale-900">
@@ -750,7 +801,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
             {/* Tabs */}
             {configuredCount === tabs.length ? (
                 <div className="mb-6 p-3 bg-emerald-50 border border-emerald-100 rounded-2xl flex items-start gap-2.5">
-                    <IonIcon
+                    <AppIcon
                         icon={checkmarkCircleOutline}
                         className="text-emerald-500 text-lg mt-0.5 shrink-0"
                     />
@@ -776,7 +827,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                                         : 'bg-grayscale-100 text-grayscale-700 hover:bg-grayscale-200'
                                 }`}
                             >
-                                <IonIcon icon={tab.icon} className={tab.iconClass} />
+                                <AppIcon icon={tab.icon} className={tab.iconClass} />
                                 {tab.label}
                                 {unfinished === tab.id && (
                                     <>
@@ -798,7 +849,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
             {/* Error */}
             {error && (
                 <div className="mb-5 p-3 bg-red-50 border border-red-100 rounded-2xl flex items-start gap-2.5">
-                    <IonIcon
+                    <AppIcon
                         icon={alertCircleOutline}
                         className="text-red-400 text-lg mt-0.5 shrink-0"
                     />
@@ -810,7 +861,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
             {/* Success */}
             {success && (
                 <div className="mb-5 p-3 bg-emerald-50 border border-emerald-100 rounded-2xl flex items-start gap-2.5">
-                    <IonIcon
+                    <AppIcon
                         icon={checkmarkCircleOutline}
                         className="text-emerald-500 text-lg mt-0.5 shrink-0"
                     />
@@ -1089,7 +1140,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                                         onClick={handleCopyPhrase}
                                         className="w-full py-2.5 px-4 bg-grayscale-100 hover:bg-grayscale-200 rounded-[20px] flex items-center justify-center gap-2 text-sm text-grayscale-700 font-medium transition-colors"
                                     >
-                                        <IonIcon
+                                        <AppIcon
                                             icon={phraseCopied ? checkmarkOutline : copyOutline}
                                             className="text-base"
                                         />
@@ -1190,7 +1241,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                                         onClick={handleDownloadBackup}
                                         className="w-full py-3 px-4 rounded-[20px] bg-grayscale-900 text-white font-medium text-sm hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
                                     >
-                                        <IonIcon
+                                        <AppIcon
                                             icon={cloudDownloadOutline}
                                             className="text-base"
                                         />
@@ -1353,7 +1404,7 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                                         label2={m['recovery.step.check']()}
                                     />
                                     <div className="p-3 bg-emerald-50 border border-emerald-100 rounded-2xl flex items-start gap-2.5">
-                                        <IonIcon
+                                        <AppIcon
                                             icon={checkmarkCircleOutline}
                                             className="text-emerald-500 text-lg mt-0.5 shrink-0"
                                         />
@@ -1449,6 +1500,60 @@ export const RecoverySetupModal: React.FC<RecoverySetupModalProps> = ({
                         {anyConfigured ? m['common.done']() : m['common.skipForNow']()}
                     </button>
                 </div>
+            )}
+
+            {/* A quiet row, last: the secure flow's confirm screen carries the full
+                explanation and the destructive button. */}
+            {onSignOutOtherDevices && (
+                <section aria-labelledby="security-section-title" className="mt-6">
+                    <h3
+                        id="security-section-title"
+                        className="px-1 mb-1 text-xs font-medium uppercase tracking-wide text-grayscale-500"
+                    >
+                        {m['recovery.signOutOtherDevices.section']()}
+                    </h3>
+                    <button
+                        type="button"
+                        onClick={onSignOutOtherDevices}
+                        disabled={loading}
+                        aria-labelledby={`${signOutIds}-label`}
+                        aria-describedby={
+                            signOutAttention
+                                ? `${signOutIds}-attention ${signOutIds}-caption`
+                                : `${signOutIds}-caption`
+                        }
+                        className="w-full py-3 px-1 min-h-[44px] flex items-center gap-3 text-start rounded-xl hover:bg-grayscale-10 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                        <span className="flex-1 min-w-0">
+                            <span className="flex items-center gap-2 text-sm font-medium text-grayscale-900">
+                                <span id={`${signOutIds}-label`}>
+                                    {m['recovery.signOutOtherDevices.label']()}
+                                </span>
+                                {signOutAttention && (
+                                    <span
+                                        data-testid="sign-out-attention-dot"
+                                        className="w-2 h-2 rounded-full bg-amber-500 shrink-0"
+                                    >
+                                        <span id={`${signOutIds}-attention`} className="sr-only">
+                                            {m['recovery.signOutOtherDevices.attention']()}
+                                        </span>
+                                    </span>
+                                )}
+                            </span>
+                            <span
+                                id={`${signOutIds}-caption`}
+                                className="block mt-0.5 text-xs text-grayscale-500"
+                            >
+                                {m['recovery.signOutOtherDevices.caption']()}
+                            </span>
+                        </span>
+                        <AppIcon
+                            icon={chevronForwardOutline}
+                            aria-hidden="true"
+                            className="text-grayscale-400 text-base shrink-0 rtl:rotate-180"
+                        />
+                    </button>
+                </section>
             )}
         </div>
     );

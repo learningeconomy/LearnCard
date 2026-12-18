@@ -1,11 +1,11 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { RouteComponentProps } from 'react-router-dom';
+import type { NavigateFunction } from 'react-router';
 import { createPortal } from 'react-dom';
 import { getLogger } from 'learn-card-base';
 import * as m from '../../../../paraglide/messages.js';
 const log = getLogger('short-boost-user-options');
 
-import { useIonAlert } from '@ionic/react';
+import { useAppAlert } from 'learn-card-base/ui/overlays/useAppAlert';
 import ShortBoostSomeoneScreen from './ShortBoostSomeoneScreen';
 import BoostShareableCode from '../../boostCMS/boostCMSForms/boostCMSIssueTo/BoostShareableCode';
 import BoostSearch from '../../boost-search/BoostSearch';
@@ -51,10 +51,11 @@ export enum ShortBoostStepsEnum {
 const ShortBoostUserOptions: React.FC<{
     handleCloseModal: () => void;
     boostCredential: VC | UnsignedVC;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     boost: any;
     boostUri: string;
     profileId: string;
-    history: RouteComponentProps['history'];
+    history: NavigateFunction;
     handleEditOnClick: () => void;
     onSuccess: () => void;
     overrideClosingAllModals?: boolean;
@@ -74,7 +75,7 @@ const ShortBoostUserOptions: React.FC<{
     showBoostContext = false,
 }) => {
     const { closeAllModals, newModal, closeModal } = useModal();
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
     const sectionPortal = document.getElementById('section-cancel-portal');
 
     const { track } = useAnalytics();

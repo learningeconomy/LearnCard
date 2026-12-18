@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { useStore } from '@nanostores/react';
+import { m } from '../../../paraglide/messages.js';
 import {
     aiPassportFetch,
     useDeviceTypeByWidth,
@@ -25,6 +26,7 @@ import AiSessionPlan from './AiSessionPlan';
 import AiSessionLoader from '../AiSessionLoader';
 import AiSessionErrorHandler from '../AiSessionErrorHandler';
 import { MessageWithQuestions, StreamingMessage } from './MessageWithQuestions';
+import { TutorRecognitionCheck } from './TutorRecognitionCheck';
 import ChatBotTypingIndicator from '../NewAiSessionChatBot/helpers/TypingIndicator';
 
 import {
@@ -41,6 +43,7 @@ import {
     disconnectWebSocket,
     startInsightsSession,
     streamingMessage,
+    credentialPreloadUnavailable,
 } from 'learn-card-base/stores/nanoStores/chatStore';
 import { auth } from 'learn-card-base/stores/nanoStores/authStore';
 
@@ -49,6 +52,7 @@ import type { ChatMessage } from 'learn-card-base/types/ai-chat';
 import { getSessionWrapUpText, AiSessionMode } from '../newAiSession.helpers';
 import {
     AiPassportAppContractUri,
+    AiPassportAppsEnum,
     getAiPassportAppByContractUri,
 } from '../../ai-passport-apps/aiPassport-apps.helpers';
 import { AiFeatureGate } from '../../ai-feature-gate/AiFeatureGate';
@@ -101,6 +105,7 @@ export const LearnCardAiChatBot: React.FC<LearnCardAiChatBotProps> = ({
     const [topicInitialized, setTopicInitialized] = useState(() => {
         try {
             const existingThread = currentThreadId.get?.();
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
             const existingMsgs = (messages as any).get?.() as ChatMessage[] | undefined;
             return (
                 Boolean(existingThread) ||
@@ -117,8 +122,11 @@ export const LearnCardAiChatBot: React.FC<LearnCardAiChatBotProps> = ({
     const loading = useStore(isLoading);
     const typing = useStore(isTyping);
     const authState = useStore(auth);
+    const threadId = useStore(currentThreadId);
+    const aiServiceUrl = networkStore.useTracked.aiServiceUrl();
     const streaming = useStore(streamingMessage);
     const aiError = useStore(lastAiError);
+    const preloadUnavailable = useStore(credentialPreloadUnavailable);
 
     const chatContainerRef = useRef<HTMLDivElement>(null);
     const chatContentRef = useRef<HTMLDivElement>(null);
@@ -161,6 +169,7 @@ export const LearnCardAiChatBot: React.FC<LearnCardAiChatBotProps> = ({
 
         // If there is already an active thread or messages, do not re-initialize
         const existingThread = currentThreadId.get?.();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
         const existingMsgs = (messages as any).get?.() as ChatMessage[] | undefined;
         if (existingThread || (existingMsgs && existingMsgs.length > 0)) {
             setTopicInitialized(true);
@@ -286,6 +295,7 @@ export const LearnCardAiChatBot: React.FC<LearnCardAiChatBotProps> = ({
 
     useEffect(() => {
         if (initialMessages?.length > 0) {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
             const existingMsgs = (messages as any).get?.() as ChatMessage[] | undefined;
             if (!existingMsgs || existingMsgs.length === 0) {
                 messages.set(initialMessages);
@@ -295,6 +305,16 @@ export const LearnCardAiChatBot: React.FC<LearnCardAiChatBotProps> = ({
     }, [initialMessages]);
 
     const messagesToShow = (showInitialMessages ? initialMessages : allMessages) ?? [];
+    const firstLearnerReply = allMessages.findIndex(
+        message => message.role === 'user' && message.content?.trim()
+    );
+    const hasTutorExchange =
+        !showInitialMessages &&
+        firstLearnerReply >= 0 &&
+        allMessages.some(
+            (message, index) =>
+                index > firstLearnerReply && message.role === 'assistant' && message.content?.trim()
+        );
 
     const lastUserIdx = useMemo(() => {
         for (let i = messagesToShow.length - 1; i >= 0; i--) {
@@ -536,7 +556,30 @@ export const LearnCardAiChatBot: React.FC<LearnCardAiChatBotProps> = ({
                                 )}
                             </div>
 
-                            <div className="sm:px-4">{!loading && <ChatInput />}</div>
+                            <div className="sm:px-4">
+                                {preloadUnavailable && (
+                                    <p
+                                        role="status"
+                                        aria-live="polite"
+                                        aria-atomic="true"
+                                        className="mx-4 mb-2 rounded-2xl border border-amber-100 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-900 sm:mx-0"
+                                    >
+                                        {m['aiSession.chat.personalizedSuggestionsUnavailable']()}
+                                    </p>
+                                )}
+                                {mode === AiSessionMode.tutor &&
+                                    aiApp?.type === AiPassportAppsEnum.learncardapp &&
+                                    authState.did &&
+                                    threadId &&
+                                    hasTutorExchange && (
+                                        <TutorRecognitionCheck
+                                            did={authState.did}
+                                            threadId={threadId}
+                                            aiServiceUrl={aiServiceUrl}
+                                        />
+                                    )}
+                                {!loading && <ChatInput />}
+                            </div>
                         </div>
                     </>
                 )}

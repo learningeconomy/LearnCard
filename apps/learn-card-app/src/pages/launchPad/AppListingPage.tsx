@@ -1,12 +1,12 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import * as m from '../../paraglide/messages.js';
-import { useParams, useHistory } from 'react-router-dom';
+import { useParams, useLocation, useNavigate } from 'react-router';
 import type { AppStoreListing } from '@learncard/types';
 import numeral from 'numeral';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('app-listing-page');
 
-import { IonPage, IonContent, IonSpinner, IonToast } from '@ionic/react';
+import { AppToast } from 'learn-card-base/ui/overlays/AppToast';
 import {
     useModal,
     ModalTypes,
@@ -26,6 +26,7 @@ import { ThreeDotVertical } from '@learncard/react';
 import TrashBin from '../../components/svgs/TrashBin';
 
 import useAppStore from './useAppStore';
+import { buildEmbedUrlWithPath } from './buildEmbedUrlWithPath';
 import { EmbedIframeModal } from './EmbedIframeModal';
 import AppScreenshotsSlider from '../../components/ai-passport-apps/helpers/AppScreenshotSlider';
 import StaticStarRating from '../../components/ai-passport-apps/helpers/StaticStarRating';
@@ -38,6 +39,8 @@ import ConsentFlowPrivacyAndData from '../consentFlow/ConsentFlowPrivacyAndData'
 import GuardianConsentLaunchModal from './GuardianConsentLaunchModal';
 import AiTutorConnectedView from './AiTutorConnectedView';
 import { Settings, Eye, ArrowLeft } from 'lucide-react';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 // Extended type to include new fields
 type ExtendedAppStoreListing = AppStoreListing & {
@@ -63,19 +66,38 @@ const getEmbedUrl = (url: string): string | null => {
     return null;
 };
 
-interface AppListingParams {
+type AppListingParams = {
     listingId: string;
-}
+};
 
 interface LocationState {
     listing?: ExtendedAppStoreListing;
     isPreview?: boolean;
+    embedUrl?: string;
+    appName?: string;
+    launchConfig?: Record<string, unknown>;
+    isInstalled?: boolean;
+    path?: string;
 }
 
 const AppListingPage: React.FC = () => {
-    const { listingId } = useParams<AppListingParams>();
-    const history = useHistory<LocationState>();
-    const location = history.location;
+    const { listingId } = useParams() as AppListingParams;
+    const navigate = useNavigate();
+    const location = useLocation();
+    // The current entry's key, or null once this page unmounts; read by async work that must not
+    // act after the learner has left the listing.
+    const currentLocationKey = useRef<string | null>(location.key);
+    currentLocationKey.current = location.key;
+    useEffect(() => {
+        currentLocationKey.current = location.key;
+        return () => {
+            currentLocationKey.current = null;
+        };
+    }, [location.key]);
+    const launchQuery = new URLSearchParams(location.search);
+    const launchRequested = launchQuery.get('launch') === '1';
+    const initialPath = launchQuery.get('path') ?? undefined;
+    const launchedRef = useRef<string | null>(null);
     const isLoggedIn = useIsLoggedIn();
     const { newModal, closeModal, replaceModal } = useModal();
     const { presentToast } = useToast();
@@ -245,6 +267,13 @@ const AppListingPage: React.FC = () => {
         try {
             await installMutation.mutateAsync(listing.listing_id);
 
+            if (launchRequested) {
+                // Installation may finish after the learner has left this listing.
+                if (currentLocationKey.current !== location.key) return;
+                await handleLaunch();
+                return;
+            }
+
             // Show success modal asking if user wants to open the app
             newModal(
                 <div className="p-6 text-center max-w-sm mx-auto">
@@ -287,6 +316,10 @@ const AppListingPage: React.FC = () => {
             );
         } catch (error) {
             log.error('Failed to install app:', error);
+            presentToast(m['error.generic'](), {
+                type: ToastTypeEnum.Error,
+                hasDismissButton: true,
+            });
         } finally {
             setIsProcessing(false);
         }
@@ -296,6 +329,8 @@ const AppListingPage: React.FC = () => {
         if (!listing) return;
 
         if (!isLoggedIn) {
+            if (launchRequested)
+                redirectStore.set.authRedirect(location.pathname + location.search);
             redirectStore.set.installIntent({
                 listingId,
                 appName: listing.display_name,
@@ -432,8 +467,31 @@ const AppListingPage: React.FC = () => {
         );
     };
 
-    const handleLaunch = async () => {
+    const proceedWithLaunch = async () => {
         if (!listing) return;
+
+        if (launchRequested) {
+            const key = `${listingId}:${location.search}`;
+            if (launchedRef.current === key) return;
+            if (
+                listing.launch_type !== 'EMBEDDED_IFRAME' ||
+                !buildEmbedUrlWithPath(launchConfig.url, initialPath, window.location.origin)
+            ) {
+                throw new Error('Invalid embedded app destination');
+            }
+            launchedRef.current = key;
+            navigate(`/apps/${encodeURIComponent(listing.slug || listing.listing_id)}`, {
+                replace: true,
+                state: {
+                    embedUrl: launchConfig.url,
+                    appName: listing.display_name,
+                    launchConfig,
+                    isInstalled: true,
+                    path: initialPath,
+                },
+            });
+            return;
+        }
 
         // For consent flow apps, redirect with did and delegate VP
         if (hasConsented && contract) {
@@ -532,6 +590,46 @@ const AppListingPage: React.FC = () => {
         }
     };
 
+    const handleLaunch = async (): Promise<void> => {
+        setIsProcessing(true);
+        try {
+            await proceedWithLaunch();
+        } catch {
+            presentToast(m['error.generic'](), {
+                type: ToastTypeEnum.Error,
+                hasDismissButton: true,
+            });
+        } finally {
+            setIsProcessing(false);
+        }
+    };
+
+    const handleLaunchRef = useRef(handleLaunch);
+    handleLaunchRef.current = handleLaunch;
+
+    // An installed listing is a transient entry page. Installation still requires consent.
+    useEffect(() => {
+        if (
+            !launchRequested ||
+            !isLoggedIn ||
+            isCheckingInstalled ||
+            !isInstalled ||
+            !listing ||
+            isOnboardingOpen
+        )
+            return;
+        void handleLaunchRef.current();
+    }, [
+        launchRequested,
+        listingId,
+        location.search,
+        isLoggedIn,
+        isCheckingInstalled,
+        isInstalled,
+        listing,
+        isOnboardingOpen,
+    ]);
+
     const launchType = listing?.launch_type as string;
     const canLaunch =
         launchType === 'EMBEDDED_IFRAME' ||
@@ -543,24 +641,24 @@ const AppListingPage: React.FC = () => {
     // Loading state
     if (isLoadingListing) {
         return (
-            <IonPage>
-                <IonContent fullscreen className="ion-padding">
+            <AppPage>
+                <AppContent fullscreen className="ion-padding">
                     <div className="min-h-screen flex items-center justify-center bg-linear-to-br/srgb from-indigo-50 via-white to-emerald-50">
                         <div className="flex flex-col items-center gap-4">
-                            <IonSpinner name="crescent" className="w-12 h-12 text-indigo-600" />
+                            <AppSpinner name="crescent" className="w-12 h-12 text-indigo-600" />
                             <p className="text-grayscale-600 font-medium">Loading app...</p>
                         </div>
                     </div>
-                </IonContent>
-            </IonPage>
+                </AppContent>
+            </AppPage>
         );
     }
 
     // Error / Not found state
     if (error || !listing) {
         return (
-            <IonPage>
-                <IonContent fullscreen>
+            <AppPage>
+                <AppContent fullscreen>
                     <div className="min-h-screen flex items-center justify-center bg-linear-to-br/srgb from-red-50 via-white to-gray-50">
                         <div className="text-center p-8 max-w-md">
                             <div className="w-20 h-20 mx-auto mb-6 bg-red-100 rounded-full flex items-center justify-center">
@@ -588,26 +686,26 @@ const AppListingPage: React.FC = () => {
                             </p>
 
                             <button
-                                onClick={() => history.push('/launchpad')}
+                                onClick={() => navigate('/launchpad')}
                                 className="px-6 py-3 bg-indigo-600 text-white rounded-full font-semibold hover:bg-indigo-700 transition-colors"
                             >
                                 Browse Apps
                             </button>
                         </div>
                     </div>
-                </IonContent>
-            </IonPage>
+                </AppContent>
+            </AppPage>
         );
     }
 
     return (
-        <IonPage>
-            <IonContent fullscreen>
+        <AppPage>
+            <AppContent fullscreen>
                 {/* Preview Mode Banner */}
                 {isPreviewMode && (
                     <div className="sticky top-0 z-50 bg-amber-500 text-white px-4 py-2 flex items-center justify-between shadow-md">
                         <button
-                            onClick={() => history.goBack()}
+                            onClick={() => navigate(-1)}
                             className="flex items-center gap-1 hover:bg-amber-600 rounded-lg px-2 py-1 transition-colors"
                         >
                             <ArrowLeft className="w-4 h-4" />
@@ -673,16 +771,21 @@ const AppListingPage: React.FC = () => {
                                             disabled
                                             className="flex-1 sm:flex-none px-8 py-3 rounded-full bg-gray-100 text-gray-400 font-semibold"
                                         >
-                                            <IonSpinner name="dots" className="w-5 h-5" />
+                                            <AppSpinner name="dots" className="w-5 h-5" />
                                         </button>
                                     ) : isLoggedIn && isInstalled ? (
                                         <div className="flex items-center gap-2 w-full sm:w-auto">
                                             {canLaunch && (
                                                 <button
                                                     onClick={handleLaunch}
-                                                    className="flex-1 sm:flex-none px-8 py-3 bg-indigo-600 text-white rounded-full font-semibold hover:bg-indigo-700 transition-colors shadow-lg shadow-indigo-200"
+                                                    disabled={isProcessing}
+                                                    className="flex-1 sm:flex-none px-8 py-3 bg-grayscale-900 text-white rounded-[20px] font-semibold hover:opacity-90 disabled:opacity-40"
                                                 >
-                                                    {m['common.open']()}
+                                                    {isProcessing ? (
+                                                        <AppSpinner name="dots" />
+                                                    ) : (
+                                                        m['common.open']()
+                                                    )}
                                                 </button>
                                             )}
 
@@ -701,7 +804,7 @@ const AppListingPage: React.FC = () => {
                                             className="flex-1 sm:flex-none px-8 py-3 bg-indigo-600 text-white rounded-full font-semibold hover:bg-indigo-700 transition-colors shadow-lg shadow-indigo-200 disabled:opacity-50 flex items-center justify-center gap-2"
                                         >
                                             {isProcessing ? (
-                                                <IonSpinner name="dots" className="w-5 h-5" />
+                                                <AppSpinner name="dots" className="w-5 h-5" />
                                             ) : (
                                                 <>
                                                     <svg
@@ -954,7 +1057,7 @@ const AppListingPage: React.FC = () => {
                     </div>
                 </div>
 
-                <IonToast
+                <AppToast
                     isOpen={showCopiedToast}
                     onDidDismiss={() => setShowCopiedToast(false)}
                     message="Link copied to clipboard!"
@@ -989,7 +1092,7 @@ const AppListingPage: React.FC = () => {
                                 <button
                                     onClick={() => {
                                         setShowSignInModal(false);
-                                        history.push(`/login?returnUrl=/app/${listingId}`);
+                                        navigate(`/login?returnUrl=/app/${listingId}`);
                                     }}
                                     className="flex-1 px-4 py-2.5 rounded-xl bg-gray-900 text-sm font-medium text-white hover:bg-gray-800 transition-colors"
                                 >
@@ -999,8 +1102,8 @@ const AppListingPage: React.FC = () => {
                         </div>
                     </div>
                 )}
-            </IonContent>
-        </IonPage>
+            </AppContent>
+        </AppPage>
     );
 };
 

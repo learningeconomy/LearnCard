@@ -6,11 +6,11 @@ two-person evidence for every trust change. Commands below are **operator-only**
 no AWS operation is performed by preparing these files. Run from the repository
 root unless stated otherwise; replace every `<PLACEHOLDER>` first.
 
-**Pre-50% gate: the authority Object Lock archiver/outbox is deferred, not a launch
-blocker.** It must be implemented, tested, independently monitored and
-security-approved before stage 4 (50%), or sooner if security rejects
-R-AUTHORITY-ROLLBACK. Earlier stages require explicit acceptance of that residual
-risk and verified CloudTrail data-write/governance alarms; the legacy ledger audit
+**The authority Object Lock archiver/outbox is post-launch hardening, not a launch
+or stage gate.** R-AUTHORITY-ROLLBACK is accepted for all stages
+(LAUNCH-DECISIONS.md RAR, amended 2026-10-31), conditional on authority PITR and
+verified CloudTrail data-write/governance alarms, drilled in production before the
+SSS/escrow switch; the legacy ledger audit
 bucket and authority sweep are not independent archived authority history. Close the live
 authority/email, Roughtime operations, seven-day soak and residual administrator
 risk gates in [SECURITY.md](./SECURITY.md) and [ROLLOUT.md](./ROLLOUT.md).
@@ -43,9 +43,18 @@ inventory; do not copy staging identifiers into production inputs.
   Terraform manages only the selected sending domain, not the parent DMARC policy.
 
 Launch approval must explicitly cover ScoutPass/VetPass mail coming from this
-LearnCard address, including rendered brand names (VetPass currently falls back
-to the tenant label). Domain selection is not approval of cross-brand copy;
-retain product/security sign-off and sample messages before enabling either tenant.
+LearnCard address, including rendered brand names. Domain selection is not approval
+of cross-brand copy; retain product/security sign-off and sample messages before
+enabling either tenant. Once the SSS switch turns its escrow on, VetPass uses this enclave with authority tenant `learncard`
+(`auth.sss.escrowAuthorityTenant`; see [SECURITY.md](SECURITY.md) D20), so the code,
+recovery-started and release-warning emails it sends to VetPass users are branded
+**LearnCard**, not VetPass, until VetPass seals its own brand. The VetPass app tells
+users so on the recovery screens. The brand-aware image (D21) lets the owner's device
+seal the app's display name into the blob; clients do so only once
+`auth.sss.escrowSealEmailBrand` is turned on, after every host runs that image (see
+[ROLLOUT.md](ROLLOUT.md)). Launch approval of cross-brand copy should then include
+sample "VetPass"-branded messages as well as the LearnCard-branded fallback, which
+older blobs keep.
 
 ## Ordered bootstrap and verification
 
@@ -264,8 +273,10 @@ Create **`escrow-production`** (build/sign only) and
   the storage CMK and require regional S3 plus the artifact object encryption
   context (or bucket ARN for S3 Bucket Keys). Null omits all KMS grants for an
   SSE-S3 bucket, but the current core bucket/workflow require SSE-KMS. Never pass
-  the escrow/credential CMK. The core storage key delegates to IAM; its policy
-  does not need changing. Bucket-Key context is bucket-wide, while S3 access
+  the escrow/credential CMK. The core storage key delegates use to IAM, so its
+  policy needs no publisher change (it reserves only `PutKeyPolicy`,
+  `ScheduleKeyDeletion`, `DisableKey` and `DisableKeyRotation` for
+  `escrow-kms-admin` and MFA root). Bucket-Key context is bucket-wide, while S3 access
   remains prefix-restricted.
 - Both authority-guardrail SCPs were inspected: neither denies these object/KMS
   operations; bucket reconfiguration, authority and monitor takeover remain
@@ -291,6 +302,12 @@ workflow's use of the publish environment. Protect this workflow with required
 security review; environment reviewers must inspect workflow/ref and artifact
 evidence before approving the separate upload job. Test build-token rejection and
 publish-token success before enabling uploads; never retain raw tokens as evidence.
+Every production build job first attempts `AssumeRoleWithWebIdentity` on
+`ESCROW_PUBLISH_ROLE_ARN` with its own token and fails unless AWS returns
+`AccessDenied`. STS also denies nonexistent roles, so the publish job asserts the
+build checked the exact role it then assumes; its successful assumption is the
+success half (CloudTrail evidence). Set `ESCROW_PUBLISH_ROLE_ARN` in **both**
+production environments.
 
 **Claim compatibility:** AWS does not expose arbitrary GitHub JWT claims as IAM
 condition keys; `token.actions.githubusercontent.com:job_workflow_ref` and
@@ -427,8 +444,16 @@ The kill switch remains manual, not an automatic monitor side effect.
 
 Create a production lca-api interface endpoint for the module's endpoint-service
 output, allow only the reviewed endpoint creator, and manually accept the exact
-connection. Configure private DNS/TLS hostname and endpoint SG access from the
+connection. lca-api's serverless.yml creates the endpoint, its SG and the private
+zone when `ESCROW_ENCLAVE_ENDPOINT_SERVICE_NAME` and `ESCROW_ENCLAVE_HOSTNAME` are
+set together on its GitHub environment; CloudFormation calls as the deploy
+identity, so that ARN (not the account root) is `privatelink_allowed_principals`. Configure private DNS/TLS hostname and endpoint SG access from the
 production Lambda ENIs. An allowed principal does not create/accept the endpoint.
+Expected pages to reconcile with the change record: the apply that adds the
+connection notification (`EscrowPrivateLinkChange` for
+`CreateVpcEndpointConnectionNotification`), the endpoint's `Connect` notification,
+and your acceptance (`Accept` plus `EscrowPrivateLinkChange`). Accept only the exact
+endpoint ID from lca-api's stack in the expected owner account.
 
 ```sh
 aws cloudwatch describe-alarms --alarm-name-prefix escrow-enclave-production
@@ -493,18 +518,27 @@ fail-closed cases with approved disposable identities.
 
 ### 9. [operator] Production configuration and rollout gate
 
-Review `services/learn-card-network/lca-api/config/config.production.json` for
-non-secret `ESCROW_ENCLAVE_MODE=remote` and `ESCROW_RELEASE_KILL_SWITCH=true` at
-cutover. This branch has **no API PCR-pin configuration field**: do not invent one
+`ESCROW_ENCLAVE_MODE` and `ESCROW_RELEASE_KILL_SWITCH` are GitHub environment
+toggles on `learn-card-app-api-production` (never stage JSON; enforced by
+`escrowDeployment.test.ts`): keep the mode unset and the kill switch `true` until
+cutover. The enclave CA is pinned per hostname in `enclaveTrustAnchors.ts`, a
+reviewed code change, not `NODE_EXTRA_CA_CERTS`. This branch has **no API PCR-pin configuration field**: do not invent one
 in that file. The production **tenant config** pins live at
 `auth.sss.escrowEnclaveMeasurements`; copy only verified production tuples there
 and select `auth.sss.escrowEnclaveMode=nitro` only after approval. Keep automatic
-rollout at zero. Internal URL/token and CA delivery belong in the runtime secrets/
-deployment configuration, not checked-in stage JSON. Explicit environment overrides
+rollout at zero. The internal URL (`https://escrow-enclave.production.internal:8443`)
+and bearer token belong in the runtime secrets bundle, not checked-in stage JSON. Set them in Infisical
+(project **LearnCard Runtime**, folder `/learncard/lca-api/runtime`, environment `prod`; `staging` for dev),
+never directly on the AWS secret: the auto-sync rewrites the whole bundle from that folder, so a value
+written only in AWS disappears on the next sync ([environment-variables.md](../../environment-variables.md)).
+On 2026-11-04 that dropped both keys from production and every escrow call answered 412 until they were
+restored; lca-api now logs `[escrow] ESCROW_ENCLAVE_MODE=remote but ... missing` once per container and emits
+`LearnCard/Escrow EnclaveFailure` with `Reason=remote_config_missing`, and the deploy smoketest probes
+`/api/keys/escrow/attestation`. Explicit environment overrides
 win over stage config; inspect the effective deployment without printing secrets.
 
 ```sh
-jq '{ESCROW_ENCLAVE_MODE, ESCROW_RELEASE_KILL_SWITCH}' services/learn-card-network/lca-api/config/config.production.json
+gh api repos/<OWNER>/<REPO>/environments/learn-card-app-api-production/variables --paginate -q '.variables[] | select(.name | startswith("ESCROW_")) | "\(.name)=\(.value)"'
 jq '.auth.sss | {escrowEnclaveMode, escrowEnclaveMeasurements}' '<PRODUCTION_TENANT_CONFIG_JSON>'
 ```
 

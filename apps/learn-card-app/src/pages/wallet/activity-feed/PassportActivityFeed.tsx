@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { IonSpinner } from '@ionic/react';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 import { useGetCurrentLCNUser } from 'learn-card-base';
 import Search from 'learn-card-base/svgs/Search';
 import SortButton from 'learn-card-base/svgs/SortButton';
@@ -34,6 +34,7 @@ export const PassportActivityFeed: React.FC = () => {
     const { data, isPending, isError, isFetching, hasNextPage, fetchNextPage } =
         usePassportActivities();
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     const onScreen = useOnScreen(sentinelRef as any, '300px', [data?.pages?.length]);
     useEffect(() => {
         if (onScreen && hasNextPage) fetchNextPage();
@@ -181,7 +182,7 @@ export const PassportActivityFeed: React.FC = () => {
                     )}
                     {waiting && (
                         <div className="flex-1 flex items-center justify-center">
-                            <IonSpinner
+                            <AppSpinner
                                 name="lines"
                                 role="status"
                                 aria-label={m['common.loading']()}
@@ -215,7 +216,7 @@ export const PassportActivityFeed: React.FC = () => {
                     <div role="presentation" ref={sentinelRef} />
                     {isFetching && !waiting && (
                         <div className="flex justify-center py-4">
-                            <IonSpinner
+                            <AppSpinner
                                 name="lines"
                                 role="status"
                                 aria-label={m['common.loading']()}

@@ -4,8 +4,9 @@ import { QRCodeSVG } from 'qrcode.react';
 import moment from 'moment';
 
 import X from 'learn-card-base/svgs/X';
-import { IonGrid, IonIcon, IonSpinner } from '@ionic/react';
-import { alertCircleOutline } from 'ionicons/icons';
+import { AppGrid } from 'learn-card-base/ui/layout';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { alertCircleOutline } from 'learn-card-base/icons/ionicons';
 import LeftArrow from 'learn-card-base/svgs/LeftArrow';
 import IDSleeve from '../../../assets/images/id-sleeve.png';
 import FamilyCrest from '../../familyCMS/FamilyCrest/FamilyCrest';
@@ -23,6 +24,7 @@ import {
     ToastTypeEnum,
     useToast,
     useTenantBaseUrl,
+    useWallet,
 } from 'learn-card-base';
 import { useAnalytics, AnalyticsEvents } from '@analytics';
 
@@ -33,6 +35,7 @@ import {
     getIssuerNameNonBoost,
     getUrlFromImage,
     isBoostCredential,
+    resolveSharedCredential,
     unwrapBoostCredential,
 } from 'learn-card-base/helpers/credentialHelpers';
 
@@ -43,11 +46,15 @@ import {
     createEndorsementShareLinkInfo,
     getEndorsementRequestBaseUrl,
 } from '../../boost-endorsements/EndorsementRequestForm/endorsement-request.helpers';
+import { buildLinkedInCertificationUrl, buildLinkedInPostUrl } from './linkedInSharing';
+import { registerClrEndorsementShare } from '../../clr-renderer/clrChildEndorsementSharing';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 type ShareBoostLinkProps = {
     handleClose?: () => void;
     boost: VC | UnsignedVC;
     boostUri?: string;
+    credentialRecordUri?: string;
     credentialId?: string;
     customClassName?: string;
     categoryType: BoostCategoryOptionsEnum | CredentialCategoryEnum;
@@ -61,6 +68,7 @@ type ShareBoostLinkProps = {
 const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
     boost,
     boostUri,
+    credentialRecordUri,
     credentialId,
     customClassName,
     handleClose,
@@ -73,18 +81,24 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
 }) => {
     const sharedCredentialId = credentialId ?? boost.id;
     const { presentToast } = useToast();
+    const { initWallet } = useWallet();
     const endorsementRequestBaseUrl = getEndorsementRequestBaseUrl(useTenantBaseUrl());
     const [shareLink, setShareLink] = useState<string | undefined>('');
     const [hasLinkGenerationError, setHasLinkGenerationError] = useState(false);
+    const [publishingClrAccess, setPublishingClrAccess] = useState(false);
+    const [includePublicPreview, setIncludePublicPreview] = useState(false);
+    const [publicPreviewReady, setPublicPreviewReady] = useState(false);
+    const previewDisclosureId = React.useId();
 
     const { track } = useAnalytics();
     const qrTrackedRef = React.useRef(false);
 
     const {
         mutate: shareEarnedBoost,
-        isPending: isLinkLoading,
+        isPending: isShareMutationPending,
         isError: mutationHasShareError,
     } = useShareBoostMutation();
+    const isLinkLoading = isShareMutationPending || publishingClrAccess;
     const isShareError = mutationHasShareError || hasLinkGenerationError;
 
     const boostMetadata = getBoostMetadata(categoryType);
@@ -100,29 +114,47 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
     const title = isBoost ? boost?.boostCredential?.name : getCredentialName(boost);
     const dateValue = cred?.issuanceDate || cred?.validFrom;
     const issueDate = moment(dateValue).format('MM/D/YYYY');
-    const credImg = getUrlFromImage(getCredentialSubject(cred)?.image ?? '');
-    const thumbImage = (cred && getImageUrlFromCredential(cred)) || CategoryImage;
+    const subject = getCredentialSubject(cred);
+    const credImg = getUrlFromImage(subject?.image ?? '');
+    const credentialImage = cred && getImageUrlFromCredential(cred);
+    const thumbImage = credentialImage || CategoryImage;
     const badgeThumbnail = credImg && credImg?.trim() !== '' ? credImg : thumbImage;
+    const achievement = Array.isArray(subject?.achievement)
+        ? subject.achievement[0]
+        : subject?.achievement;
+    const publicPreviewImage = [
+        getUrlFromImage(cred?.image),
+        getUrlFromImage(achievement?.image),
+        getUrlFromImage(cred?.legacyAssertion?.image),
+    ].find(image => {
+        if (!image || image.length > 2048) return false;
+        try {
+            return new URL(image).protocol === 'https:';
+        } catch {
+            return false;
+        }
+    });
     const achievementType = cred?.credentialSubject?.achievement?.achievementType;
     const emoji = cred?.display?.emoji;
 
-    let issuerName;
     let issueeName;
     let profileId;
 
-    const isIssuerString = typeof cred?.issuer === 'string' || cred?.issuer instanceof String;
+    const issuerDid = typeof cred?.issuer === 'string' ? cred.issuer : cred?.issuer?.id;
     const isIssueeString =
         typeof cred?.credentialSubject?.id === 'string' ||
         cred?.credentialSubject?.id instanceof String;
 
-    const isLCNetworkUrlIssuer = isIssuerString ? cred?.issuer?.includes('did:web') : false;
+    const isLCNetworkUrlIssuer = Boolean(
+        issuerDid?.includes('did:web') && issuerDid?.includes(':users:')
+    );
 
     const isLCNetworkUrlIssuee = isIssueeString
         ? cred?.credentialSubject?.id?.includes('did:web')
         : false;
     if (isLCNetworkUrlIssuer) {
         const regex = /(users:)(.*)/;
-        profileId = cred?.issuer?.match(regex)?.[2];
+        profileId = issuerDid?.match(regex)?.[2];
     }
 
     const { data: profile, isLoading, isError } = useGetProfile(profileId);
@@ -132,15 +164,17 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
         isError: myProfileError,
     } = useGetProfile();
 
-    if (isLCNetworkUrlIssuer) {
-        issuerName = profile
-            ? profile?.displayName
-            : isLoading
-              ? m['common.loading']()
-              : m['common.unknown']();
-    } else {
-        issuerName = getIssuerNameNonBoost(cred);
-    }
+    const issuerNameValue = isLCNetworkUrlIssuer
+        ? profile?.displayName || (typeof cred?.issuer === 'object' ? cred.issuer.name : undefined)
+        : getIssuerNameNonBoost(cred);
+    const previewIssuerName = typeof issuerNameValue === 'string' ? issuerNameValue.trim() : '';
+    const issuerName =
+        previewIssuerName ||
+        (isLCNetworkUrlIssuer
+            ? isLoading
+                ? m['common.loading']()
+                : m['common.unknown']()
+            : undefined);
 
     if (isLCNetworkUrlIssuee) {
         issueeName = myProfile
@@ -163,11 +197,13 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
         </div>
     );
 
-    const generateShareLink = () => {
+    const generateShareLink = (publishPreview = includePublicPreview) => {
+        if (publishPreview && !previewIssuerName) return;
         const credentialUri = boostUri ?? sharedCredentialId;
 
         setHasLinkGenerationError(false);
         setShareLink(undefined);
+        setPublicPreviewReady(false);
 
         if (!credentialUri) {
             setHasLinkGenerationError(true);
@@ -179,10 +215,20 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                 credential: boost,
                 credentialUri,
                 credentialId: sharedCredentialId,
+                ...(publishPreview
+                    ? {
+                          publicPreview: {
+                              name: (title?.trim() || 'Credential').slice(0, 160),
+                              issuer: previewIssuerName.slice(0, 160),
+                              ...(publicPreviewImage ? { image: publicPreviewImage } : {}),
+                          },
+                      }
+                    : {}),
             },
             {
-                onSuccess(data) {
+                async onSuccess(data) {
                     let generatedLink: string;
+                    let endorsementsUnavailable = false;
 
                     try {
                         if (isEndorsementRequest) {
@@ -209,7 +255,55 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                             generatedLink = endorsementUrl.toString();
                         } else {
                             generatedLink = data.link;
+                            if (cred?.type?.includes('ClrCredential')) {
+                                setPublishingClrAccess(true);
+                                try {
+                                    const address = new URL(generatedLink).searchParams;
+                                    const uri = address.get('uri');
+                                    const seed = address.get('seed');
+                                    const pin = address.get('pin');
+                                    if (!uri || !seed || !pin) {
+                                        throw new Error('Generated CLR share is incomplete');
+                                    }
+                                    const wallet = await initWallet();
+                                    const profile = await wallet.invoke.getProfile();
+                                    if (
+                                        !profile ||
+                                        !('did' in profile) ||
+                                        typeof profile.did !== 'string'
+                                    ) {
+                                        throw new Error('Unable to identify the CLR learner');
+                                    }
+                                    // Bind to the signed snapshot the recipient actually opens.
+                                    const shared = await resolveSharedCredential(
+                                        address.toString()
+                                    );
+                                    if (!shared) {
+                                        throw new Error('Unable to open the generated CLR share');
+                                    }
+                                    await registerClrEndorsementShare(
+                                        wallet,
+                                        {
+                                            share: { kind: 'legacy', id: uri },
+                                            linkSecret: `${seed}${pin}`,
+                                        },
+                                        [shared],
+                                        profile.did
+                                    );
+                                } catch {
+                                    endorsementsUnavailable = true;
+                                } finally {
+                                    setPublishingClrAccess(false);
+                                }
+                            }
                         }
+                        const previewReady =
+                            publishPreview &&
+                            Boolean(new URL(generatedLink).searchParams.get('preview'));
+                        if (publishPreview && !previewReady) {
+                            throw new Error('Generated public share link is incomplete');
+                        }
+                        setPublicPreviewReady(previewReady);
                     } catch {
                         setShareLink(undefined);
                         setHasLinkGenerationError(true);
@@ -217,6 +311,12 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                     }
 
                     setShareLink(generatedLink);
+                    if (endorsementsUnavailable) {
+                        presentToast(m['toasts.boost.clrEndorsementsUnavailable'](), {
+                            type: ToastTypeEnum.Error,
+                            hasDismissButton: true,
+                        });
+                    }
                     track(AnalyticsEvents.GENERATE_SHARE_LINK, {
                         category: categoryType,
                         boostType: achievementType,
@@ -274,24 +374,17 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
         backgroundAttachment: 'fixed',
     };
 
-    const generateLinkedInUrl = () => {
-        const name = encodeURIComponent(title || '');
-        const organization = encodeURIComponent(issuerName || '');
-        const issueYear = moment(dateValue).format('YYYY');
-        const issueMonth = moment(dateValue).format('M');
-
-        // Use shareLink as the base for certUrl, fallback to a generated URL if not available
-        const certUrl = encodeURIComponent(
-            shareLink || `https://network.learncard.com/credential/${cred.id || 'unknown'}`
-        );
-
-        // Use cred.id if available, otherwise use boostId or generate an ID
-        const certId = encodeURIComponent(cred.id || cred?.boostId || `boost-${moment().unix()}`);
-
-        const linkedInUrl = `https://www.linkedin.com/profile/add?startTask=CERTIFICATION_NAME&name=${name}&organizationName=${organization}&issueYear=${issueYear}&issueMonth=${issueMonth}&certUrl=${certUrl}&certId=${certId}`;
-
-        return linkedInUrl;
-    };
+    const linkedInCertificationUrl = shareLink
+        ? buildLinkedInCertificationUrl({
+              name: title || '',
+              issuer: previewIssuerName,
+              organizationId: profileId ? profile?.linkedInOrganizationId : undefined,
+              issuedAt: dateValue,
+              credentialId: cred?.id,
+              credentialRecordUri,
+              shareLink,
+          })
+        : undefined;
 
     if (compact) {
         return (
@@ -304,18 +397,18 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                             </span>
                             <button
                                 type="button"
-                                onClick={generateShareLink}
+                                onClick={() => generateShareLink()}
                                 title={m['toasts.boost.shareLinkGenerationFailed']()}
                                 className="flex h-[50px] w-[50px] flex-col items-center justify-center rounded-[20px] text-red-700 hover:bg-red-50 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
                             >
-                                <IonIcon icon={alertCircleOutline} aria-hidden="true" />
+                                <AppIcon icon={alertCircleOutline} aria-hidden="true" />
                                 <span className="text-[10px] font-medium leading-tight text-center">
                                     {m['common.tryAgain']()}
                                 </span>
                             </button>
                         </div>
                     ) : isLinkLoading || !shareLink ? (
-                        <IonSpinner
+                        <AppSpinner
                             role="status"
                             aria-label={m['passport.resumeBuilder.shareLink.generatingLink']()}
                             name="crescent"
@@ -339,7 +432,7 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
 
     return (
         <>
-            <IonGrid
+            <AppGrid
                 className={`w-full max-w-[480px] px-[20px] ${customClassName} overflow-y-scroll pb-[50px] disable-scrollbars`}
             >
                 <div
@@ -391,7 +484,7 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                                         role="alert"
                                         className="mb-5 p-3 bg-red-50 border border-red-100 rounded-2xl flex items-start gap-2.5"
                                     >
-                                        <IonIcon
+                                        <AppIcon
                                             icon={alertCircleOutline}
                                             aria-hidden="true"
                                             className="text-red-400 text-lg mt-0.5 shrink-0"
@@ -402,7 +495,7 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                                     </div>
                                     <button
                                         type="button"
-                                        onClick={generateShareLink}
+                                        onClick={() => generateShareLink()}
                                         className="w-full py-3 px-4 rounded-[20px] bg-grayscale-900 text-white font-medium text-sm hover:opacity-90 transition-opacity focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
                                     >
                                         {m['common.tryAgain']()}
@@ -433,7 +526,7 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
 
                             {!isShareError && (isLinkLoading || !shareLink) && (
                                 <div className="min-h-[300px] h-full w-full relative flex flex-col gap-3 items-center justify-center">
-                                    <IonSpinner
+                                    <AppSpinner
                                         role="status"
                                         aria-label={m[
                                             'passport.resumeBuilder.shareLink.generatingLink'
@@ -460,15 +553,62 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                                     onClick={() => copyBoostLinkToClipBoard()}
                                     className="min-w-[108px] flex items-center justify-end text-grayscale-700"
                                 >
-                                    Copy Link
+                                    {m['credentialShare.copyLink']()}
                                 </button>
                             </div>
                         )}
 
-                        {!isLinkLoading && shareLink && shareLink?.length > 0 && !hideLinkedIn ? (
+                        {!isEndorsementRequest && !compact && (
+                            <div className="w-full px-4 py-3 font-poppins">
+                                <p
+                                    id={previewDisclosureId}
+                                    className="text-xs text-grayscale-600 leading-relaxed mb-3"
+                                >
+                                    {publicPreviewReady && !isLinkLoading
+                                        ? m['credentialShare.publicPreviewPersistent']()
+                                        : m['credentialShare.publicPreviewPrivate']()}
+                                </p>
+                                {!isLoading && !previewIssuerName && (
+                                    <p
+                                        role="status"
+                                        className="mb-3 text-xs text-grayscale-600 leading-relaxed"
+                                    >
+                                        {m['credentialShare.issuerUnavailable']()}
+                                    </p>
+                                )}
+                                {!includePublicPreview && (
+                                    <button
+                                        type="button"
+                                        disabled={isLinkLoading || !shareLink || !previewIssuerName}
+                                        onClick={() => {
+                                            setIncludePublicPreview(true);
+                                            generateShareLink(true);
+                                        }}
+                                        className="w-full py-3 px-4 rounded-[20px] border border-grayscale-300 text-grayscale-700 text-sm font-medium hover:bg-grayscale-10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                    >
+                                        {m['credentialShare.enablePreview']()}
+                                    </button>
+                                )}
+                                {includePublicPreview && isLinkLoading && (
+                                    <span
+                                        role="status"
+                                        className="flex items-center justify-center gap-2 text-sm text-grayscale-600"
+                                    >
+                                        <AppSpinner name="crescent" className="w-4 h-4" />
+                                        {m['credentialShare.publishingPreview']()}
+                                    </span>
+                                )}
+                            </div>
+                        )}
+
+                        {!isLinkLoading &&
+                        shareLink &&
+                        shareLink.length > 0 &&
+                        !hideLinkedIn &&
+                        !(Boolean(profileId) && isLoading) ? (
                             <div className="w-full bg-white px-4 py-3">
                                 <a
-                                    href={generateLinkedInUrl()}
+                                    href={linkedInCertificationUrl}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     onClick={() =>
@@ -479,18 +619,38 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                                             surface: 'wallet',
                                         })
                                     }
-                                    className="group flex items-center justify-center w-full bg-white text-grayscale-600 font-semibold py-2 px-4 rounded-full border-2 border-grayscale-20 hover:border-[#0A66C2] hover:bg-[#0A66C2] hover:text-white transition-colors duration-300"
+                                    className="group flex items-center justify-center w-full py-3 px-4 rounded-[20px] border border-grayscale-300 text-grayscale-700 font-medium text-sm hover:bg-grayscale-10 transition-colors"
                                 >
                                     <svg
                                         aria-hidden="true"
-                                        className="w-5 h-5 mr-2 fill-[#0A66C2] group-hover:fill-white transition-colors duration-300"
+                                        className="w-5 h-5 mr-2 fill-current"
                                         viewBox="0 0 24 24"
                                         xmlns="http://www.w3.org/2000/svg"
                                     >
                                         <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
                                     </svg>
-                                    Add to LinkedIn
+                                    {m['credentialShare.addToLinkedIn']()}
                                 </a>
+                                {!isEndorsementRequest &&
+                                    (publicPreviewReady ? (
+                                        <a
+                                            href={buildLinkedInPostUrl(shareLink)}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="mt-3 flex items-center justify-center w-full py-3 px-4 rounded-[20px] bg-grayscale-900 text-white font-medium text-sm hover:opacity-90 transition-opacity"
+                                        >
+                                            {m['credentialShare.postToLinkedIn']()}
+                                        </a>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            disabled
+                                            aria-describedby={previewDisclosureId}
+                                            className="mt-3 flex items-center justify-center w-full py-3 px-4 rounded-[20px] bg-grayscale-900 text-white font-medium text-sm opacity-40 cursor-not-allowed"
+                                        >
+                                            {m['credentialShare.postToLinkedIn']()}
+                                        </button>
+                                    ))}
                             </div>
                         ) : (
                             <div className={hideLinkedIn ? 'hidden' : 'w-full bg-white px-4 py-3'}>
@@ -507,7 +667,7 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                                     >
                                         <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
                                     </svg>
-                                    Add to LinkedIn
+                                    {m['credentialShare.addToLinkedIn']()}
                                 </button>
                             </div>
                         )}
@@ -590,7 +750,7 @@ const ShareBoostLink: React.FC<ShareBoostLinkProps> = ({
                         <CredentialVerificationDisplay credential={cred} showText />
                     </div>
                 </div>
-            </IonGrid>
+            </AppGrid>
         </>
     );
 };

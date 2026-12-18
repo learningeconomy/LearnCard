@@ -1,7 +1,8 @@
 import { waitForInboxCredentialBatch } from './inbox-batch';
-import { getClient, getApiTokenClient } from '@learncard/network-brain-client';
+import { getClient, getApiTokenClient, getAnonymousClient } from '@learncard/network-brain-client';
 import {
     JWEValidator,
+    MyCampaignValidator,
     LCNProfile,
     LCNVisibleProfile,
     UnsignedVCValidator,
@@ -14,14 +15,27 @@ import {
     UnsignedVC,
     VC,
     BitstringCredentialStatusEntry,
+    type BitstringStatusListEntry,
+    BitstringStatusListEntryValidator,
     BitstringCredentialStatusPurpose,
     AllocateCredentialRefreshResult,
     ManagedCredentialRefreshReceipt,
     ManagedCredentialRefreshService,
+    ManagedCredentialRefreshBindingValidator,
     StoredCredentialEnvelope,
     StoredCredentialEnvelopeValidator,
     isStoredCredentialEnvelope,
+    MISSING_BOOST_ID_WARNING,
     ACT_AS_HEADER,
+    HolderEncryptedHandoffValidator,
+    type HolderEncryptedHandoff,
+    type SendHolderEncryptedRefreshableInput,
+    type PublishHolderEncryptedRefreshInput,
+    type GetEncryptionRecipientsInput,
+    type EncryptionRecipientsResult,
+    type PublishCredentialRefreshResult,
+    type ContractSentRequest,
+    type PaginatedContractSentRequests,
 } from '@learncard/types';
 import { LearnCard } from '@learncard/core';
 import { VerifyExtension } from '@learncard/vc-plugin';
@@ -29,14 +43,20 @@ import {
     getCredentialIssuerId,
     getCredentialStatusArray,
     injectManagedRefreshService as injectSharedManagedRefreshService,
+    prepareManagedRefreshContext,
+    isDisplayOnlyAnchorTemplate,
     isVC2Format,
     materializeCredentialFields,
     isEncrypted,
     resolveStorageReadResult,
+    assertExactJweRecipients,
+    assertManagedCredentialBinding,
 } from '@learncard/helpers';
 import Mustache from 'mustache';
+import { loadTrustedBoostRegistry } from './trustedBoostRegistry';
 
 import {
+    type BoostAuthenticity,
     LearnCardNetworkPluginDependentMethods,
     LearnCardNetworkPlugin,
     VerifyBoostPlugin,
@@ -443,8 +463,19 @@ const issueCredentialWithNetworkStatus = async (
     learnCard: LearnCard<any, any, LearnCardNetworkPluginDependentMethods>,
     client: any,
     credential: UnsignedVC,
-    statusPurposes?: BitstringCredentialStatusPurpose[]
+    statusPurposes?: BitstringCredentialStatusPurpose[],
+    statusEntries?: BitstringStatusListEntry[]
 ): Promise<VC> => {
+    if (statusEntries) {
+        const prepared = UnsignedVCValidator.parse({
+            ...materializeCredentialFields(credential),
+            credentialStatus:
+                statusEntries.length === 1 && !Array.isArray(credential.credentialStatus)
+                    ? statusEntries[0]
+                    : statusEntries,
+        });
+        return learnCard.invoke.issueCredential(prepareManagedRefreshContext(prepared));
+    }
     return learnCard.invoke.issueCredential(
         await appendNetworkCredentialStatus(
             client,
@@ -510,7 +541,7 @@ const buildManagedRefreshReceipt = (
 
     return {
         refreshId: allocation.refreshId,
-        refreshService: allocation.refreshService,
+        refreshService: ManagedCredentialRefreshBindingValidator.parse(vc.refreshService),
         credentialId: typeof vc.id === 'string' && vc.id.length > 0 ? vc.id : credentialId,
         issuerDid,
         holderDid,
@@ -521,6 +552,119 @@ const buildManagedRefreshReceipt = (
               }
             : {}),
     };
+};
+
+/**
+ * Narrow local view of the LC-2345 holder-mode credential-refresh routes, typed
+ * directly from the committed `@learncard/types` wire contracts. Kept separate from
+ * the generated `LCNClient` type so this plugin compiles against the contract
+ * regardless of router rollout order.
+ */
+type HolderEncryptionClient = {
+    sendHolderEncryptedRefreshable: {
+        mutate: (input: SendHolderEncryptedRefreshableInput) => Promise<{
+            uri: string;
+            activityId: string;
+            statusManagement?: 'network' | 'external' | 'mixed' | 'none';
+        }>;
+    };
+    publishHolderEncryptedRefreshable: {
+        mutate: (
+            input: PublishHolderEncryptedRefreshInput
+        ) => Promise<PublishCredentialRefreshResult>;
+    };
+    getEncryptionRecipients: {
+        query: (input: GetEncryptionRecipientsInput) => Promise<EncryptionRecipientsResult>;
+    };
+};
+
+/** Thrown when `encryption: 'holder'` was requested but the server prepare response has no `recipientKeyIds`. */
+const HOLDER_MODE_PREPARE_UNSUPPORTED =
+    'Server does not support holder-mode encryption (missing recipientKeyIds from prepareRefreshableSend); refusing to fall back to network-mode plaintext delivery.';
+
+/**
+ * Reads `recipientKeyIds` off a `prepareRefreshableSend` result through a local type
+ * widening: the wire contract (`@learncard/types`) already carries this field (A3
+ * step 6), but a given resolved build of the generated brain client may not yet
+ * reflect it.
+ */
+const getPreparedRecipientKeyIds = (prepared: unknown): string[] | undefined =>
+    (prepared as { recipientKeyIds?: string[] }).recipientKeyIds;
+
+/**
+ * True only for the server's holder-mode manager-set conflict (`CONFLICT` paired
+ * with the literal `RECIPIENTS_CHANGED` message the send/publish/recipients routes
+ * throw when the manager set changed since prepare).
+ */
+const isRecipientsChangedError = (error: unknown): boolean => {
+    const code = (error as { data?: { code?: string } } | undefined)?.data?.code;
+    const message = (error as { message?: unknown } | undefined)?.message;
+
+    return code === 'CONFLICT' && message === 'RECIPIENTS_CHANGED';
+};
+
+/** Extracts the DID from a key-agreement verification-method id (`did:...#fragment`). */
+const didFromRecipientKeyId = (keyId: string): string => {
+    const [did] = keyId.split('#');
+
+    if (!did) throw new Error(`Invalid recipient key id: ${keyId}`);
+
+    return did;
+};
+
+/**
+ * Encrypts an already-signed managed-refresh credential exactly to `recipientKeyIds`
+ * and returns the ciphertext-only handoff. Carries no credential content,
+ * templateData, or display-derived claim value outside the JWE itself — only the
+ * public bindings `HolderEncryptedHandoffValidator` allows.
+ */
+/** The public bindings of a holder handoff; validated with the JWE by HolderEncryptedHandoffValidator. */
+type HolderEncryptedHandoffBindings = Omit<HolderEncryptedHandoff, 'jwe'>;
+
+const buildHolderEncryptedHandoff = async (
+    learnCard: { invoke: Pick<LearnCardNetworkPluginDependentMethods, 'createDagJweExact'> },
+    signedCredential: VC,
+    bindings: HolderEncryptedHandoffBindings,
+    recipientKeyIds: string[]
+): Promise<HolderEncryptedHandoff> => {
+    const recipientDids = recipientKeyIds.map(didFromRecipientKeyId);
+    const jwe = await learnCard.invoke.createDagJweExact?.(signedCredential, recipientDids);
+
+    if (!jwe) {
+        throw new Error(
+            'encryption: "holder" requires the Encryption plugin (createDagJweExact), which this wallet does not have.'
+        );
+    }
+
+    assertExactJweRecipients(jwe, recipientKeyIds);
+
+    return HolderEncryptedHandoffValidator.parse({ ...bindings, jwe });
+};
+
+/**
+ * Delivers a holder-encrypted handoff, retrying exactly once with a freshly fetched
+ * recipient set on `RECIPIENTS_CHANGED`. Any other failure, or a second
+ * `RECIPIENTS_CHANGED`, propagates without a further retry.
+ */
+const deliverHolderEncryptedHandoff = async <T>(
+    holderClient: HolderEncryptionClient,
+    refreshId: string,
+    recipientKeyIds: string[],
+    buildHandoff: (recipientKeyIds: string[]) => Promise<HolderEncryptedHandoff>,
+    deliver: (handoff: HolderEncryptedHandoff) => Promise<T>
+): Promise<T> => {
+    const handoff = await buildHandoff(recipientKeyIds);
+
+    try {
+        return await deliver(handoff);
+    } catch (error) {
+        if (!isRecipientsChangedError(error)) throw error;
+
+        const fresh = await holderClient.getEncryptionRecipients.query({ refreshId });
+        const retryHandoff = await buildHandoff(fresh.recipientKeyIds);
+
+        return deliver(retryHandoff);
+    }
 };
 
 export * from './types';
@@ -550,6 +694,20 @@ const isActAsDenial = (error: unknown): boolean => {
     }
     return false;
 };
+
+const isSentRequestPageUnavailable = (error: unknown): boolean => {
+    const failure = error as {
+        message?: unknown;
+        data?: { code?: unknown; path?: unknown; httpStatus?: unknown };
+    } | null;
+    const path = 'contracts.getPaginatedContractSentRequests';
+    return (
+        failure?.data?.code === 'NOT_FOUND' &&
+        failure.data.httpStatus === 404 &&
+        failure.data.path === path &&
+        failure.message === `No procedure found on path "${path}"`
+    );
+};
 const getInboxFailureReason = (reason: unknown): string =>
     reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason);
 
@@ -570,6 +728,23 @@ export interface LearnCardNetworkPluginOptions extends FederationConfig {
      */
     actAs?: string;
 }
+
+/**
+ * Mirrors the server's `normalizePublicDisplay` (accesslayer/boost/create.ts) so wire
+ * payloads already carry the category explicitly; the server still normalizes
+ * independently since direct API/REST callers bypass the SDK entirely. Only
+ * `category` may fall back to the inline template — consent-flow authorization keys
+ * off it, and a dropped category reads as unrestricted. `name`/`image` are never
+ * inferred from the template.
+ */
+const normalizePublicDisplay = (input: {
+    display?: { name?: string; category?: string; image?: string };
+    template?: { category?: string | null };
+}): { name?: string; category?: string; image?: string } | undefined => {
+    const category = input.display?.category ?? input.template?.category?.slice(0, 280);
+    if (!input.display && !category) return undefined;
+    return { ...input.display, ...(category ? { category } : {}) };
+};
 
 export async function getLearnCardNetworkPlugin(
     learnCard: LearnCard<any, 'id', LearnCardNetworkPluginDependentMethods>,
@@ -647,6 +822,12 @@ export async function getLearnCardNetworkPlugin(
           );
 
     let userData: LCNProfile | undefined;
+    // Share concurrent profile lookups within this client only. Completed results
+    // are not retained, so later explicit reads still see profile updates.
+    const profileLookups = new Map<
+        string,
+        ReturnType<typeof client.profile.getOtherProfile.query>
+    >();
 
     learnCard?.debug?.('LCN: initial getProfile query starting', { apiToken: !!apiToken });
     const initialQuery = client.profile.getProfile
@@ -706,6 +887,24 @@ export async function getLearnCardNetworkPlugin(
                 error
             );
             return _learnCard.invoke.resolveFromLCN(boostUri);
+        }
+    };
+
+    /**
+     * Display-only anchors (created by a prior managed/signed-only send that had no
+     * explicit credential) store a minimal placeholder VC — valid-looking, but with
+     * no real claims — marked via `isDisplayOnlyAnchorTemplate` (the same marker the
+     * server's `prepareCredentialFromBoost` guard checks for; a plain top-level
+     * `display` key is NOT a safe marker, since ordinary Boosts commonly have their
+     * own `display` object too). Reusing such an anchor's uri as a template would
+     * sign and deliver that empty placeholder instead of real content, bypassing the
+     * equivalent server-side guard, since a locally-signed credential never reaches it.
+     */
+    const assertIssuableBoostTemplate = (boost: unknown): void => {
+        if (isDisplayOnlyAnchorTemplate(boost)) {
+            throw new Error(
+                'This Boost is a display-only anchor and has no issuance credential. Pass `template` or `signedCredential` instead of reusing its uri as a templateUri.'
+            );
         }
     };
 
@@ -1019,7 +1218,16 @@ export async function getLearnCardNetworkPlugin(
                 // If no profileId is provided, return whatever we have cached locally.
                 if (!profileId) return userData;
 
-                return client.profile.getOtherProfile.query({ profileId });
+                let lookup = profileLookups.get(profileId);
+                if (!lookup) {
+                    lookup = client.profile.getOtherProfile.query({ profileId });
+                    profileLookups.set(profileId, lookup);
+                }
+                try {
+                    return await lookup;
+                } finally {
+                    if (profileLookups.get(profileId) === lookup) profileLookups.delete(profileId);
+                }
             },
             getProfileManagerProfile: async (_learnCard, id) => {
                 if (!id) return client.profileManager.getProfileManager.query();
@@ -1155,6 +1363,14 @@ export async function getLearnCardNetworkPlugin(
                 return client.profile.invalidateInvite.mutate({ challenge });
             },
 
+            publishCredentialSharePreview: async (_learnCard, preview) => {
+                await ensureUser();
+                return client.credentialSharePreviews.publish.mutate(preview);
+            },
+            deleteCredentialSharePreview: async (_learnCard, id) => {
+                await ensureUser();
+                return client.credentialSharePreviews.delete.mutate({ id });
+            },
             createShareLink: async (_learnCard, input) => {
                 await ensureUser();
 
@@ -1221,6 +1437,22 @@ export async function getLearnCardNetworkPlugin(
                 client.publicShareLinks.content.mutate({ id, passcode }),
             acknowledgeShareLinkView: async (_learnCard, receipt) =>
                 client.publicShareLinks.acknowledgeView.mutate({ receipt }),
+            registerClrEndorsementShare: async (_learnCard, input) => {
+                await ensureUser();
+                return client.clrChildEndorsements.register.mutate(input);
+            },
+            setClrEndorsementVisibility: async (_learnCard, input) => {
+                await ensureUser();
+                return client.clrChildEndorsements.setVisibility.mutate(input);
+            },
+            getVisibleClrEndorsements: async (_learnCard, input) =>
+                client.publicShareLinks.clrEndorsements.mutate(input),
+            getVisibleClrEndorsementCounts: async (_learnCard, input) =>
+                client.publicShareLinks.clrEndorsementCounts.mutate(input),
+            getOwnedClrEndorsementVisibility: async (_learnCard, targetId) => {
+                await ensureUser();
+                return client.clrChildEndorsements.getOwnedVisibility.mutate({ targetId });
+            },
 
             blockProfile: async (_learnCard, profileId) => {
                 await ensureUser();
@@ -1350,10 +1582,10 @@ export async function getLearnCardNetworkPlugin(
 
                 return client.credential.getRevokedCredentials.query();
             },
-            getSentCredentials: async (_learnCard, to) => {
+            getSentCredentials: async (_learnCard, to, endorsementRequestId) => {
                 await ensureUser();
 
-                return client.credential.sentCredentials.query({ to });
+                return client.credential.sentCredentials.query({ to, endorsementRequestId });
             },
             getIncomingCredentials: async (_learnCard, from) => {
                 await ensureUser();
@@ -1764,6 +1996,163 @@ export async function getLearnCardNetworkPlugin(
 
                 return client.credentialRefresh.getCredentialRefreshHistory.query(input);
             },
+            getCredentialRefreshReceipt: async (_learnCard, input) => {
+                await ensureUser();
+                return client.credentialRefresh.getReceipt.query(input);
+            },
+            publishHolderEncryptedRefreshable: async (_learnCard, receipt, credential, options) => {
+                await ensureUser();
+
+                if (!('issueCredential' in _learnCard.invoke)) {
+                    throw new Error(
+                        'Holder-mode publishing requires local signing capability, which this wallet does not have.'
+                    );
+                }
+
+                if (!('createDagJweExact' in _learnCard.invoke)) {
+                    throw new Error(
+                        'Holder-mode publishing requires the Encryption plugin (createDagJweExact), which this wallet does not have.'
+                    );
+                }
+
+                if (receipt.credentialStatus === undefined) {
+                    throw new Error(
+                        "Holder-mode publishing requires the original send receipt's credentialStatus binding."
+                    );
+                }
+
+                // Publishing reuses version 1's exact status entries (A1): no new
+                // allocation. Narrowed via the validator so the signing step below gets a
+                // real `BitstringStatusListEntry[]`, not the looser generic `CredentialStatus`.
+                const boundCredentialStatus = BitstringStatusListEntryValidator.array().parse(
+                    Array.isArray(receipt.credentialStatus)
+                        ? receipt.credentialStatus
+                        : [receipt.credentialStatus]
+                );
+
+                // Clone before preparation so template rendering never mutates the
+                // caller's claims.
+                let boost: UnsignedVC = JSON.parse(JSON.stringify(credential));
+                const boostString = JSON.stringify(boost);
+                const allowAutoAppendEvidence = !hasDynamicEvidenceTemplate(boostString);
+
+                if (options.templateData && Object.keys(options.templateData).length > 0) {
+                    try {
+                        const rendered = renderTemplateJson(boostString, options.templateData);
+                        boost = JSON.parse(rendered);
+                        boost = appendTemplateEvidence(
+                            boost,
+                            options.templateData,
+                            allowAutoAppendEvidence
+                        );
+                    } catch (error) {
+                        throw new Error(
+                            `Failed to apply template data: ${
+                                error instanceof Error ? error.message : 'Unknown error'
+                            }`,
+                            { cause: error }
+                        );
+                    }
+                }
+
+                if (isVC2Format(boost)) {
+                    boost.validFrom = new Date().toISOString();
+                } else {
+                    boost.issuanceDate = new Date().toISOString();
+                }
+
+                boost.issuer = receipt.issuerDid;
+                boost.id = receipt.credentialId;
+
+                if (Array.isArray(boost.credentialSubject)) {
+                    boost.credentialSubject = boost.credentialSubject.map(subject => ({
+                        ...subject,
+                        id: receipt.holderDid,
+                    }));
+                } else {
+                    boost.credentialSubject = { ...boost.credentialSubject, id: receipt.holderDid };
+                }
+
+                if (
+                    receipt.refreshServiceBinding === 'managed-entry' &&
+                    !credential.refreshService
+                ) {
+                    throw new Error(
+                        'This legacy receipt does not include the original refresh service descriptor. Repair the receipt or reissue the credential before publishing.'
+                    );
+                }
+
+                boost = prepareManagedRefreshContext({
+                    ...boost,
+                    refreshService:
+                        receipt.refreshServiceBinding === 'managed-entry'
+                            ? credential.refreshService
+                            : receipt.refreshService,
+                });
+                boost.credentialStatus = receipt.credentialStatus;
+                assertManagedCredentialBinding(boost, { ...receipt, encryptionMode: 'holder' });
+
+                const signedCredential = await issueCredentialWithNetworkStatus(
+                    _learnCard,
+                    client,
+                    boost,
+                    undefined,
+                    boundCredentialStatus
+                );
+
+                const holderBindings: HolderEncryptedHandoffBindings = {
+                    refreshId: receipt.refreshId,
+                    credentialId: receipt.credentialId,
+                    holderDid: receipt.holderDid,
+                    issuerDid: receipt.issuerDid,
+                    refreshService: ManagedCredentialRefreshBindingValidator.parse(
+                        boost.refreshService
+                    ),
+                    credentialStatus: BitstringStatusListEntryValidator.or(
+                        BitstringStatusListEntryValidator.array()
+                    ).parse(receipt.credentialStatus),
+                };
+
+                assertManagedCredentialBinding(signedCredential, {
+                    ...holderBindings,
+                    refreshService: ManagedCredentialRefreshBindingValidator.parse(
+                        boost.refreshService
+                    ),
+                    encryptionMode: 'holder',
+                });
+
+                const holderClient = client.credentialRefresh as unknown as HolderEncryptionClient;
+                const { recipientKeyIds } = await holderClient.getEncryptionRecipients.query({
+                    refreshId: receipt.refreshId,
+                });
+
+                return deliverHolderEncryptedHandoff(
+                    holderClient,
+                    receipt.refreshId,
+                    recipientKeyIds,
+                    keyIds =>
+                        buildHolderEncryptedHandoff(
+                            _learnCard,
+                            signedCredential,
+                            holderBindings,
+                            keyIds
+                        ),
+                    handoff =>
+                        holderClient.publishHolderEncryptedRefreshable.mutate({
+                            handoff,
+                            notify: options.notify,
+                            ...(options.updateSummary !== undefined
+                                ? { updateSummary: options.updateSummary }
+                                : {}),
+                            ...(options.updateReason !== undefined
+                                ? { updateReason: options.updateReason }
+                                : {}),
+                            ...(options.idempotencyKey !== undefined
+                                ? { idempotencyKey: options.idempotencyKey }
+                                : {}),
+                        })
+                );
+            },
             revokeBoostRecipient: async (
                 _learnCard,
                 boostUri,
@@ -1817,6 +2206,7 @@ export async function getLearnCardNetworkPlugin(
                 await ensureUser();
 
                 const result = await getBoostTemplateForIssuance(_learnCard, boostUri);
+                assertIssuableBoostTemplate(result);
                 const data = await UnsignedVCValidator.spa(result);
 
                 if (!data.success) throw new Error('Did not get a valid boost from URI');
@@ -2014,14 +2404,33 @@ export async function getLearnCardNetworkPlugin(
                 });
             },
 
-            claimBoostWithLink: async (_learnCard, boostUri, challenge) => {
+            claimBoostWithLink: async (_learnCard, boostUri, challenge, requestId) => {
                 await ensureUser();
 
-                return client.boost.claimBoostWithLink.mutate({ boostUri, challenge });
+                return client.boost.claimBoostWithLink.mutate({ boostUri, challenge, requestId });
+            },
+            getClaimBoostWithLinkStatus: async (_learnCard, boostUri, challenge, requestId) => {
+                await ensureUser();
+
+                return client.boost.claimBoostWithLinkStatus.mutate({
+                    boostUri,
+                    challenge,
+                    requestId,
+                });
             },
 
             send: async (_learnCard, input) => {
                 await ensureUser();
+
+                if (
+                    input.type === 'boost' &&
+                    input.encryption === 'holder' &&
+                    input.refresh !== true
+                ) {
+                    throw new Error(
+                        'encryption: "holder" requires refresh: true; holder-mode encryption is only defined for managed refresh sends.'
+                    );
+                }
 
                 if (input.type === 'boost' && input.refresh === true) {
                     // LC-2198: dedicated managed-refresh branch — evaluated BEFORE the
@@ -2030,9 +2439,55 @@ export async function getLearnCardNetworkPlugin(
                     // Inbox credentials stay unsigned until a verified claimant binds their DID.
                     const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.recipient);
                     const isPhone = /^\+?[\d\s-]{10,}$/.test(input.recipient.replace(/[\s-]/g, ''));
-                    if (isEmail || isPhone) return client.boost.send.mutate(input);
+                    // LC-2345: holder (student-only) encryption is rejected client-side for
+                    // the two cases the server also rejects, so neither case ever reaches
+                    // the network — an inbox claimant isn't known yet to encrypt to, and a
+                    // caller-supplied signedCredential bypasses the local signing this mode
+                    // requires.
+                    const isHolderEncryption = input.encryption === 'holder';
+
+                    if (isHolderEncryption && (isEmail || isPhone)) {
+                        throw new Error(
+                            'encryption: "holder" does not support inbox (email or phone) recipients; use a profile ID or DID recipient instead.'
+                        );
+                    }
+
+                    if (isHolderEncryption && input.signedCredential) {
+                        throw new Error(
+                            'encryption: "holder" does not support signedCredential; the SDK must sign locally so the server never receives plaintext.'
+                        );
+                    }
+
+                    const request = {
+                        type: 'boost' as const,
+                        recipient: input.recipient,
+                        templateUri: input.templateUri,
+                        template: input.template,
+                        signedCredential: input.signedCredential,
+                        display: normalizePublicDisplay(input),
+                        statusPurposes: input.statusPurposes,
+                        contractUri: input.contractUri,
+                        templateData: input.templateData,
+                        integrationId: input.integrationId,
+                        options: input.options,
+                        idempotencyKey: input.idempotencyKey,
+                        refresh: true,
+                    };
+                    if (isEmail || isPhone) return client.boost.send.mutate(request);
 
                     const canIssueLocally = 'issueCredential' in _learnCard.invoke;
+
+                    if (isHolderEncryption && !canIssueLocally) {
+                        throw new Error(
+                            'encryption: "holder" requires local signing capability, which this wallet does not have.'
+                        );
+                    }
+
+                    if (isHolderEncryption && !('createDagJweExact' in _learnCard.invoke)) {
+                        throw new Error(
+                            'encryption: "holder" requires the Encryption plugin (createDagJweExact), which this wallet does not have.'
+                        );
+                    }
 
                     if (
                         canIssueLocally &&
@@ -2046,11 +2501,18 @@ export async function getLearnCardNetworkPlugin(
                         // call retryable; `completed` means this key already delivered.
                         let boost: UnsignedVC;
 
+                        if (input.template?.status === 'DRAFT') {
+                            throw new Error(
+                                'Draft Boosts cannot be sent. Publish the template first.'
+                            );
+                        }
+
                         if (input.templateUri) {
                             const result = await getBoostTemplateForIssuance(
                                 _learnCard,
                                 input.templateUri
                             );
+                            assertIssuableBoostTemplate(result);
                             const data = await UnsignedVCValidator.spa(result);
 
                             if (!data.success)
@@ -2066,20 +2528,27 @@ export async function getLearnCardNetworkPlugin(
                         }
 
                         const prepared = await client.boost.prepareRefreshableSend.mutate({
+                            ...(boost.credentialStatus ? {} : { statusBinding: 'server' as const }),
+                            ...(input.statusPurposes
+                                ? { statusPurposes: input.statusPurposes }
+                                : {}),
                             recipient: input.recipient,
-                            ...(input.templateUri
-                                ? { templateUri: input.templateUri }
-                                : { template: input.template! }),
+                            templateUri: input.templateUri,
+                            display: normalizePublicDisplay(input),
                             ...(input.contractUri ? { contractUri: input.contractUri } : {}),
-                            ...(input.templateData ? { templateData: input.templateData } : {}),
                             ...(input.integrationId ? { integrationId: input.integrationId } : {}),
                             ...(boost.id ? { credentialId: boost.id } : {}),
                             ...(input.idempotencyKey
                                 ? { idempotencyKey: input.idempotencyKey }
                                 : {}),
+                            ...(isHolderEncryption ? { encryption: 'holder' as const } : {}),
                         });
 
                         if (prepared.completed) return prepared.completed;
+
+                        if (isHolderEncryption && !getPreparedRecipientKeyIds(prepared)) {
+                            throw new Error(HOLDER_MODE_PREPARE_UNSUPPORTED);
+                        }
 
                         const boostString = JSON.stringify(boost);
                         const allowAutoAppendEvidence = !hasDynamicEvidenceTemplate(boostString);
@@ -2134,32 +2603,128 @@ export async function getLearnCardNetworkPlugin(
 
                         boost = injectManagedRefreshService(boost, prepared.refreshService);
 
+                        if (
+                            isHolderEncryption &&
+                            !prepared.statusEntries?.length &&
+                            !boost.credentialStatus
+                        ) {
+                            throw new Error(
+                                'Server did not bind status entries for this holder-mode send; refusing to send a managed credential without a public status binding.'
+                            );
+                        }
+
                         // Signing goes through the vc-plugin boundary, which prepares the
                         // managed inline JSON-LD context — the service and its terms are
                         // signed in one proof, never mutated afterwards.
-                        const signedCredential = await issueCredentialWithNetworkStatus(
-                            _learnCard,
-                            client,
-                            boost
+                        const signedCredential = boost.credentialStatus
+                            ? await _learnCard.invoke.issueCredential(
+                                  prepareManagedRefreshContext(
+                                      UnsignedVCValidator.parse(materializeCredentialFields(boost))
+                                  )
+                              )
+                            : await issueCredentialWithNetworkStatus(
+                                  _learnCard,
+                                  client,
+                                  boost,
+                                  input.statusPurposes
+                                      ? [
+                                            ...new Set<BitstringCredentialStatusPurpose>([
+                                                'revocation',
+                                                ...input.statusPurposes,
+                                            ]),
+                                        ]
+                                      : undefined,
+                                  prepared.statusEntries
+                              );
+
+                        if (!isHolderEncryption) {
+                            // Validated handoff: the server re-derives the refresh ID from
+                            // the signed service, re-validates ownership/holder/proof,
+                            // records the idempotency intent, and returns the canonical
+                            // receipt.
+                            return client.boost.send.mutate({
+                                type: 'boost',
+                                recipient: input.recipient,
+                                display: normalizePublicDisplay(input),
+                                statusPurposes: input.statusPurposes,
+                                contractUri: input.contractUri,
+                                integrationId: input.integrationId,
+                                idempotencyKey: input.idempotencyKey,
+                                templateUri: prepared.boostUri,
+                                signedCredential,
+                                refresh: true,
+                            });
+                        }
+
+                        // LC-2345 holder mode: the signed credential never leaves this
+                        // process in plaintext from here on. Only its ciphertext (exactly
+                        // to the current holder + managers) and the public bindings already
+                        // disclosed by `prepared` cross the wire.
+                        //
+                        // `recipientKeyIds` is captured into a local immediately after the
+                        // guard (rather than re-reading `prepared.recipientKeyIds` below) so
+                        // the non-optional type holds across the later `await` calls.
+                        const initialRecipientKeyIds = getPreparedRecipientKeyIds(prepared);
+
+                        if (!initialRecipientKeyIds) {
+                            throw new Error(HOLDER_MODE_PREPARE_UNSUPPORTED);
+                        }
+
+                        const boundCredentialStatus = BitstringStatusListEntryValidator.or(
+                            BitstringStatusListEntryValidator.array()
+                        ).parse(signedCredential.credentialStatus);
+                        const holderBindings = {
+                            refreshId: prepared.refreshId,
+                            credentialId: prepared.credentialId,
+                            holderDid: prepared.holderDid,
+                            issuerDid: _learnCard.id.did(),
+                            credentialStatus: boundCredentialStatus,
+                            refreshService: ManagedCredentialRefreshBindingValidator.parse(
+                                signedCredential.refreshService
+                            ),
+                        };
+
+                        assertManagedCredentialBinding(signedCredential, {
+                            ...holderBindings,
+                            encryptionMode: 'holder',
+                        });
+
+                        const holderClient =
+                            client.credentialRefresh as unknown as HolderEncryptionClient;
+                        const delivered = await deliverHolderEncryptedHandoff(
+                            holderClient,
+                            prepared.refreshId,
+                            initialRecipientKeyIds,
+                            recipientKeyIds =>
+                                buildHolderEncryptedHandoff(
+                                    _learnCard,
+                                    signedCredential,
+                                    holderBindings,
+                                    recipientKeyIds
+                                ),
+                            handoff =>
+                                holderClient.sendHolderEncryptedRefreshable.mutate({
+                                    handoff,
+                                    boostUri: prepared.boostUri,
+                                    idempotencyKey: input.idempotencyKey,
+                                })
                         );
 
-                        // Validated handoff: the server re-derives the refresh ID from the
-                        // signed service, re-validates ownership/holder/proof, records the
-                        // idempotency intent, and returns the canonical receipt.
-                        return client.boost.send.mutate({
-                            ...input,
-                            template: undefined,
-                            templateUri: prepared.boostUri,
-                            signedCredential,
-                            refresh: true,
-                        });
+                        return {
+                            type: 'boost' as const,
+                            uri: prepared.boostUri,
+                            credentialUri: delivered.uri,
+                            activityId: delivered.activityId,
+                            statusManagement: delivered.statusManagement,
+                            refresh: holderBindings,
+                        };
                     }
 
                     // No local signing capability (or caller-supplied signedCredential,
                     // which is forwarded untouched — its proof is never mutated):
                     // delegate the unchanged refresh request to the server signing
                     // authority path.
-                    return client.boost.send.mutate(input);
+                    return client.boost.send.mutate(request);
                 }
 
                 if (input.type === 'boost') {
@@ -2179,6 +2744,7 @@ export async function getLearnCardNetworkPlugin(
 
                     if (isRemoteDidWebRecipient && input.templateUri) {
                         const boostRecord = await _learnCard.invoke.getBoost(input.templateUri);
+                        assertIssuableBoostTemplate(boostRecord.boost);
                         let boost = boostRecord.boost;
                         const boostString = JSON.stringify(boost);
                         const allowAutoAppendEvidence = !hasDynamicEvidenceTemplate(boostString);
@@ -2248,6 +2814,7 @@ export async function getLearnCardNetworkPlugin(
                             _learnCard,
                             input.templateUri
                         );
+                        assertIssuableBoostTemplate(result);
                         const data = await UnsignedVCValidator.spa(result);
 
                         if (data.success) {
@@ -2356,21 +2923,34 @@ export async function getLearnCardNetworkPlugin(
                 return client.contracts.createConsentFlowContract.mutate(contract);
             },
 
-            addAutoBoostsToContract: async (_learnCard, contractUri, autoboosts) => {
+            updateContract: async (_learnCard, uri, changes, options = {}) => {
+                const { read, write, contract, ...details } = changes;
+                if ((read && contract?.read) || (write && contract?.write)) {
+                    throw new Error(
+                        'Contract read/write updates must use either the top-level or nested contract shape, not both.'
+                    );
+                }
                 await ensureUser();
-
-                return client.contracts.addAutoBoostsToContract.mutate({ contractUri, autoboosts });
-            },
-
-            removeAutoBoostsFromContract: async (_learnCard, contractUri, boostUris) => {
-                await ensureUser();
-
-                return client.contracts.removeAutoBoostsFromContract.mutate({
-                    contractUri,
-                    boostUris,
+                return client.contracts.updateConsentFlowContract.mutate({
+                    uri,
+                    changes: {
+                        ...details,
+                        ...((contract || read || write) && {
+                            contract: {
+                                ...contract,
+                                ...(read && { read }),
+                                ...(write && { write }),
+                            },
+                        }),
+                    },
+                    ...options,
                 });
             },
 
+            reconcileReferralAudience: async (_learnCard, input) => {
+                await ensureUser();
+                return client.contracts.reconcileReferralAudience.mutate(input);
+            },
             addContractRecipient: async (_learnCard, contractUri, recipient) => {
                 await ensureUser();
                 return client.contracts.addContractRecipient.mutate({ contractUri, recipient });
@@ -2381,6 +2961,15 @@ export async function getLearnCardNetworkPlugin(
             },
             getContract: async (_learnCard, uri) => {
                 return client.contracts.getConsentFlowContract.query({ uri });
+            },
+            getContractVersions: async (_learnCard, uri) => {
+                await ensureUser();
+                return client.contracts.getContractVersions.query({ uri });
+            },
+
+            getConsentStatus: async (_learnCard, uri, profileId) => {
+                await ensureUser();
+                return client.contracts.getConsentStatus.query({ uri, profileId });
             },
 
             getContracts: async (_learnCard, options) => {
@@ -2401,6 +2990,15 @@ export async function getLearnCardNetworkPlugin(
                 return client.contracts.getConsentedDataForContract.query({ uri, ...options });
             },
 
+            createReadableDeliveryRecipient: async (_learnCard, input) => {
+                return client.readableDelivery.createRecipient.mutate(input);
+            },
+            disableReadableDelivery: async (_learnCard, profileId) => {
+                return client.readableDelivery.disable.mutate({ profileId });
+            },
+            getReadableDeliveryData: async (_learnCard, input) => {
+                return client.readableDelivery.read.mutate(input);
+            },
             getConsentFlowDataForDid: async (_learnCard, did, options = {}) => {
                 await ensureUser();
 
@@ -2418,7 +3016,8 @@ export async function getLearnCardNetworkPlugin(
                 did,
                 contractUri,
                 credential,
-                boostUri
+                boostUri,
+                options
             ) => {
                 await ensureUser();
 
@@ -2427,6 +3026,10 @@ export async function getLearnCardNetworkPlugin(
                     contractUri,
                     credential,
                     boostUri,
+                    ...(options?.mode ? { mode: options.mode } : {}),
+                    ...(options?.expectedExternalGrant !== undefined
+                        ? { expectedExternalGrant: options.expectedExternalGrant }
+                        : {}),
                 });
             },
 
@@ -2470,6 +3073,15 @@ export async function getLearnCardNetworkPlugin(
                     audienceVersion,
                 });
             },
+            acceptContractUpdate: async (_learnCard, uri, { version, terms, audienceVersion }) => {
+                await ensureUser();
+                return client.contracts.updateConsentedContractTerms.mutate({
+                    uri,
+                    terms,
+                    acceptVersion: version,
+                    audienceVersion,
+                });
+            },
 
             withdrawConsent: async (_learnCard, uri) => {
                 await ensureUser();
@@ -2501,17 +3113,30 @@ export async function getLearnCardNetworkPlugin(
                 return client.contracts.getAllCredentialsForTerms.query(options);
             },
 
+            dismissContractSuggestion: async (_learnCard, credentialUri) => {
+                await ensureUser();
+
+                return client.contracts.dismissContractSuggestion.mutate({ credentialUri });
+            },
+
             verifyConsent: async (_learnCard, uri, profileId) => {
                 await ensureUser();
 
                 return client.contracts.verifyConsent.query({ uri, profileId });
             },
 
+            reserveProfileFieldRevision: async () => {
+                await ensureUser();
+                return client.contracts.reserveProfileFieldRevision.mutate();
+            },
+
             syncCredentialsToContract: async (
                 _learnCard,
                 termsUri,
                 categories,
-                audienceVersion
+                audienceVersion,
+                automatic,
+                fieldGenerations?: Record<string, string>
             ) => {
                 await ensureUser();
 
@@ -2519,6 +3144,26 @@ export async function getLearnCardNetworkPlugin(
                     termsUri,
                     categories,
                     audienceVersion,
+                    automatic,
+                    fieldGenerations,
+                });
+            },
+            attachReferralOutcome: async (_learnCard, termsUri, uri, audienceVersion) => {
+                await ensureUser();
+                return client.contracts.updateReferralOutcome.mutate({
+                    termsUri,
+                    uri,
+                    audienceVersion,
+                    remove: false,
+                });
+            },
+            detachReferralOutcome: async (_learnCard, termsUri, uri, audienceVersion) => {
+                await ensureUser();
+                return client.contracts.updateReferralOutcome.mutate({
+                    termsUri,
+                    uri,
+                    audienceVersion,
+                    remove: true,
                 });
             },
 
@@ -2534,9 +3179,13 @@ export async function getLearnCardNetworkPlugin(
                 await ensureUser();
                 return client.contracts.sendContractRequest.mutate(request);
             },
-            denyContractRequest: async (_learnCard, contractUri) => {
+            getContractRequest: async (_learnCard, contractUri, requestId) => {
                 await ensureUser();
-                return client.contracts.denyContractRequest.mutate({ contractUri });
+                return client.contracts.getContractRequest.query({ contractUri, requestId });
+            },
+            denyContractRequest: async (_learnCard, contractUri, requestId) => {
+                await ensureUser();
+                return client.contracts.denyContractRequest.mutate({ contractUri, requestId });
             },
             sendAiInsightsContractRequest: async (
                 _learnCard,
@@ -2570,9 +3219,52 @@ export async function getLearnCardNetworkPlugin(
 
             getContractSentRequests: async (_learnCard, contractUri) => {
                 await ensureUser();
+                const records: ContractSentRequest[] = [];
+                const requestIds = new Set<string>();
+                const cursors = new Set<string>();
+                let cursor: string | undefined;
+                do {
+                    let page: PaginatedContractSentRequests;
+                    try {
+                        page = await client.contracts.getPaginatedContractSentRequests.query({
+                            contractUri,
+                            limit: 200,
+                            cursor,
+                        });
+                    } catch (error) {
+                        // Older servers have only the array procedure. Never restart a partial
+                        // traversal or mistake a missing contract/failed request for a missing API.
+                        if (
+                            cursor === undefined &&
+                            records.length === 0 &&
+                            isSentRequestPageUnavailable(error)
+                        )
+                            return client.contracts.getContractSentRequests.query({ contractUri });
+                        throw error;
+                    }
+                    for (const record of page.records) {
+                        // An email invitation can attach between pages and move past the
+                        // cursor under a new storage key. Keep its first-seen position.
+                        if (record.requestId) {
+                            if (requestIds.has(record.requestId)) continue;
+                            requestIds.add(record.requestId);
+                        }
+                        records.push(record);
+                    }
+                    if (!page.hasMore) return records;
+                    if (!page.cursor || cursors.has(page.cursor))
+                        throw new Error('Invalid sent-request pagination cursor');
+                    cursors.add(page.cursor);
+                    cursor = page.cursor;
+                } while (cursor);
+                return records;
+            },
 
-                return client.contracts.getContractSentRequests.query({
+            getPaginatedContractSentRequests: async (_learnCard, contractUri, options = {}) => {
+                await ensureUser();
+                return client.contracts.getPaginatedContractSentRequests.query({
                     contractUri,
+                    ...options,
                 });
             },
 
@@ -2580,7 +3272,8 @@ export async function getLearnCardNetworkPlugin(
                 _learnCard,
                 targetProfileId,
                 contractId,
-                contractUri
+                contractUri,
+                requestId
             ) => {
                 await ensureUser();
 
@@ -2588,6 +3281,7 @@ export async function getLearnCardNetworkPlugin(
                     targetProfileId,
                     contractId: contractId ?? null,
                     contractUri: contractUri ?? null,
+                    requestId,
                 });
             },
 
@@ -2622,22 +3316,35 @@ export async function getLearnCardNetworkPlugin(
                 });
             },
 
-            markContractRequestAsSeen: async (_learnCard, contractUri, targetProfileId) => {
+            markContractRequestAsSeen: async (
+                _learnCard,
+                contractUri,
+                targetProfileId,
+                requestId
+            ) => {
                 await ensureUser();
 
                 return client.contracts.markContractRequestAsSeen.mutate({
                     contractUri,
                     targetProfileId,
+                    requestId,
                 });
             },
 
-            cancelContractRequest: async (_learnCard, contractUri, targetProfileId) => {
+            cancelContractRequest: async (_learnCard, contractUri, target) => {
                 await ensureUser();
 
-                return client.contracts.cancelContractRequest.mutate({
-                    contractUri,
-                    targetProfileId,
-                });
+                return client.contracts.cancelContractRequest.mutate(
+                    typeof target === 'string'
+                        ? { contractUri, targetProfileId: target }
+                        : { contractUri, requestId: target.requestId }
+                );
+            },
+
+            getContractConnections: async (_learnCard, contractUri, options = {}) => {
+                await ensureUser();
+
+                return client.contracts.getContractConnections.query({ contractUri, ...options });
             },
 
             addDidMetadata: async (_learnCard, metadata) => {
@@ -2705,6 +3412,7 @@ export async function getLearnCardNetworkPlugin(
 
                 return client.authGrants.addAuthGrant.mutate(authGrant);
             },
+
             revokeAuthGrant: async (_learnCard, id) => {
                 await ensureUser();
 
@@ -2750,6 +3458,21 @@ export async function getLearnCardNetworkPlugin(
 
                 return apiToken;
             },
+
+            draftRecognition: async (_learnCard, input) =>
+                client.recognition.draftRecognition.mutate(input),
+
+            listRecognitionTemplates: async (_learnCard, input) =>
+                client.recognition.listRecognitionTemplates.query(input),
+
+            getRecognitionScheduleApprovalSettings: async (_learnCard, input, signal) =>
+                client.recognition.getScheduleApprovalPolicy.query(
+                    input,
+                    signal ? { signal } : undefined
+                ),
+
+            setRecognitionScheduleApprovalPolicy: async (_learnCard, input) =>
+                client.recognition.setScheduleApprovalPolicy.mutate(input),
 
             sendCredentialViaInbox: async (_learnCard, issueInboxCredential) => {
                 await ensureUser();
@@ -2845,12 +3568,23 @@ export async function getLearnCardNetworkPlugin(
                     );
                     return [];
                 });
-                return { ...result, records, failed: results.length - records.length };
+                const { cursor, ...page } = result;
+                return {
+                    ...page,
+                    ...(cursor === undefined ? {} : { cursor }),
+                    records,
+                    failed: results.length - records.length,
+                };
             },
             sendGuardianApprovalEmail: async (_learnCard, options) => {
                 await ensureUser();
 
                 return client.inbox.sendGuardianApprovalEmail.mutate(options);
+            },
+            getGuardianApprovalStatus: async () => {
+                await ensureUser();
+
+                return client.inbox.getGuardianApprovalStatus.query();
             },
             approveGuardianRequest: async (_learnCard, token) => {
                 // Open route; no auth required
@@ -3093,6 +3827,51 @@ export async function getLearnCardNetworkPlugin(
 
                 return client.integrations.deleteIntegration.mutate({ id });
             },
+            setIntegrationWebhook: async (_learnCard, id, webhookUrl, expected) => {
+                await ensureUser();
+
+                return client.integrations.setIntegrationWebhook.mutate({
+                    id,
+                    webhookUrl,
+                    ...(expected && { expected }),
+                });
+            },
+            getIntegrationWebhook: async (_learnCard, id) => {
+                await ensureUser();
+
+                return client.integrations.getIntegrationWebhook.query({ id });
+            },
+            rotateIntegrationWebhookSecret: async (_learnCard, id, expected) => {
+                await ensureUser();
+
+                return client.integrations.rotateIntegrationWebhookSecret.mutate({
+                    id,
+                    ...(expected && { expected }),
+                });
+            },
+            sendIntegrationTestEvent: async (_learnCard, id) => {
+                await ensureUser();
+
+                return client.integrations.sendIntegrationTestEvent.mutate({ id });
+            },
+            getIntegrationEventDelivery: async (_learnCard, id, eventId) => {
+                await ensureUser();
+
+                return client.integrations.getIntegrationEventDelivery.query({ id, eventId });
+            },
+            issueReferralPromotionReceipt: async (_learnCard, input) => {
+                await ensureUser();
+                return client.referralPromotion.issue.mutate(input);
+            },
+            verifyReferralPromotionReceipt: async (_learnCard, input) => {
+                await ensureUser();
+                return client.referralPromotion.verify.mutate(input);
+            },
+            getIntegrationEvents: async (_learnCard, id, options = {}) => {
+                await ensureUser();
+
+                return client.integrations.getIntegrationEvents.query({ id, ...options });
+            },
 
             // App Store
             createAppStoreListing: async (_learnCard, integrationId, listing) => {
@@ -3283,6 +4062,96 @@ export async function getLearnCardNetworkPlugin(
                 return client.appStore.isAdmin.query();
             },
 
+            getAnnouncementPreferences: async _learnCard => {
+                await ensureUser();
+                return client.campaigns.getAnnouncementPreferences.query();
+            },
+            updateAnnouncementPreferences: async (_learnCard, updates) => {
+                await ensureUser();
+                return client.campaigns.updateAnnouncementPreferences.mutate(updates);
+            },
+            unsubscribeFromAnnouncements: async (_learnCard, token) => {
+                return getAnonymousClient(url).campaigns.unsubscribe.mutate({ token });
+            },
+            campaignsIsAdmin: async _learnCard => {
+                await ensureUser();
+                return client.campaigns.isAdmin.query();
+            },
+            campaignsSendTestToMe: async (_learnCard, campaignId) => {
+                await ensureUser();
+                return client.campaigns.sendTestToMe.mutate({ campaignId });
+            },
+            campaignsPreviewDispatch: async (_learnCard, campaignId) => {
+                await ensureUser();
+                return client.campaigns.previewDispatch.query({ campaignId });
+            },
+            campaignsDispatch: async (_learnCard, campaignId, options = {}) => {
+                await ensureUser();
+                return client.campaigns.dispatch.mutate({ campaignId, ...options });
+            },
+            campaignsCreate: async (_learnCard, input) => {
+                await ensureUser();
+                return client.campaigns.create.mutate(input);
+            },
+            campaignsUpdate: async (_learnCard, input) => {
+                await ensureUser();
+                return client.campaigns.update.mutate(input);
+            },
+            campaignsGet: async (_learnCard, campaignId) => {
+                await ensureUser();
+                return client.campaigns.get.query({ campaignId });
+            },
+            campaignsList: async (_learnCard, input = {}) => {
+                await ensureUser();
+                return client.campaigns.list.query(input);
+            },
+            campaignsDelete: async (_learnCard, campaignId) => {
+                await ensureUser();
+                return client.campaigns.delete.mutate({ campaignId });
+            },
+            campaignsSetStatus: async (_learnCard, campaignId, status) => {
+                await ensureUser();
+                return client.campaigns.setStatus.mutate({ campaignId, status });
+            },
+            campaignsPreviewAudience: async (_learnCard, input) => {
+                await ensureUser();
+                return client.campaigns.previewAudience.query(input);
+            },
+            campaignsAddAudience: async (_learnCard, input) => {
+                await ensureUser();
+                return client.campaigns.addAudience.mutate(input);
+            },
+            campaignsPageAudience: async (_learnCard, input) => {
+                await ensureUser();
+                return client.campaigns.pageAudience.query(input);
+            },
+            campaignsGetStats: async (_learnCard, campaignId) => {
+                await ensureUser();
+                return client.campaigns.getStats.query({ campaignId });
+            },
+            getMyCampaigns: async _learnCard => {
+                await ensureUser();
+                const response = await client.campaigns.getMyCampaigns.query();
+                if (!Array.isArray(response))
+                    throw new Error('Invalid campaigns response: expected an array');
+                return response.flatMap(item => {
+                    const result = MyCampaignValidator.safeParse(item);
+                    return result.success ? [result.data] : [];
+                });
+            },
+            recordCampaignEvent: async (_learnCard, campaignId, event, testId) => {
+                await ensureUser();
+                return client.campaigns.recordEvent.mutate({
+                    campaignId,
+                    event,
+                    ...(testId ? { testId } : {}),
+                });
+            },
+            enrollInCampaign: async (_learnCard, campaignId) => {
+                await ensureUser();
+                return client.campaigns.enroll.mutate({ campaignId });
+            },
+
             adminUpdateListingStatus: async (_learnCard, listingId, status) => {
                 await ensureUser();
 
@@ -3361,6 +4230,10 @@ export async function getLearnCardNetworkPlugin(
                     .parseAsync(result);
             },
 
+            getHcpClient: async () => {
+                await ensureUser();
+                return client.hcp.v1;
+            },
             getLCNClient: () => client,
 
             // Activity
@@ -3415,27 +4288,6 @@ export const getVerifyBoostPlugin = async (
     learnCard: LearnCard<any, any, VerifyExtension>,
     trustedBoostRegistryUrl?: string
 ): Promise<VerifyBoostPlugin> => {
-    const DEFAULT_TRUSTED_BOOST_REGISTRY: TrustedBoostRegistryEntry[] = [
-        {
-            id: 'LearnCard Network',
-            url: 'https://network.learncard.com',
-            did: 'did:web:network.learncard.com',
-        },
-    ];
-
-    let boostRegistry: TrustedBoostRegistryEntry[];
-
-    if (trustedBoostRegistryUrl) {
-        const res = await fetch(trustedBoostRegistryUrl);
-        if (res.status === 200) {
-            boostRegistry = JSON.parse(await res.text());
-        } else {
-            boostRegistry = DEFAULT_TRUSTED_BOOST_REGISTRY;
-        }
-    } else {
-        boostRegistry = DEFAULT_TRUSTED_BOOST_REGISTRY;
-    }
-
     const getIssuerDID = (issuer: string | Profile | undefined): string | undefined => {
         if (!issuer) return;
         if (typeof issuer === 'string') {
@@ -3447,24 +4299,50 @@ export const getVerifyBoostPlugin = async (
         }
     };
     const getTrustedBoostVerifier = (
+        boostRegistry: readonly TrustedBoostRegistryEntry[],
         issuer: string | Profile | undefined
     ): TrustedBoostRegistryEntry | undefined => {
         const issuerDID = getIssuerDID(issuer);
         if (!issuerDID) return;
         return boostRegistry.find(o => o.did === issuerDID);
     };
-    const getTrustedBoostNetwork = (boostId: unknown): TrustedBoostRegistryEntry | undefined => {
+    const getTrustedBoostNetwork = (
+        boostRegistry: readonly TrustedBoostRegistryEntry[],
+        boostId: unknown
+    ): TrustedBoostRegistryEntry | undefined => {
         if (typeof boostId !== 'string') return;
         const match = /^lc:network:([^?#\s]+)\/(?:trpc:)?boost:([^/?#\s]+)$/.exec(boostId);
         if (!match) return;
         const networkDid = `did:web:${match[1]!.replace(/\//g, ':')}`;
         return boostRegistry.find(entry => entry.did === networkDid);
     };
+    const checkBoostAuthenticity = async (
+        credential: VC
+    ): Promise<BoostAuthenticity | undefined> => {
+        const inner = credential?.boostCredential;
+        if (!inner && !credential?.boostId && !credential?.type?.includes('BoostCredential'))
+            return undefined;
+        const boostId = inner?.boostId ?? credential.boostId;
+        if (!boostId) return { state: 'missing-id' };
+        if (inner && inner.boostId !== credential.boostId) return { state: 'mismatched-id' };
+
+        // A legacy wrapper identifies the certifier by its issuer. A direct Boost
+        // identifies its network by the signed URI, not by the signing authority.
+        const { entries, incomplete } = await loadTrustedBoostRegistry(trustedBoostRegistryUrl);
+        const trusted = inner
+            ? getTrustedBoostVerifier(entries, credential.issuer)
+            : getTrustedBoostNetwork(entries, boostId);
+        return trusted
+            ? { state: 'trusted', registry: trusted }
+            : { state: incomplete ? 'unavailable' : 'unlisted' };
+    };
+
     return {
         name: 'VerifyBoost',
         displayName: 'Verify Boost Extension',
         description: 'Adds a check for validating Boost Credentials.',
         methods: {
+            checkBoostAuthenticity: (_learnCard, credential) => checkBoostAuthenticity(credential),
             verifyCredential: async (_learnCard, credential, options) => {
                 const verificationCheck = await learnCard.invoke.verifyCredential(
                     credential,
@@ -3495,9 +4373,7 @@ export const getVerifyBoostPlugin = async (
                         }
 
                         if (!boostId) {
-                            verificationCheck.warnings.push(
-                                'Boost Authenticity could not be verified: Boost ID metadata is missing.'
-                            );
+                            verificationCheck.warnings.push(MISSING_BOOST_ID_WARNING);
                         }
 
                         if (boostCredentialErrors.length > 0) {
@@ -3520,31 +4396,24 @@ export const getVerifyBoostPlugin = async (
                             verificationCheck.warnings.push(
                                 'Boost Authenticity could not be verified: Credential verification failed.'
                             );
-                        } else if (!boostId) {
-                            // The missing metadata warning above explains why trust is unknown.
-                        } else if (
-                            boostCredential &&
-                            boostCredential.boostId !== credential.boostId
-                        ) {
-                            verificationCheck.errors.push(
-                                'Boost Authenticity could not be verified: Boost ID metadata is mismatched.'
-                            );
-                        } else {
-                            // A direct VC is signed by the issuing authority, not by the
-                            // network. Its signed boostId identifies the associated network.
-                            // Legacy wrappers still establish trust through the outer issuer.
-                            const trustedBoostIssuer = boostCredential
-                                ? getTrustedBoostVerifier(credential?.issuer)
-                                : getTrustedBoostNetwork(boostId);
-                            if (trustedBoostIssuer) {
-                                verificationCheck.checks.push(
-                                    `Boost is Authentic. Verified by ${trustedBoostIssuer.id}.`
+                        } else if (boostId) {
+                            const authenticity = await checkBoostAuthenticity(credential);
+                            if (authenticity?.state === 'mismatched-id') {
+                                verificationCheck.errors.push(
+                                    'Boost Authenticity could not be verified: Boost ID metadata is mismatched.'
                                 );
-                            } else {
+                            } else if (authenticity?.state === 'trusted') {
+                                verificationCheck.checks.push(
+                                    `Boost is Authentic. Verified by ${authenticity.registry.id}.`
+                                );
+                            } else if (
+                                authenticity?.state === 'unlisted' ||
+                                authenticity?.state === 'unavailable'
+                            ) {
                                 verificationCheck.warnings.push(
                                     boostCredential
                                         ? `Boost Authenticity could not be verified. Issuer is outside of trust network: ${getIssuerDID(
-                                              credential?.issuer
+                                              credential.issuer
                                           )}`
                                         : `Boost Authenticity could not be verified. Boost ID does not identify a trusted network: ${boostId}`
                                 );

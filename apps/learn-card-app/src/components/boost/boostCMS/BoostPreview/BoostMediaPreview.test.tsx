@@ -11,11 +11,15 @@ const {
     resolvePdfDocumentResourceMock,
     revokeUrlsMock,
     getVideoMetadataMock,
+    useDeviceTypeByWidthMock,
+    detailsSideBarMock,
 } = vi.hoisted(() => ({
     getFilestackPreviewUrlMock: vi.fn(),
     resolvePdfDocumentResourceMock: vi.fn(),
     revokeUrlsMock: vi.fn(),
     getVideoMetadataMock: vi.fn(),
+    useDeviceTypeByWidthMock: vi.fn(),
+    detailsSideBarMock: vi.fn(),
 }));
 
 vi.mock('swiper/react', () => ({
@@ -25,24 +29,19 @@ vi.mock('swiper/react', () => ({
 
 vi.mock('swiper/modules', () => ({ Navigation: {} }));
 
-vi.mock('@ionic/react', () => ({
-    IonContent: ({ children }: React.PropsWithChildren) => <main>{children}</main>,
-    IonFooter: ({ children }: React.PropsWithChildren) => <footer>{children}</footer>,
-    IonPage: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-}));
-
 vi.mock('learn-card-base', () => ({
     BoostCategoryOptionsEnum: { accomplishment: 'accomplishment' },
     DisplayTypeEnum: { Media: 'media' },
     getLogger: () => ({ error: vi.fn() }),
     getVideoMetadata: getVideoMetadataMock,
-    useDeviceTypeByWidth: () => ({ isMobile: true }),
+    useDeviceTypeByWidth: useDeviceTypeByWidthMock,
     useModal: () => ({ closeModal: vi.fn() }),
 }));
 
 vi.mock('learn-card-base/helpers/credentialHelpers', () => ({
     // The preview renders a screen-reader-only heading from the credential
     // name, so the mock resolves the same fields the real helper prefers.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     getCredentialName: (credential: any): string =>
         credential?.name ?? credential?.credentialSubject?.achievement?.name ?? '',
     getExistingAttachmentsOrEvidence: (
@@ -73,7 +72,12 @@ vi.mock('../../../../pages/ids/view-id/IdDetails/helpers/pdfDocumentResource.hel
     resolvePdfDocumentResource: resolvePdfDocumentResourceMock,
 }));
 
-vi.mock('./BoostDetailsSideBar', () => ({ default: () => null }));
+vi.mock('./BoostDetailsSideBar', () => ({
+    default: (props: { verificationCredential?: VC }) => {
+        detailsSideBarMock(props);
+        return null;
+    },
+}));
 vi.mock('./helpers/MediaCollapseButton', () => ({ default: () => null }));
 vi.mock('./helpers/MediaLoader', () => ({ default: () => <div>Loading document</div> }));
 vi.mock('../../../svgs/SlimCaretLeft', () => ({ default: () => null }));
@@ -85,6 +89,7 @@ vi.mock('learn-card-base/components/boost/boostFooter/BoostFooter', () => ({
 // The preview renders the accessible footer wrapper rather than the shared
 // base layout, so the stub has to stand in for that module.
 vi.mock('../../../accessibility/AccessibleBoostFooterLayout', () => ({
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     default: ({ children, footerProps }: any) => (
         <div
             data-testid="footer-layout"
@@ -135,6 +140,8 @@ describe('BoostMediaPreview', () => {
         getFilestackPreviewUrlMock.mockReset();
         resolvePdfDocumentResourceMock.mockReset();
         revokeUrlsMock.mockReset();
+        useDeviceTypeByWidthMock.mockReturnValue({ isMobile: true });
+        detailsSideBarMock.mockClear();
 
         resolvePdfDocumentResourceMock.mockResolvedValue({
             metadata: { type: 'application/pdf' },
@@ -146,6 +153,27 @@ describe('BoostMediaPreview', () => {
             },
         });
     });
+
+    it('passes the original verification credential to the desktop details panel', async () => {
+        useDeviceTypeByWidthMock.mockReturnValue({ isMobile: false });
+        const verificationCredential: VC = { ...credential, name: 'Original signed name' };
+        const { container } = render(
+            <BoostMediaPreview
+                credential={credential}
+                verificationCredential={verificationCredential}
+                openDetailsSideModal={vi.fn()}
+                handleShareBoost={vi.fn()}
+                onDotsClick={vi.fn()}
+                verifications={[]}
+            />
+        );
+
+        expect(detailsSideBarMock.mock.lastCall?.[0].verificationCredential).toBe(
+            verificationCredential
+        );
+        await waitFor(() => expect(container.querySelector('iframe')).toBeTruthy());
+    });
+
     it('previews an embedded PDF attachment without sending it to Filestack', async () => {
         // Resolver behavior is shared by attachment and raw-artifact sources.
 

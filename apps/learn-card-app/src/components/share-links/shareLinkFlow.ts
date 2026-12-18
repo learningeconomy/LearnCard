@@ -1,3 +1,4 @@
+import stringify from 'json-stringify-deterministic';
 import {
     CreateShareLinkInputValidator,
     ShareRecoveryPlaintextValidator,
@@ -23,6 +24,7 @@ import {
     type ShareLinkPublicState,
     type ShareLinkPublicContentView,
     type ListShareLinksInput,
+    type RegisterClrEndorsementShareInput,
     type PaginatedShareLinks,
     type SentCredentialInfo,
     ShareManifestPresentationValidator,
@@ -37,16 +39,28 @@ import {
     generateShareContentKey,
     generateShareLinkId,
     validateShareManifest,
+    SHARE_CREDENTIAL_CATEGORIES_CONTEXT,
 } from 'learn-card-base/helpers/share-links';
 
 import {
     getProtectedResumePdf,
     hasProtectedResumePdf,
 } from '../../helpers/resume-publishing/protectedPdf';
+import {
+    boundedVerification,
+    verifyClrCredentialTree,
+    isClrRecordConfirmed,
+    type ClrCertificationCheck,
+    type ClrVerificationSnapshot,
+    type VerificationBudget,
+} from 'learn-card-base/helpers/credentials/clr/verification';
+import { normalizeClrCredential } from 'learn-card-base/helpers/credentials/clr/normalize';
+import { registerClrEndorsementShare } from '../clr-renderer/clrChildEndorsementSharing';
+import type { ClrIdentityWallet } from '../clr-renderer/clrLearnerIdentity';
 
 /** Narrow boundary shared by browser adapters and tests; no app-wide wallet store coupling. */
 export interface ShareWallet {
-    id: { did(): string };
+    id: ClrIdentityWallet['id'];
     read: { get(uri: string): Promise<unknown> };
     index: {
         LearnCloud: {
@@ -62,7 +76,11 @@ export interface ShareWallet {
         };
     };
     invoke: {
-        getProfile(): Promise<{ profileId: string; displayName?: string } | undefined>;
+        getProfile(): Promise<
+            { profileId: string; displayName?: string; did?: string } | undefined
+        >;
+        resolveDid: ClrIdentityWallet['invoke']['resolveDid'];
+        registerClrEndorsementShare(input: RegisterClrEndorsementShareInput): Promise<{ ok: true }>;
         issuePresentation(vp: UnsignedVP, options: { proofPurpose: string }): Promise<VP>;
         createDagJwe(value: unknown, recipients: string[]): Promise<ShareOwnerRecovery>;
         decryptDagJwe(value: ShareOwnerRecovery): Promise<unknown>;
@@ -95,25 +113,25 @@ export interface ShareWallet {
         getReceivedPresentations(): Promise<SentCredentialInfo[]>;
         getIncomingPresentations(): Promise<SentCredentialInfo[]>;
         verifyPresentation(vp: VP, options: { proofPurpose: string }): Promise<VerificationCheck>;
-        verifyCredential(vc: VC): Promise<VerificationCheck>;
+        verifyCredential(
+            vc: VC,
+            options?: Record<string, never>,
+            prettify?: false
+        ): Promise<VerificationCheck>;
     };
 }
 export const shareWallet = (wallet: unknown): ShareWallet => wallet as ShareWallet;
 export type CredentialChoice = { uri: string; credential?: VC; category?: string; title?: string };
-export type PreparedShare = {
-    input: CreateShareLinkInput;
+type PreparedRevision = {
+    /** Local-only retry for the exact preview, never part of the published input. */
+    retryEndorsements?: (wallet: ShareWallet) => Promise<void>;
     key: string;
     ownerDid: string;
     /** Exact manifest that was encrypted: the preview must render this, not a rebuild. */
     payload: SharePayload;
 };
-export type PreparedShareUpdate = {
-    input: UpdateShareLinkInput;
-    key: string;
-    ownerDid: string;
-    /** Exact manifest that was encrypted: the preview must render this, not a rebuild. */
-    payload: SharePayload;
-};
+export type PreparedShare = PreparedRevision & { input: CreateShareLinkInput };
+export type PreparedShareUpdate = PreparedRevision & { input: UpdateShareLinkInput };
 export type ProofState = 'checking' | 'verified' | 'failed' | 'unavailable';
 
 export const SAVED_SHARE_METADATA_TYPE = 'learncard.share-link.v1' as const;
@@ -163,6 +181,39 @@ export const parseSavedShareLinkMetadata = (value: unknown): SavedShareLinkMetad
             displayName: sharerRecord.displayName as string,
         },
     };
+};
+
+/**
+ * Link URLs can keep their identity while their signed contents change. A saved
+ * relationship proves acceptance, not that this presentation snapshot was saved.
+ */
+export const findSavedSharePresentation = async (
+    wallet: ShareWallet,
+    records: readonly SentCredentialInfo[],
+    payload: SharePayload,
+    recipientProfileId: string
+): Promise<SentCredentialInfo | undefined> => {
+    let expected: string | undefined;
+    for (const record of records) {
+        if (record.from !== recipientProfileId || record.to !== recipientProfileId) continue;
+        const metadata = parseSavedShareLinkMetadata(record.metadata);
+        if (
+            !metadata ||
+            metadata.shareId !== payload.shareId ||
+            metadata.sharer.profileId !== payload.sharer.profileId
+        )
+            continue;
+        expected ??= stringify(payload.presentation);
+        let stored: unknown;
+        try {
+            stored = await wallet.read.get(record.uri);
+        } catch {
+            // An unreadable older snapshot must not block saving the current one.
+            continue;
+        }
+        if (stringify(stored) === expected) return record;
+    }
+    return undefined;
 };
 
 /** Bounded, order-preserving fan-out so a picker never opens unbounded reads. */
@@ -281,8 +332,17 @@ const prepareEncryptedRevision = async (
         createdAt: string;
         ownerProfileId: string;
         refs: string[];
+        credentialCategories?: readonly (string | null)[];
     }
 ) => {
+    if (
+        options.credentialCategories !== undefined &&
+        options.credentialCategories.length !== options.refs.length
+    )
+        throw new Error('credential-categories');
+    const hasCredentialCategories =
+        options.credentialCategories?.some(category => category !== null && category !== '') ??
+        false;
     const profile = await wallet.invoke.getProfile();
     if (!profile || profile.profileId !== options.ownerProfileId) throw new Error('profile');
 
@@ -315,10 +375,18 @@ const prepareEncryptedRevision = async (
         : 'https://www.w3.org/2018/credentials/v1';
     const presentation = await wallet.invoke.issuePresentation(
         {
-            '@context': [presentationContext],
+            '@context': [
+                presentationContext,
+                ...(hasCredentialCategories ? [SHARE_CREDENTIAL_CATEGORIES_CONTEXT] : []),
+            ],
             type: ['VerifiablePresentation'],
             holder: ownerDid,
             verifiableCredential: credentials,
+            ...(hasCredentialCategories
+                ? { lcCredentialCategories: options.credentialCategories }
+                : {}),
+        } satisfies UnsignedVP & {
+            lcCredentialCategories?: readonly (string | null)[];
         },
         { proofPurpose: 'authentication' }
     );
@@ -361,7 +429,28 @@ const prepareEncryptedRevision = async (
         decrypt: value => wallet.invoke.decryptDagJwe(value),
     });
 
-    return { envelope, ownerEncryptedRecovery, ownerDid, payload };
+    const register = (current: ShareWallet) =>
+        registerClrEndorsementShare(
+            current,
+            {
+                share: {
+                    kind: 'managed',
+                    id: options.id,
+                    contentVersion: options.contentVersion,
+                    envelopeIv: envelope.iv,
+                },
+                linkSecret: `${options.key}:${envelope.iv}`,
+            },
+            credentials,
+            profile.did ?? ownerDid
+        );
+    const revision = { envelope, ownerEncryptedRecovery, ownerDid, payload };
+    try {
+        await register(wallet);
+        return { ...revision, retryEndorsements: undefined };
+    } catch {
+        return { ...revision, retryEndorsements: register };
+    }
 };
 
 export const readShareRecovery = async (
@@ -389,6 +478,7 @@ export const prepareShare = async (
         notifyOnView?: boolean;
         identity?: { id: string; key: string };
         attachment?: { id: string; chunkCount: number };
+        credentialCategories?: readonly (string | null)[];
     } = {}
 ): Promise<PreparedShare> => {
     const profile = await wallet.invoke.getProfile();
@@ -403,6 +493,7 @@ export const prepareShare = async (
         createdAt,
         ownerProfileId: profile.profileId,
         refs,
+        credentialCategories: options.credentialCategories,
     });
     const input = CreateShareLinkInputValidator.parse({
         id,
@@ -420,7 +511,13 @@ export const prepareShare = async (
     });
     if (new TextEncoder().encode(JSON.stringify(input)).byteLength > 1024 * 1024)
         throw new Error('size');
-    return { input, key, ownerDid: revision.ownerDid, payload: revision.payload };
+    return {
+        input,
+        key,
+        ownerDid: revision.ownerDid,
+        payload: revision.payload,
+        retryEndorsements: revision.retryEndorsements,
+    };
 };
 
 /** Re-sign and replace a share's contents while preserving its permanent URL key. */
@@ -433,6 +530,7 @@ export const prepareShareUpdate = async (
     note: string,
     protection: Pick<UpdateShareLinkInput, 'passcode' | 'notifyOnView'> & {
         attachment?: { id: string; chunkCount: number };
+        credentialCategories?: readonly (string | null)[];
     } = {}
 ): Promise<PreparedShareUpdate> => {
     if (share.status !== 'active' || recovery.shareId !== share.id) throw new Error('inactive');
@@ -446,6 +544,7 @@ export const prepareShareUpdate = async (
         createdAt: recovery.createdAt,
         ownerProfileId: recovery.ownerProfileId,
         refs,
+        credentialCategories: protection.credentialCategories,
     });
     const input = UpdateShareLinkInputValidator.parse({
         id: share.id,
@@ -468,6 +567,7 @@ export const prepareShareUpdate = async (
         key: recovery.latest.key,
         ownerDid: revision.ownerDid,
         payload: revision.payload,
+        retryEndorsements: revision.retryEndorsements,
     };
 };
 
@@ -520,86 +620,6 @@ export const prepareShareMetadataUpdate = async (
     return { input, key: recovery.latest.key, ownerDid, payload: result.manifest };
 };
 
-/**
- * Shared wall-clock budget for the whole recipient verification pass: the holder
- * presentation plus every selected credential and endorsement. One budget (not a
- * per-check timeout) bounds total work, so a large-but-structurally-valid
- * collection cannot multiply a per-check 30s wait across hundreds of members.
- */
-export const VERIFICATION_TOTAL_BUDGET_MS = 30_000;
-
-export interface VerificationBudget {
-    /** Milliseconds left before the shared deadline; 0 once exhausted. */
-    remaining(): number;
-    /** True once the deadline passed or the pass was cancelled. */
-    expired(): boolean;
-    /** True only after {@link VerificationBudget.cancel}. */
-    cancelled(): boolean;
-    /** Cancel the pass; rejects {@link VerificationBudget.whenCancelled}. */
-    cancel(): void;
-    /** Rejects as soon as the budget is cancelled. */
-    whenCancelled(): Promise<never>;
-}
-
-/**
- * Create the single budget shared by a verification pass. `now` is injectable so
- * tests can advance the deadline deterministically without wall-clock waits.
- */
-export const createVerificationBudget = (
-    totalMs: number = VERIFICATION_TOTAL_BUDGET_MS,
-    now: () => number = () => Date.now()
-): VerificationBudget => {
-    const deadline = now() + totalMs;
-    let cancelled = false;
-    let rejectCancelled: ((error: Error) => void) | undefined;
-    const cancellation = new Promise<never>((_, reject) => {
-        rejectCancelled = reject;
-    });
-    // Never surface an unhandled rejection if a caller stops racing the promise.
-    void cancellation.catch(() => {});
-    return {
-        remaining: () => Math.max(0, deadline - now()),
-        expired: () => cancelled || now() >= deadline,
-        cancelled: () => cancelled,
-        cancel: () => {
-            if (cancelled) return;
-            cancelled = true;
-            rejectCancelled?.(new Error('verification cancelled'));
-        },
-        whenCancelled: () => cancellation,
-    };
-};
-
-/**
- * Bound a single wallet check by the shared budget. The injected wallet verify
- * API has no abort signal, so the in-flight promise itself cannot be stopped;
- * callers must ignore its late result. What is guaranteed here is that no check
- * is scheduled once the budget is spent or cancelled, and a timed-out check
- * resolves to `unavailable`, never to `verified`.
- */
-const boundedVerification = async <T>(
-    verification: Promise<T>,
-    budget: VerificationBudget
-): Promise<T> => {
-    if (budget.expired()) throw new Error('verification budget exhausted');
-    const remaining = budget.remaining();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-        return await Promise.race([
-            verification,
-            budget.whenCancelled(),
-            new Promise<never>((_, reject) => {
-                timer = setTimeout(
-                    () => reject(new Error('verification budget exhausted')),
-                    remaining
-                );
-            }),
-        ]);
-    } finally {
-        clearTimeout(timer);
-    }
-};
-
 export const proofState = (result: VerificationCheck): ProofState =>
     result.errors.length
         ? 'failed'
@@ -607,72 +627,50 @@ export const proofState = (result: VerificationCheck): ProofState =>
           ? 'unavailable'
           : 'verified';
 
-interface CredentialTreeContext {
-    readonly states: ProofState[];
-    /** A check was skipped, cancelled or timed out, so the tree is not fully verified. */
-    incomplete: boolean;
-}
-
-/**
- * Verify nested CLR members independently, without fetching unsigned display
- * references. Any member that was not actually checked (budget spent/cancelled)
- * marks the tree `incomplete`, so a partially checked tree can never be
- * reported as fully verified.
- */
-const verifyCredentialNode = async (
-    wallet: ShareWallet,
+/** Share adapter: retain detailed CLR evidence while supplying legacy non-CLR badges. */
+export const verifyCredentialTree = async (
+    verify: ShareWallet['invoke']['verifyCredential'],
     credential: VC,
     budget: VerificationBudget,
-    context: CredentialTreeContext
-): Promise<void> => {
-    if (budget.expired()) {
-        context.incomplete = true;
-        return;
-    }
-    try {
-        context.states.push(
-            proofState(
-                await boundedVerification(wallet.invoke.verifyCredential(credential), budget)
-            )
-        );
-    } catch {
-        context.states.push('unavailable');
-    }
-    const visit = async (value: unknown): Promise<void> => {
-        if (!value || typeof value !== 'object') return;
-        for (const [key, child] of Object.entries(value)) {
-            if (budget.expired()) {
-                context.incomplete = true;
-                return;
-            }
-            if (key === 'verifiableCredential' && Array.isArray(child)) {
-                for (const nested of child) {
-                    if (budget.expired()) {
-                        context.incomplete = true;
-                        return;
-                    }
-                    await verifyCredentialNode(wallet, nested as VC, budget, context);
-                }
-            } else if (child && typeof child === 'object') await visit(child);
-        }
-    };
-    await visit(credential);
-};
-
-export const verifyCredentialTree = async (
-    wallet: ShareWallet,
-    credential: VC,
-    budget: VerificationBudget
+    onUpdate?: (snapshot: ClrVerificationSnapshot) => void,
+    certification?: ClrCertificationCheck
 ): Promise<ProofState> => {
-    const context: CredentialTreeContext = { states: [], incomplete: false };
-    try {
-        await verifyCredentialNode(wallet, credential, budget, context);
-    } catch {
-        return 'unavailable';
+    const types = Array.isArray(credential.type) ? credential.type : [credential.type];
+    const isClr = types.includes('ClrCredential');
+    const result = await verifyClrCredentialTree(
+        normalizeClrCredential(credential),
+        value => verify(value as VC),
+        budget,
+        isClr ? onUpdate : undefined,
+        certification
+    );
+    const outcomes = [result.outer];
+    if (result.certification === 'failed' || result.certificationAuthenticity === 'mismatched-id')
+        return 'failed';
+    let incomplete =
+        result.outer.proof !== 'verified' ||
+        (certification !== undefined && result.certificationAuthenticity !== 'trusted');
+    while (outcomes.length) {
+        const node = outcomes.pop()!;
+        if (
+            node.proof === 'invalid' ||
+            node.lifecycle === 'revoked' ||
+            node.lifecycle === 'suspended' ||
+            node.validity === 'expired' ||
+            (!isClr && node.errors.length > 0)
+        )
+            return 'failed';
+        if (
+            node.proof === 'checking' ||
+            node.proof === 'unavailable' ||
+            (!isClr && node.proof === 'unsigned') ||
+            node.lifecycle === 'unavailable'
+        )
+            incomplete = true;
+        outcomes.push(...node.descendants);
     }
-    if (context.states.includes('failed')) return 'failed';
-    if (context.incomplete || context.states.includes('unavailable')) return 'unavailable';
-    return 'verified';
+    const confirmed = !incomplete && (!isClr || isClrRecordConfirmed(result.outer));
+    return confirmed ? 'verified' : 'unavailable';
 };
 
 export const verifySharedPresentation = async (

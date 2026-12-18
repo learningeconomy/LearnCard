@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
-import { IonPage, IonContent, IonToast } from '@ionic/react';
+import { AppToast } from 'learn-card-base/ui/overlays/AppToast';
 import { X, Maximize2, Play, AlertCircle } from 'lucide-react';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('app-preview-modal');
@@ -21,6 +21,7 @@ import type {
     ExtendedAppStoreListing,
 } from '../types';
 import { LAUNCH_TYPE_INFO } from '../types';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 // LaunchConfig type compatible with useLearnCardMessageHandlers
 interface LaunchConfig {
@@ -47,10 +48,12 @@ export const AppPreviewModal: React.FC<AppPreviewModalProps> = ({ listing, onClo
     const [pendingCredential, setPendingCredential] = useState<{
         credentialUri: string;
         boostUri?: string;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
         credential?: any;
     } | null>(null);
 
     const handleCredentialIssued = useCallback(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
         (credentialUri: string, boostUri?: string, credential?: any) => {
             setPendingCredential({ credentialUri, boostUri, credential });
         },
@@ -140,6 +143,7 @@ export const AppPreviewModal: React.FC<AppPreviewModalProps> = ({ listing, onClo
         const wrapped: typeof baseHandlers = {};
 
         for (const [action, handler] of Object.entries(baseHandlers)) {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
             wrapped[action as keyof typeof baseHandlers] = async (context: any) => {
                 const eventId = addDiagnosticEvent(action, context.payload);
 
@@ -185,8 +189,8 @@ export const AppPreviewModal: React.FC<AppPreviewModalProps> = ({ listing, onClo
 
     if (!isEmbeddable) {
         return (
-            <IonPage className="h-full w-full">
-                <IonContent fullscreen>
+            <AppPage className="h-full w-full">
+                <AppContent fullscreen>
                     <div className="w-full h-full flex flex-col bg-gray-100">
                         {/* Header */}
                         <div className="flex items-center justify-between p-4 bg-white border-b">
@@ -248,6 +252,7 @@ export const AppPreviewModal: React.FC<AppPreviewModalProps> = ({ listing, onClo
                                                 LAUNCH_TYPE_INFO[listing.launch_type]?.labelKey
                                             ),
                                         }}
+                                        // eslint-disable-next-line react/jsx-key -- existing keyless list; picking keys changes React reconciliation, out of scope here
                                         components={[<strong />]}
                                     />
                                 </p>
@@ -268,14 +273,14 @@ export const AppPreviewModal: React.FC<AppPreviewModalProps> = ({ listing, onClo
                             </div>
                         </div>
                     </div>
-                </IonContent>
-            </IonPage>
+                </AppContent>
+            </AppPage>
         );
     }
 
     return (
-        <IonPage className="h-full w-full">
-            <IonContent fullscreen>
+        <AppPage className="h-full w-full">
+            <AppContent fullscreen>
                 <div className="w-full h-full flex flex-col bg-gray-100">
                     {/* Header */}
                     <div className="flex items-center justify-between p-4 bg-white border-b">
@@ -363,9 +368,9 @@ export const AppPreviewModal: React.FC<AppPreviewModalProps> = ({ listing, onClo
                         </div>
                     </div>
                 </div>
-            </IonContent>
+            </AppContent>
 
-            <IonToast
+            <AppToast
                 isOpen={showErrorToast}
                 onDidDismiss={() => setShowErrorToast(false)}
                 message={errorMessage}
@@ -382,7 +387,7 @@ export const AppPreviewModal: React.FC<AppPreviewModalProps> = ({ listing, onClo
                     onDismiss={handleDismissClaimModal}
                 />
             )}
-        </IonPage>
+        </AppPage>
     );
 };
 

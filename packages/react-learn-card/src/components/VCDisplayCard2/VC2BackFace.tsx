@@ -38,6 +38,7 @@ const defaultTagsToSkills = (tags: string[]) => {
 type VC2BackFaceProps = {
     credential: VC | BoostAchievementCredential;
     verificationItems: VerificationItem[];
+    customBackFaceVerifications?: React.ReactNode;
     // convertTagsToSkills?: (tags: string[]) => { [skill: string]: string[] };
     getFileMetadata?: (url: string) => MediaMetadata;
     getVideoMetadata?: (url: string) => VideoMetadata;
@@ -56,6 +57,7 @@ type VC2BackFaceProps = {
 const VC2BackFace: React.FC<VC2BackFaceProps> = ({
     credential,
     verificationItems,
+    customBackFaceVerifications,
     // convertTagsToSkills = defaultTagsToSkills,
     getFileMetadata,
     getVideoMetadata,
@@ -176,9 +178,10 @@ const VC2BackFace: React.FC<VC2BackFaceProps> = ({
 
                 {alignment && <AlignmentsBox alignment={alignment} style="boost" />}
 
-                {verificationItems && verificationItems.length > 0 && (
-                    <VerificationsBox verificationItems={verificationItems} />
-                )}
+                {customBackFaceVerifications ??
+                    (verificationItems && verificationItems.length > 0 && (
+                        <VerificationsBox verificationItems={verificationItems} />
+                    ))}
             </section>
         </Flipped>
     );

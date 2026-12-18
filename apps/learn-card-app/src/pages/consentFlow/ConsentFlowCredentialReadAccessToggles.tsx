@@ -1,7 +1,7 @@
 import React from 'react';
 import { Updater } from 'use-immer';
 
-import { IonToggle } from '@ionic/react';
+import { AppToggle } from 'learn-card-base/ui/controls/AppToggle';
 
 import { boostVCTypeOptions } from '../../components/boost/boost-options/boostOptions';
 import BrokenLink from '../../components/svgs/BrokenLink';
@@ -40,6 +40,7 @@ const ConsentFlowCredentialReadAccessToggles = ({
             {Object.entries(contract).map(([key, value]) => {
                 const { IconComponent, title, iconClassName, iconCircleClass } =
                     getInfoFromContractKey(key);
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
                 const toggleState = terms[key as any]?.sharing ?? false;
 
                 return (
@@ -58,7 +59,7 @@ const ConsentFlowCredentialReadAccessToggles = ({
                             </h3>
                         </div>
 
-                        <IonToggle
+                        <AppToggle
                             mode="ios"
                             color="emerald-700"
                             onClick={() => {

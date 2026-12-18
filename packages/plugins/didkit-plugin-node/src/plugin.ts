@@ -6,6 +6,7 @@ import type { JWKWithPrivateKey } from '@learncard/types';
 interface NativeAddon {
     // Sync functions (pure CPU-bound operations - no network)
     generateEd25519KeyFromBytes(bytes: Buffer): string;
+    /** Hazmat: raw secp256k1 scalar input — do not pass a LearnCard seed. */
     generateSecp256K1KeyFromBytes(bytes: Buffer): string;
     keyToDid(methodPattern: string, jwkJson: string): string;
     contextLoader(url: string): string;
@@ -150,6 +151,10 @@ export const getDidKitPlugin = async (
                 return JSON.parse(jwkJson) as JWKWithPrivateKey;
             },
 
+            /**
+             * Hazmat: uses `bytes` directly as the raw secp256k1 scalar. Do not pass a LearnCard
+             * seed; use `learnCard.id.keypair('secp256k1')` or `deriveSecp256k1KeyBytesFromSeed`.
+             */
             generateSecp256k1KeyFromBytes: (_learnCard, bytes) => {
                 const jwkJson = native.generateSecp256K1KeyFromBytes(Buffer.from(bytes));
                 return JSON.parse(jwkJson) as JWKWithPrivateKey;

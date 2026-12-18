@@ -25,7 +25,7 @@ import FrameworkSkillsCount from './FrameworkSkillsCount';
 import FrameworkOptionsModal from './FrameworkOptionsModal';
 import * as m from '../../paraglide/messages.js';
 import FrameworkSearchResults from './FrameworkSearchResults';
-import { IonFooter, IonInput, IonSpinner } from '@ionic/react';
+import { AppInput, type AppInputHandle } from 'learn-card-base/ui/controls/AppInput';
 
 import {
     FrameworkNodeRole,
@@ -39,6 +39,8 @@ import {
     convertApiSkillNodesToSkillFrameworkNodes,
 } from '../../helpers/skillFramework.helpers';
 import { SetState } from 'packages/shared-types/dist';
+import { AppFooter } from 'learn-card-base/ui/chrome';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 type FrameworkColumnProps = {
     nodes: SkillFrameworkNode[];
@@ -140,7 +142,7 @@ const FrameworkColumn: React.FC<FrameworkColumnProps> = ({
 }) => {
     const { newModal } = useModal();
     const { isDesktop, isMobile } = useDeviceTypeByWidth();
-    const inputRef = useRef<HTMLIonInputElement>(null);
+    const inputRef = useRef<AppInputHandle>(null);
     const infiniteScrollRef = useRef<HTMLDivElement>(null);
 
     const isSingleColumnView = maxColumns === 1;
@@ -164,6 +166,7 @@ const FrameworkColumn: React.FC<FrameworkColumnProps> = ({
     const effectiveIsLoadingMore = columnNode?.id ? isFetchingMoreChildren : isLoadingMore;
 
     // Infinite scroll for loading more nodes
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     const onScreen = useOnScreen(infiniteScrollRef as any, '-100px', [
         _nodes?.length,
         apiNodes?.length,
@@ -277,7 +280,7 @@ const FrameworkColumn: React.FC<FrameworkColumnProps> = ({
         let truncatedSecondLast = secondLast;
         const lastItemWidth = getTextWidth(lastItem);
         const ellipsisWidth = getTextWidth('... > ');
-        let maxSecondLastWidth = availableWidth - lastItemWidth - ellipsisWidth - 20; // 20px buffer
+        const maxSecondLastWidth = availableWidth - lastItemWidth - ellipsisWidth - 20; // 20px buffer
 
         if (getTextWidth(secondLast) > maxSecondLastWidth) {
             // Binary search for optimal truncation
@@ -314,7 +317,7 @@ const FrameworkColumn: React.FC<FrameworkColumnProps> = ({
 
     const navPathTitle = selectedPath.map(n => n.targetName).join(' > ');
     let countOverride = undefined;
-    let countAdjustment = countAdjustments?.[columnNode?.id ?? 'root'] || 0;
+    const countAdjustment = countAdjustments?.[columnNode?.id ?? 'root'] || 0;
     if (isFullSkillFramework) {
         if (columnNode) {
             countOverride = countCompetenciesInNode(columnNode);
@@ -480,12 +483,12 @@ const FrameworkColumn: React.FC<FrameworkColumnProps> = ({
                 <div className="h-full flex flex-col gap-[10px] overflow-y-auto p-[15px] pb-[150px] bg-grayscale-10">
                     {isSingleColumnView && (
                         <div className="relative">
-                            <IonInput
+                            <AppInput
                                 ref={inputRef}
                                 className="bg-grayscale-100 text-grayscale-800 rounded-[15px] ion-padding font-poppins text-[14px] w-full"
                                 placeholder={m['skills.framework.searchPlaceholder']()}
                                 value={search}
-                                onIonInput={e => setSearch(e.detail.value)}
+                                onValueInput={value => setSearch(value)}
                             />
                             {search && (
                                 <button
@@ -504,7 +507,7 @@ const FrameworkColumn: React.FC<FrameworkColumnProps> = ({
 
                     {search && searchLoading && !isApproveFlow && (
                         <div className="flex items-center justify-center mt-[100px]">
-                            <IonSpinner
+                            <AppSpinner
                                 color="dark"
                                 name="crescent"
                                 className="h-[40px] w-[40px]"
@@ -568,7 +571,7 @@ const FrameworkColumn: React.FC<FrameworkColumnProps> = ({
                             <div role="presentation" ref={infiniteScrollRef} />
                             {effectiveIsLoadingMore && (
                                 <div className="w-full flex items-center justify-center py-4">
-                                    <IonSpinner
+                                    <AppSpinner
                                         name="crescent"
                                         color="dark"
                                         className="h-[30px] w-[30px]"
@@ -606,7 +609,7 @@ const FrameworkColumn: React.FC<FrameworkColumnProps> = ({
             </div>
 
             {isSingleColumnView && (
-                <IonFooter
+                <AppFooter
                     mode="ios"
                     className="w-full flex justify-center items-center  backdrop-blur-[5px] p-[20px] absolute bottom-0 left-0 bg-white/80 border-solid border border-white"
                 >
@@ -696,7 +699,7 @@ const FrameworkColumn: React.FC<FrameworkColumnProps> = ({
                             </button>
                         )}
                     </div>
-                </IonFooter>
+                </AppFooter>
             )}
         </section>
     );

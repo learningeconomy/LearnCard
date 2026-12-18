@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import queryString from 'query-string';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import useConsentFlow from '../useConsentFlow';
 
 import GamePromptHeader from './GamePromptHeader';
@@ -44,9 +44,9 @@ export const AddGameConfirmationPrompt: React.FC<AddGamePromptConfirmationPrompt
     const primaryColor = colors?.defaults?.primaryColor;
     const brandingConfig = useBrandingConfig();
 
-    const history = useHistory();
+    const navigate = useNavigate();
     const { newModal, closeAllModals } = useModal();
-    const currentUser = useCurrentUser()!!!!!!!!!;
+    const currentUser = useCurrentUser()!;
 
     const { currentLCNUser } = useGetCurrentLCNUser();
     const { handleSwitchAccount } = useSwitchProfile();
@@ -106,7 +106,7 @@ export const AddGameConfirmationPrompt: React.FC<AddGamePromptConfirmationPrompt
             if (returnTo.startsWith('http://') || returnTo.startsWith('https://')) {
                 const urlObj = new URL(returnTo);
                 window.location.href = urlObj.toString();
-            } else history.push(returnTo);
+            } else navigate(returnTo);
         }
     };
 
@@ -167,7 +167,9 @@ export const AddGameConfirmationPrompt: React.FC<AddGamePromptConfirmationPrompt
                 {!hasConsented && (
                     <button
                         className={`text-${primaryColor} font-[600] text-[17px] leading-[24px] tracking-[0.25px]`}
+                        disabled={!contractDetails}
                         onClick={() => {
+                            if (!contractDetails) return;
                             newModal(
                                 <ConsentFlowEditAccess
                                     contractDetails={contractDetails}

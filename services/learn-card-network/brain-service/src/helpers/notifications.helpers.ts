@@ -4,7 +4,11 @@ import {
     type NotificationRuntimeEnvironment,
 } from '@environment';
 import { getDidWebLearnCard } from '@helpers/learnCard.helpers';
-import { LCNNotification, LCNNotificationTypeEnumValidator } from '@learncard/types';
+import {
+    isReferralUpdateNotification,
+    LCNNotification,
+    LCNNotificationTypeEnumValidator,
+} from '@learncard/types';
 import { getDidWeb } from '@helpers/did.helpers';
 import { SQSClient, SendMessageCommand } from '@aws-sdk/client-sqs';
 import { createWebhookSentRelationship } from '@accesslayer/inbox-credential/relationships/create';
@@ -20,6 +24,7 @@ import {
 } from './credential-refresh-materiality.helpers';
 import { getNotificationMessage } from './notificationMessages';
 import { resolveRecipientLocale } from './getRecipientLocale.helpers';
+import { fetchNotificationWebhook } from './notification-webhook-fetch.helpers';
 
 // Timeout value in milliseconds for aborting the request
 const TIMEOUT = 6000;
@@ -132,14 +137,19 @@ const resolveNotificationWebhookUrlForEnvironment = (
     notification: LCNNotification,
     runtimeEnvironment: NotificationRuntimeEnvironment
 ): string | undefined => {
+    const envWebhook = runtimeEnvironment.NOTIFICATIONS_SERVICE_WEBHOOK_URL;
+    if (isReferralUpdateNotification(notification)) {
+        // Referral updates stay in the first-party inbox, even with a custom webhook.
+        return runtimeEnvironment.IS_OFFLINE && (!envWebhook || !isLocalWebhookUrl(envWebhook))
+            ? getLocalNotificationsWebhookUrl(runtimeEnvironment)
+            : envWebhook;
+    }
     if (typeof notification.webhookUrl === 'string') {
         return notification.webhookUrl;
     }
 
     const profileWebhook =
         typeof notification.to !== 'string' ? notification.to.notificationsWebhook : undefined;
-    const envWebhook = runtimeEnvironment.NOTIFICATIONS_SERVICE_WEBHOOK_URL;
-
     if (runtimeEnvironment.IS_OFFLINE) {
         if (typeof envWebhook === 'string' && isLocalWebhookUrl(envWebhook)) {
             return envWebhook;
@@ -325,10 +335,14 @@ export async function sendNotification(
             return false;
         }
 
-        if (typeof notification.to !== 'string') {
+        if (
+            typeof notification.to !== 'string' &&
+            'profileId' in notification.to &&
+            notification.to.profileId
+        ) {
             notification.to.did = getDidWeb(
                 runtimeEnvironment.DOMAIN_NAME ?? 'network.learncard.com',
-                notification.to.profileId ?? ''
+                notification.to.profileId
             );
         }
         if (
@@ -357,18 +371,25 @@ export async function sendNotification(
             // Set a timeout to abort the fetch request
             const timeoutId = setTimeout(() => controller.abort(), TIMEOUT);
 
-            let response: Response;
+            let response: Pick<Response, 'ok' | 'status' | 'text'>;
+            let responseText: string;
             try {
                 directWebhookRequestStarted = true;
-                response = await fetch(notificationsWebhook, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${didJwt}`,
+                response = await fetchNotificationWebhook(
+                    notificationsWebhook,
+                    {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${didJwt}`,
+                        },
+                        body: JSON.stringify(notification),
+                        signal,
                     },
-                    body: JSON.stringify(notification),
-                    signal,
-                });
+                    runtimeEnvironment.IS_OFFLINE
+                );
+                // Keep the deadline active while reading the acknowledgement body too.
+                responseText = await response.text();
             } finally {
                 clearTimeout(timeoutId);
             }
@@ -386,8 +407,6 @@ export async function sendNotification(
                 throw createWebhookTransportError(response.status);
             }
 
-            const responseText = await response.text();
-
             let responseBody: unknown;
             if (responseText.trim().length > 0) {
                 try {
@@ -398,7 +417,8 @@ export async function sendNotification(
             }
 
             if (
-                notification.data?.metadata?.connectionPrompt &&
+                (notification.data?.metadata?.connectionPrompt ||
+                    notification.type === 'ANNOUNCEMENT') &&
                 extractNotificationWebhookSuccess(responseBody) === null
             ) {
                 throw createUnrecognizedWebhookAcknowledgementError(response.status);

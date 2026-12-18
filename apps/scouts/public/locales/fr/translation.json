@@ -1,4 +1,24 @@
 {
+    "credentialCollection": {
+        "searchIncomplete": "Recherche incomplète. Résultats trouvés : {{count}}.",
+        "searching": "Recherche… Résultats trouvés : {{count}}.",
+        "loadError": "Justificatifs chargés : {{count}}. La collection est incomplète.",
+        "loadErrorEmpty": "Impossible de charger les justificatifs. La collection est incomplète.",
+        "retrying": "Nouvelle tentative…",
+        "retry": "Réessayer de charger les justificatifs",
+        "loadingEarned": "Chargement des justificatifs obtenus",
+        "initialError": "Impossible de charger les justificatifs. Réessayez.",
+        "loadingCredentials": "Chargement des justificatifs…",
+        "recentIncomplete": "Certains justificatifs récents n’ont pas pu être chargés. Ces résultats sont incomplets.",
+        "recentError": "Impossible de charger les justificatifs récents.",
+        "loadingRecent": "Chargement des justificatifs récents…",
+        "retryRecent": "Réessayer de charger les justificatifs récents",
+        "totalsAria": "Totaux des justificatifs",
+        "totals": "Justificatifs : {{credentials}} · Compétences : {{skills}}",
+        "totalsError": "Impossible de charger les totaux des justificatifs.",
+        "counting": "Comptage des justificatifs…",
+        "retryTotals": "Réessayer de charger les totaux"
+    },
     "common": {
         "share": "Partager",
         "open": "Ouvrir",
@@ -220,6 +240,22 @@
         }
     },
     "base": {
+        "inAppMessages": {
+            "skip": "Passer",
+            "tourProgress": "{{current}} sur {{total}}",
+            "next": "Suivant",
+            "previous": "Précédent",
+            "done": "Terminé",
+            "progress": "Progression de la présentation",
+            "error": "Une erreur est survenue. Réessayez.",
+            "retry": "Réessayer",
+            "loading": "Chargement…",
+            "opening": "Ouverture…",
+            "checking": "Vérification…",
+            "downloading": "Téléchargement… {{progress}}%",
+            "installing": "Installation…",
+            "upToDate": "Vous utilisez la dernière version."
+        },
         "verification": {
             "selfIssued": "Auto-émis",
             "trustedIssuer": "Émetteur de confiance",
@@ -270,6 +306,7 @@
             }
         },
         "credential": {
+            "moreOptions": "Plus d’options",
             "about": "À propos",
             "criteria": "Critères",
             "alignments": "Alignements",
@@ -345,6 +382,7 @@
         "usernamePlaceholder": "Nom d'utilisateur",
         "sendLoginCode": "Envoyer le code de connexion",
         "sendCode": "Envoyer le code",
+        "verificationCode": "Code de vérification",
         "youreAllSetTitle": "Tout est prêt !",
         "signInWithAccess": "Connectez-vous avec <0>{{name}}</0> pour accéder à votre compte.",
         "signInBelowAccess": "Il ne vous reste plus qu'à vous connecter ci-dessous pour accéder à votre compte.",

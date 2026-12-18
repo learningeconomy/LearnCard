@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
-import { IonContent, IonPage } from '@ionic/react';
 import { VC } from '@learncard/types';
-import { useHistory, useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 
 import MainHeader from '../../components/main-header/MainHeader';
 import { AiFeatureGate } from '../../components/ai-feature-gate/AiFeatureGate';
@@ -41,12 +40,15 @@ import {
 import * as m from '../../paraglide/messages.js';
 
 import useTheme from '../../theme/hooks/useTheme';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 type ViewMode = 'topics' | 'sessions' | 'topicDetail';
 type TopicGroup = {
     key: string;
     groupTitle: string;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     topics: any[];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     sessions: any[];
     providerNames: string[];
     providerLogos: string[];
@@ -55,7 +57,7 @@ type TopicGroup = {
 };
 
 const AiSessionsPage: React.FC<{ topicUri?: string }> = ({ topicUri }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const location = useLocation();
     const { getThemedCategoryColors } = useTheme();
     const { isDesktop } = useDeviceTypeByWidth();
@@ -209,7 +211,9 @@ const AiSessionsPage: React.FC<{ topicUri?: string }> = ({ topicUri }) => {
         if (filterBy === AiSessionsFilterOptionsEnum.unfinished) {
             items = items.filter(session => {
                 const isFinished = Boolean(
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
                     (session as any)?.completed ||
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
                     (session as any)?.hasAssessment ||
                     session?.vc?.completed
                 );
@@ -307,9 +311,9 @@ const AiSessionsPage: React.FC<{ topicUri?: string }> = ({ topicUri }) => {
     }, [topicUri]);
 
     return (
-        <IonPage className={`bg-${backgroundSecondaryColor}`}>
+        <AppPage className={`bg-${backgroundSecondaryColor}`}>
             <ErrorBoundary fallback={<ErrorBoundaryFallback />}>
-                <IonContent fullscreen color={backgroundSecondaryColor}>
+                <AppContent fullscreen color={backgroundSecondaryColor}>
                     <MainHeader
                         category={CredentialCategoryEnum.aiTopic}
                         subheaderType={SubheaderTypeEnum.AiSessions}
@@ -339,9 +343,9 @@ const AiSessionsPage: React.FC<{ topicUri?: string }> = ({ topicUri }) => {
                                                 // can't hydrate the topic-detail view from
                                                 // a stale query string.
                                                 if (location.pathname !== '/ai/topics') {
-                                                    history.replace('/ai/topics');
+                                                    navigate('/ai/topics', { replace: true });
                                                 } else if (location.search) {
-                                                    history.replace('/ai/topics');
+                                                    navigate('/ai/topics', { replace: true });
                                                 }
                                             }}
                                         >
@@ -492,13 +496,13 @@ const AiSessionsPage: React.FC<{ topicUri?: string }> = ({ topicUri }) => {
                                                             setView('topicDetail');
                                                             resetFilters();
                                                             if (nextTopicUri) {
-                                                                history.push(
+                                                                navigate(
                                                                     `/ai/sessions?topicBoostUri=${encodeURIComponent(
                                                                         nextTopicUri
                                                                     )}`
                                                                 );
                                                             } else {
-                                                                history.push('/ai/sessions');
+                                                                navigate('/ai/sessions');
                                                             }
                                                         }}
                                                     />
@@ -521,6 +525,7 @@ const AiSessionsPage: React.FC<{ topicUri?: string }> = ({ topicUri }) => {
                                                 filteredSessions.map((session, index) => (
                                                     <AiSessionItem
                                                         key={index}
+                                                        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
                                                         app={undefined as any}
                                                         session={session}
                                                         topicRecord={selectedTopicData?.topicRecord}
@@ -542,9 +547,9 @@ const AiSessionsPage: React.FC<{ topicUri?: string }> = ({ topicUri }) => {
                             </div>
                         </div>
                     </AiFeatureGate>
-                </IonContent>
+                </AppContent>
             </ErrorBoundary>
-        </IonPage>
+        </AppPage>
     );
 };
 

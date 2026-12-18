@@ -54,7 +54,7 @@ jobs:
               run: |
                   git rev-parse HEAD > "$RUNNER_TEMP/full-codeql-results/commit.txt"
                   cp "$GITHUB_WORKSPACE/.codeql-full-config.yml" "$RUNNER_TEMP/full-codeql-results/config.yml"
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               with:
                   name: codeql-full-${{ matrix.side }}
                   path: ${{ runner.temp }}/full-codeql-results
@@ -68,7 +68,7 @@ jobs:
                   # Use the workflow revision's comparison script, not target code.
                   ref: ${{ github.workflow_sha }}
                   persist-credentials: false
-            - uses: actions/download-artifact@v4
+            - uses: actions/download-artifact@v8
               with:
                   pattern: codeql-full-*
                   path: results
@@ -76,7 +76,7 @@ jobs:
               run: |
                   python3 scripts/codeql/compare.py results/codeql-full-baseline results/codeql-full-target > comparison.md
                   cat comparison.md >> "$GITHUB_STEP_SUMMARY"
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               with:
                   name: codeql-full-comparison
                   path: comparison.md

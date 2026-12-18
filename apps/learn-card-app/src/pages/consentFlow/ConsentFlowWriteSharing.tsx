@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { type JSX } from 'react';
 import { Updater } from 'use-immer';
 import {
     ConsentFlowContract,
@@ -9,7 +9,7 @@ import { curriedStateSlice } from '@learncard/helpers';
 
 import { BrandingEnum } from 'learn-card-base';
 
-import ConsentFlowWriteSharingItem from './ConsentFlowWriteSharingItem';
+import ConsentFlowWriteSharingItem, { type WriteModeControl } from './ConsentFlowWriteSharingItem';
 import ConsentFlowAiSessionsWriteItem from './ConsentFlowAiSessionsWriteItem';
 
 import { sidemenuLinks } from 'learn-card-base/components/sidemenu/sidemenuHelpers';
@@ -25,6 +25,7 @@ type ConsentFlowWriteSharingProps = {
     showCategories?: boolean;
     showPersonal?: boolean;
     contractDetails: ConsentFlowContractDetails;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     app: any;
 };
 
@@ -43,17 +44,31 @@ const ConsentFlowWriteSharing: React.FC<ConsentFlowWriteSharingProps> = ({
     const updateCategory = curriedStateSlice(updateCategories);
     const updatePersonal = curriedStateSlice(updateSlice('personal'));
 
+    // LC-2423: Off / Suggest only / Add directly per credential category.
+    const writeModeFor = (category: string): WriteModeControl => ({
+        canWrite: terms.credentials.canWrite?.[category],
+        directAllowed: contract.credentials.categories[category]?.canWrite !== false,
+        setCanWrite: canWrite =>
+            setState(draft => {
+                draft.credentials.canWrite = {
+                    ...(draft.credentials.canWrite ?? {}),
+                    [category]: canWrite,
+                };
+            }),
+    });
+
     const sidemenuOrder: Record<string, number> = {};
     sidemenuLinks[BrandingEnum.learncard].forEach((linkInfo, index) => {
         sidemenuOrder[linkInfo.name] = index;
     });
 
     // Handle AI session categories
-    let aiSessionCategories: {
+    const aiSessionCategories: {
         [key: string]: {
             required: boolean;
             term: ConsentFlowTerms['write']['credentials']['categories'][string];
             setTerm: Updater<ConsentFlowTerms['write']['credentials']['categories'][string]>;
+            writeMode: WriteModeControl;
         };
     } = {};
 
@@ -71,6 +86,7 @@ const ConsentFlowWriteSharing: React.FC<ConsentFlowWriteSharingProps> = ({
                 required,
                 term: terms.credentials.categories[category] ?? false,
                 setTerm: updateCategory(category),
+                writeMode: writeModeFor(category),
             };
             return undefined;
         }
@@ -84,6 +100,7 @@ const ConsentFlowWriteSharing: React.FC<ConsentFlowWriteSharingProps> = ({
                 setTerm={updateCategory(category)}
                 category={category}
                 required={required}
+                writeMode={writeModeFor(category)}
             />
         );
     });

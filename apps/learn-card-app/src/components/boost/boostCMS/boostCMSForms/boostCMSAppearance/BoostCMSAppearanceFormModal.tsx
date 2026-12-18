@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 
 import { BoostCategoryOptionsEnum, useModal } from 'learn-card-base';
 
-import { IonPage, IonContent, IonGrid } from '@ionic/react';
+import { AppGrid } from 'learn-card-base/ui/layout';
 import { BoostUserTypeEnum } from '../../../boost-options/boostOptions';
 
 import BoostCMSAppearanceBadgeList from './BoostCMSAppearanceBadgeList';
@@ -23,7 +23,9 @@ type BoostCMSAppearanceFormModalProps = {
     setState: React.Dispatch<React.SetStateAction<BoostCMSState>>;
     showCloseButton: boolean;
     boostUserType: BoostUserTypeEnum;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     customTypes: any;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     setCustomTypes: React.Dispatch<any>;
     errors?: Record<string, string[]>;
     disabled?: boolean;
@@ -65,14 +67,16 @@ const BoostCMSAppearanceFormModal: React.FC<BoostCMSAppearanceFormModalProps> = 
         });
     };
 
+    // eslint-disable-next-line no-useless-assignment -- existing dead initial value; removing it touches control flow, out of scope here
     let activeFormEl = null;
+    // eslint-disable-next-line no-useless-assignment -- existing dead initial value; removing it touches control flow, out of scope here
     let formBackgroundColor: string = '';
 
     if (activeForm === BoostCMSActiveAppearanceForm.badgeForm) {
         formBackgroundColor = '#ffffff';
 
         activeFormEl = (
-            <IonGrid
+            <AppGrid
                 className="w-full h-full ion-no-padding flex justify-center items-start"
                 style={{
                     backgroundColor: formBackgroundColor,
@@ -88,7 +92,7 @@ const BoostCMSAppearanceFormModal: React.FC<BoostCMSAppearanceFormModalProps> = 
                     setShowStylePackCategoryList={setShowStylePackCategoryList}
                     setActiveForm={setActiveForm}
                 />
-            </IonGrid>
+            </AppGrid>
         );
     } else {
         activeFormEl = (

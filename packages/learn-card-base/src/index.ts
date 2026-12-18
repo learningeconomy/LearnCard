@@ -66,6 +66,7 @@ export * from './components/form-inputs';
 export * from './components/toast/Toast';
 export * from './components/loaders/LoadingSpinner';
 export * from './components/loaders/CredentialListSkeleton';
+export * from './components/skeleton/SkeletonBlock';
 export * from './components/SkillCompetencyCard';
 
 export * from './utils/regexes';
@@ -93,6 +94,7 @@ export * from './auth-adapters';
 // Auth Status - canonical race-safe auth-gate selector for all gating decisions
 export * from './auth-status/authStatus';
 export * from './auth-status/useAuthStatus';
+export * from './auth-status/useIsProfileRestoring';
 export * from './auth-status/useAuthGateState';
 
 // Offline resilience - connectivity model + boot-time deadline utility
@@ -225,6 +227,7 @@ export * from './helpers/aiPassportAuth';
 export * from './helpers/credentialHelpers';
 export * from './helpers/credentialIngestion';
 export * from './helpers/credentialRefresh';
+export * from './helpers/ingestManagedCredential';
 export * from './helpers/credentials/queries';
 export * from './helpers/credentials/clr';
 export * from './helpers/openid4vcErrors';
@@ -239,6 +242,7 @@ export * from './helpers/statusBarHelpers';
 export * from './helpers/platformHelpers';
 export * from './helpers/navBarHelpers';
 export * from './helpers/loginHelpers';
+export * from './helpers/syntheticEmail';
 export * from './helpers/colorHelpers';
 export * from './helpers/authHelpers';
 export * from './helpers/fetchHelpers';
@@ -272,7 +276,12 @@ export * from './types/sync-my-school';
 export * from './types/careerOneStop';
 
 export * from './react-query/queries/queries';
+export * from './react-query/infiniteQueryGuard';
 export * from './react-query/queries/vcQueries';
+export * from './react-query/queries/useCredentialCollection';
+export * from './helpers/credentialCollection';
+export * from './react-query/queries/useVisibleCredentialCount';
+export * from './helpers/credentialVisibilityBackfill';
 export * from './react-query/queries/notifications';
 export * from './react-query/queries/aiPassport-queries';
 export * from './react-query/connectionPrompts';
@@ -302,6 +311,9 @@ export * from './svgs/walletsIconsFormal/WalletIconsFormal';
 export * from './svgs/displayTypes/displayTypes';
 export * from './react-query/queries/checklist';
 export * from './react-query/queries/user-contact';
+export * from './react-query/queries/transcripts';
+export * from './react-query/queries/classlinkPersonalEmail';
+export * from './react-query/mutations/transcripts';
 export * from './svgs/attachmentTypes/attachmentIcons';
 
 export * from './security/webSecureStorage';
@@ -321,3 +333,4 @@ export * from './logging/logger';
 export * from './logging/diagnosticLogBuffer';
 
 export { isAlreadyConsentedError, isConsentConflict } from './helpers/consentErrors';
+export * from './helpers/claimIncomingCredential';

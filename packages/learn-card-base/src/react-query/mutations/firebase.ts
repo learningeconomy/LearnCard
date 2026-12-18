@@ -1,16 +1,25 @@
+import { getClient } from '@learncard/lca-api-client';
 import { useMutation } from '@tanstack/react-query';
+import type { ContactMethodType } from '@learncard/types';
 import { useWallet, useToast, ToastTypeEnum } from 'learn-card-base';
-import { useIonAlert } from '@ionic/react';
-import { getCurrentUserPrivateKey } from 'learn-card-base/helpers/privateKeyHelpers';
+import {
+    getCurrentUserPrivateKey,
+    requireCurrentUserPrivateKey,
+} from 'learn-card-base/helpers/privateKeyHelpers';
+import { getSigningLearnCard } from 'learn-card-base/helpers/walletHelpers';
+import { networkStore } from 'learn-card-base/stores/NetworkStore';
+import { switchedProfileStore } from 'learn-card-base/stores/walletStore';
 
 import { getLogger } from '../../logging/logger';
+import { useAppAlert } from 'learn-card-base/ui/overlays';
 const log = getLogger('firebase');
 
-export const useSendLoginVerificationCode = () => {
+export const useSendLoginVerificationCode = (opts?: { showAlert?: boolean }) => {
     const { initWallet } = useWallet();
+    const showAlert = opts?.showAlert ?? true;
 
     const { presentToast } = useToast();
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
 
     return useMutation<
         { success: boolean; message?: string },
@@ -29,6 +38,7 @@ export const useSendLoginVerificationCode = () => {
         },
         onSuccess: data => {
             if (!data?.success) {
+                if (!showAlert) return;
                 presentAlert({
                     header: 'Error',
                     message: data?.message || 'Failed to send login verification code',
@@ -50,13 +60,57 @@ export const useSendLoginVerificationCode = () => {
     });
 };
 
+/** Enrollment and deletion use the primary account signer, including after provider sign-out. */
+const getDeletionClient = async () => {
+    if (switchedProfileStore.get.isSwitchedProfile())
+        throw new Error('Account deletion requires the primary profile');
+    const signer = await getSigningLearnCard(await requireCurrentUserPrivateKey());
+    const tenantId = networkStore.get.tenantId();
+    return getClient(
+        networkStore.get.apiEndpoint(),
+        async challenge => {
+            const jwt = await signer.invoke.getDidAuthVp({ proofFormat: 'jwt', challenge });
+            if (typeof jwt !== 'string') throw new Error('Failed to sign account deletion');
+            return jwt;
+        },
+        tenantId ? { 'X-Tenant-Id': tenantId } : undefined
+    );
+};
+
+export const useDeleteServerAccount = () =>
+    useMutation({
+        mutationFn: async (input: {
+            authToken: string;
+            providerType: 'firebase' | 'keycloak' | 'supertokens' | 'oidc';
+            operationId?: string;
+        }) =>
+            (await getDeletionClient()).keys.deleteUserKey.mutate({
+                ...input,
+                challenge: 'account-deletion',
+            }),
+    });
+
+export const useResumeAccountDeletion = () =>
+    useMutation({
+        mutationFn: async (operationId: string) =>
+            (await getDeletionClient()).keys.resumeAccountDeletion.mutate({
+                operationId,
+                challenge: 'account-deletion',
+            }),
+    });
+
+export const useDeleteMyClassLinkData = () =>
+    useMutation({
+        mutationFn: async () => (await getDeletionClient()).classlink.deleteMyData.mutate(),
+    });
+
 export const useVerifyContactMethodWithProofOfLogin = () => {
     const { initWallet } = useWallet();
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
     const { mutateAsync: getProofOfLoginVp } = useGetProofOfLoginVp();
 
     return useMutation<
-        { success: boolean; error?: string; contactMethod?: any },
+        { success: boolean; error?: string; contactMethod?: ContactMethodType },
         Error,
         { token: string }
     >({
@@ -96,7 +150,7 @@ export const useVerifyContactMethodWithProofOfLogin = () => {
 
 export const useGetProofOfLoginVp = (opts?: { showAlert?: boolean }) => {
     const { initWallet } = useWallet();
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
     const showAlert = opts?.showAlert ?? false;
 
     return useMutation<{ success: boolean; vp?: string; error?: string }, Error, { token: string }>(
@@ -141,9 +195,10 @@ export const useGetProofOfLoginVp = (opts?: { showAlert?: boolean }) => {
     );
 };
 
-export const useVerifyLoginVerificationCode = () => {
+export const useVerifyLoginVerificationCode = (opts?: { showAlert?: boolean }) => {
     const { initWallet } = useWallet();
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
+    const showAlert = opts?.showAlert ?? true;
 
     return useMutation<
         { success: boolean; token?: string; error?: string },
@@ -165,7 +220,7 @@ export const useVerifyLoginVerificationCode = () => {
                 log.error(data);
                 // Rate limit errors are shown inline in EmailForm, not as popup
                 const isRateLimitError = data?.error?.includes('Too many attempts');
-                if (!isRateLimitError) {
+                if (showAlert && !isRateLimitError) {
                     presentAlert({
                         header: 'Error',
                         message: data?.error || 'Failed to verify login verification code',
@@ -184,7 +239,7 @@ export const useVerifyLoginVerificationCode = () => {
 
 export const useVerifyNetworkHandoffToken = () => {
     const { initWallet } = useWallet();
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
 
     return useMutation<
         {
@@ -236,6 +291,54 @@ export const useVerifyNetworkHandoffToken = () => {
                 });
                 return;
             }
+        },
+    });
+};
+
+export const useClassLinkAuthorizeUrl = () => {
+    const { initWallet } = useWallet();
+
+    return useMutation<
+        { url: string },
+        Error,
+        { redirectUri: string; codeChallenge: string; state: string; nonce: string }
+    >({
+        mutationFn: async args => {
+            // Errors propagate unwrapped so callers keep the tRPC `data.code`.
+            const wallet = await initWallet('aaa');
+            return wallet.invoke.classlinkGetAuthorizeUrl(args);
+        },
+    });
+};
+
+export const useClassLinkConnect = () => {
+    const { initWallet } = useWallet();
+
+    return useMutation<
+        { isStudent: boolean; schoolName?: string },
+        Error,
+        { code: string; codeVerifier: string; redirectUri: string; nonce: string }
+    >({
+        mutationFn: async args => {
+            // Errors propagate unwrapped so callers keep the tRPC `data.code`.
+            const wallet = await initWallet();
+            return wallet.invoke.classlinkConnect(args);
+        },
+    });
+};
+
+export const useClassLinkExchangeCode = () => {
+    const { initWallet } = useWallet();
+
+    return useMutation<
+        { token: string; displayName?: string },
+        Error,
+        { code: string; codeVerifier: string; redirectUri: string; nonce: string }
+    >({
+        mutationFn: async args => {
+            // Errors propagate unwrapped so callers keep the tRPC `data.code`.
+            const wallet = await initWallet('aaa');
+            return wallet.invoke.classlinkExchangeCode(args);
         },
     });
 };

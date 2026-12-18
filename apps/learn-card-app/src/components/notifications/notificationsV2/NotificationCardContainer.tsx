@@ -8,6 +8,9 @@ import {
     useMarkNotificationRead,
     useGetProfile,
     useGetCurrentLCNUser,
+    useWallet,
+    useToast,
+    ToastTypeEnum,
 } from 'learn-card-base';
 import { getConnectionPromptCopy } from '../../../helpers/connectionPromptCopy';
 import { NotificationType } from 'packages/plugins/lca-api-plugin/src/types';
@@ -15,6 +18,7 @@ import { notificationCardStyles } from './types';
 import NotificationBoostCard from './NotificationBoostCard';
 import ConnectionRequestCard from './ConnectionRequestCard';
 import NotificationConsentFlowCard from './NotificationConsentFlowCard';
+import NotificationContractUpdateCard from './NotificationContractUpdateCard';
 import NotificationProfileApprovalCard from './NotificationProfileApprovalCard';
 import NotificationAppStoreCard from './NotificationAppStoreCard';
 import NotificationGuardianApprovalCard from './NotificationGuardianApprovalCard';
@@ -22,6 +26,8 @@ import NotificationGuardianOutcomeCard from './NotificationGuardianOutcomeCard';
 import NotificationAppNotificationCard from './NotificationAppNotificationCard';
 import NotificationCredentialStatusCard from './NotificationCredentialStatusCard';
 import NotificationCredentialRefreshedCard from './NotificationCredentialRefreshedCard';
+import { NotificationAnnouncementCard } from './NotificationAnnouncementCard';
+import { NotificationRecognitionCard } from './NotificationRecognitionCard';
 import { useQueryClient } from '@tanstack/react-query';
 
 type NotificationCardProps = {
@@ -46,6 +52,7 @@ export const NOTIFICATION_TYPES = {
     BOOST_RECEIVED: 'BOOST_RECEIVED',
     BOOST_ACCEPTED: 'BOOST_ACCEPTED',
     CONSENT_FLOW_TRANSACTION: 'CONSENT_FLOW_TRANSACTION',
+    CONSENT_FLOW_CONTRACT_UPDATED: 'CONSENT_FLOW_CONTRACT_UPDATED',
     CREDENTIAL_RECEIVED: 'CREDENTIAL_RECEIVED',
     PROFILE_PARENT_APPROVED: 'PROFILE_PARENT_APPROVED',
     APP_LISTING_SUBMITTED: 'APP_LISTING_SUBMITTED',
@@ -55,16 +62,21 @@ export const NOTIFICATION_TYPES = {
     GUARDIAN_APPROVED: 'GUARDIAN_APPROVED',
     GUARDIAN_REJECTED: 'GUARDIAN_REJECTED',
     APP_NOTIFICATION: 'APP_NOTIFICATION',
+    ANNOUNCEMENT: 'ANNOUNCEMENT',
     CREDENTIAL_REVOKED: 'CREDENTIAL_REVOKED',
     CREDENTIAL_SUSPENDED: 'CREDENTIAL_SUSPENDED',
     CREDENTIAL_UNSUSPENDED: 'CREDENTIAL_UNSUSPENDED',
     CREDENTIAL_REFRESHED: 'CREDENTIAL_REFRESHED',
+    CREDENTIAL_SUGGESTED: 'CREDENTIAL_SUGGESTED',
+    RECOGNITION_REVIEW_PENDING: 'RECOGNITION_REVIEW_PENDING',
+    RECOGNITION_AUTOMATIC_APPROVALS: 'RECOGNITION_AUTOMATIC_APPROVALS',
+    RECOGNITION_CLAIM_READY: 'RECOGNITION_CLAIM_READY',
 };
 
 import { getLogger } from 'learn-card-base';
 const log = getLogger('notification-card-container');
 
-export const NotificationCardContainer: React.FC<NotificationCardProps> = ({
+const StandardNotificationCardContainer: React.FC<NotificationCardProps> = ({
     className,
     notification: _notification,
 }) => {
@@ -103,6 +115,8 @@ export const NotificationCardContainer: React.FC<NotificationCardProps> = ({
 
     const { mutate: markNotificationAsRead } = useMarkNotificationRead();
     const { refetch: refetchCurrentLCNUser } = useGetCurrentLCNUser();
+    const { initWallet } = useWallet();
+    const { presentToast } = useToast();
 
     const handleArchiveNotification = () => {
         updateNotification(
@@ -116,6 +130,27 @@ export const NotificationCardContainer: React.FC<NotificationCardProps> = ({
                 },
             }
         );
+    };
+
+    // Archiving a suggestion the person has not accepted also dismisses it, so it
+    // leaves their incoming credentials. Archive only once the dismissal succeeded;
+    // on failure the card stays so the person can retry.
+    const handleDismissSuggestion = async () => {
+        const uri = notification?.data?.vcUris?.[0];
+        if (uri && !notification?.archived && notification?.actionStatus !== 'COMPLETED') {
+            try {
+                const wallet = await initWallet();
+                await wallet.invoke.dismissContractSuggestion(uri);
+            } catch (error) {
+                log.warn('Could not dismiss suggested credential', error);
+                presentToast('Could not dismiss this suggestion. Try again.', {
+                    type: ToastTypeEnum.Error,
+                    hasDismissButton: true,
+                });
+                return;
+            }
+        }
+        handleArchiveNotification();
     };
 
     const handleMarkAsRead = async () => {
@@ -319,6 +354,28 @@ export const NotificationCardContainer: React.FC<NotificationCardProps> = ({
             />
         );
     }
+    /* A contract app suggested a credential (LC-2423): accept claims it, archive dismisses it */
+    if (type === NOTIFICATION_TYPES.CREDENTIAL_SUGGESTED) {
+        const claimStatus = notification?.actionStatus === 'COMPLETED' ? true : false;
+        return (
+            <NotificationBoostCard
+                notification={notification}
+                handleRead={handleMarkAsRead}
+                claimStatus={claimStatus}
+                handleArchive={handleDismissSuggestion}
+                issueDate={displayDate}
+                cardLoading={isLoading}
+            />
+        );
+    }
+    if (type === NOTIFICATION_TYPES.CONSENT_FLOW_CONTRACT_UPDATED) {
+        return (
+            <NotificationContractUpdateCard
+                notification={notification}
+                handleArchive={handleArchiveNotification}
+            />
+        );
+    }
     /* Someone made a transaction on your ConsentFlow contract (e.g. Accepted / updated) */
     if (type === NOTIFICATION_TYPES.CONSENT_FLOW_TRANSACTION) {
         const claimStatus = notification?.actionStatus === 'COMPLETED' ? true : false;
@@ -452,6 +509,21 @@ export const NotificationCardContainer: React.FC<NotificationCardProps> = ({
     return (
         <div className={`${notificationCardStyles.fallbackShell} ${className}`}>Notification</div>
     );
+};
+
+// Announcements carry authored copy and may come from a service DID. Do not resolve a
+// sender profile or run the legacy sender-name substitution on their title/body.
+export const NotificationCardContainer: React.FC<NotificationCardProps> = props => {
+    switch (props.notification.type) {
+        case NOTIFICATION_TYPES.ANNOUNCEMENT:
+            return <NotificationAnnouncementCard {...props} />;
+        case NOTIFICATION_TYPES.RECOGNITION_REVIEW_PENDING:
+        case NOTIFICATION_TYPES.RECOGNITION_AUTOMATIC_APPROVALS:
+        case NOTIFICATION_TYPES.RECOGNITION_CLAIM_READY:
+            return <NotificationRecognitionCard {...props} />;
+        default:
+            return <StandardNotificationCardContainer {...props} />;
+    }
 };
 
 export default NotificationCardContainer;

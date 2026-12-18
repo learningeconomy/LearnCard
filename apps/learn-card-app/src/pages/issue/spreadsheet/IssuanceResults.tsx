@@ -1,12 +1,24 @@
 import React, { useEffect, useRef } from 'react';
-import { IonIcon } from '@ionic/react';
-import { alertCircleOutline, chevronForwardOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import {
+    alertCircleOutline,
+    checkmarkCircleOutline,
+    chevronForwardOutline,
+} from 'learn-card-base/icons/ionicons';
 import * as m from '../../../paraglide/messages.js';
 import type { IssuanceRun } from './issuanceTypes';
 import { useSpreadsheetDialog } from './SpreadsheetDialog';
 import { DeliveryStatus } from './DeliveryStatus';
 import { BatchDeliveryAnimation } from './BatchDeliveryAnimation';
 import { canCheckIssuanceStatus } from './issuance';
+import { IssuanceComplete } from './IssuanceComplete';
+
+export interface IssuanceCompletionSummary {
+    sent: number;
+    failed: number;
+    confirming: number;
+    total: number;
+}
 
 export const IssuanceResults: React.FC<{
     run: IssuanceRun;
@@ -17,7 +29,8 @@ export const IssuanceResults: React.FC<{
     onNew: () => void;
     onCheckStatus?: () => void;
     checking?: boolean;
-}> = ({ run, busy, onResume, onRetry, onDownload, onNew, onCheckStatus, checking }) => {
+    onComplete?: (summary: IssuanceCompletionSummary) => void;
+}> = ({ run, busy, onResume, onRetry, onDownload, onNew, onCheckStatus, checking, onComplete }) => {
     const progress = useRef<HTMLElement>(null);
     const revealedRun = useRef<string | undefined>(undefined);
     useEffect(() => {
@@ -38,21 +51,72 @@ export const IssuanceResults: React.FC<{
     const confirming = outcomes.filter(row => row.state === 'confirming').length;
     const waiting = outcomes.filter(row => row.state === 'queued' || row.state === 'ready').length;
     const ready = !run.attempts.length && !outcomes.some(row => row.state !== 'ready');
+    const total = run.draft.recipients.length;
+    const allSent =
+        !busy && total > 0 && sent === total && failed === 0 && confirming === 0 && waiting === 0;
+    const needsAttention = !busy && !ready && (failed > 0 || confirming > 0);
     const openStatus = useSpreadsheetDialog(close => <DeliveryStatus run={run} onClose={close} />);
     const openIssues = useSpreadsheetDialog(close => (
         <DeliveryStatus run={run} initialFilter="issues" onClose={close} />
     ));
+    const openComplete = useSpreadsheetDialog(
+        close => (
+            <IssuanceComplete
+                sent={sent}
+                total={total}
+                onClose={close}
+                onViewStatus={() => {
+                    close();
+                    openStatus();
+                }}
+            />
+        ),
+        'compact'
+    );
+    const activeRun = useRef<string>(undefined);
+    useEffect(() => {
+        if (busy) {
+            activeRun.current = run.id;
+            return;
+        }
+        // Keep tracking an active send through queue/status polls. Unconfirmed-only
+        // outcomes are not failures: announce once they resolve, never on restoration.
+        if (
+            activeRun.current !== run.id ||
+            waiting > 0 ||
+            (confirming > 0 && failed === 0) ||
+            sent + failed + confirming !== total ||
+            !total
+        )
+            return;
+        activeRun.current = undefined;
+        onComplete?.({ sent, failed, confirming, total });
+        if (allSent) openComplete();
+    }, [busy, run.id, waiting, sent, failed, confirming, total, allSent, onComplete, openComplete]);
     const BUTTON =
         'py-3 px-4 rounded-[20px] border border-grayscale-300 text-grayscale-700 font-medium text-sm hover:bg-grayscale-10 disabled:opacity-40';
     return (
         <section
             ref={progress}
             data-testid="issuance-progress"
-            className="font-poppins bg-white border border-grayscale-200 rounded-[20px] p-4 sm:p-5 space-y-3"
+            className={`font-poppins border rounded-[20px] p-4 sm:p-5 space-y-3 ${allSent ? 'bg-emerald-50 border-emerald-200' : 'bg-white border-grayscale-200'}`}
         >
-            <BatchDeliveryAnimation active={busy || (!ready && waiting > 0)} />
+            {!allSent && (!needsAttention || waiting > 0) && (
+                <BatchDeliveryAnimation active={busy || (!ready && waiting > 0)} />
+            )}
             <div className="flex items-center gap-3">
-                <div className="min-w-0 flex-1" aria-live="polite" role="status">
+                {(allSent || needsAttention) && (
+                    <span
+                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${allSent ? 'bg-white text-emerald-700' : 'bg-red-50 text-red-600'}`}
+                    >
+                        <AppIcon
+                            icon={allSent ? checkmarkCircleOutline : alertCircleOutline}
+                            className="h-7 w-7"
+                            aria-hidden="true"
+                        />
+                    </span>
+                )}
+                <div className="min-w-0 flex-1" aria-live="polite" aria-atomic="true" role="status">
                     <h3 className="text-base font-semibold text-grayscale-900">
                         {checking
                             ? m['issueFlow.sheet.checking']()
@@ -63,8 +127,29 @@ export const IssuanceResults: React.FC<{
                                 })
                               : ready
                                 ? m['issueFlow.sheet.savedDraft']()
-                                : m['issueFlow.sheet.results']({ sent, failed })}
+                                : allSent
+                                  ? m['issueFlow.sheet.reviewWorkspace.allSent']()
+                                  : needsAttention
+                                    ? m['issueFlow.sheet.reviewWorkspace.attention']()
+                                    : m['issueFlow.sheet.results']({ sent, failed })}
                     </h3>
+                    {(allSent || needsAttention) && (
+                        <p className="mt-1 text-sm leading-relaxed text-grayscale-700">
+                            {m['issueFlow.sheet.reviewWorkspace.completionCount']({ sent, total })}
+                        </p>
+                    )}
+                    {allSent && (
+                        <p className="mt-1 text-xs leading-relaxed text-emerald-800">
+                            {m['issueFlow.sheet.reviewWorkspace.completionHelp']()}
+                        </p>
+                    )}
+                    {needsAttention && (
+                        <p className="mt-1 text-xs leading-relaxed text-grayscale-600">
+                            {confirming > 0
+                                ? m['issueFlow.sheet.reviewWorkspace.confirmationHelp']()
+                                : m['issueFlow.sheet.reviewWorkspace.failureHelp']()}
+                        </p>
+                    )}
                     {confirming > 0 && (
                         <p className="text-sm text-grayscale-700">
                             {m['issueFlow.sheet.confirming']({ count: confirming })}
@@ -84,7 +169,7 @@ export const IssuanceResults: React.FC<{
                     className={`${BUTTON} inline-flex items-center gap-2`}
                 >
                     {m['issueFlow.sheet.design.viewDeliveryStatus']()}
-                    <IonIcon
+                    <AppIcon
                         icon={chevronForwardOutline}
                         className="rtl:rotate-180"
                         aria-hidden="true"
@@ -145,7 +230,7 @@ export const IssuanceResults: React.FC<{
                     onClick={openIssues}
                     className="flex w-full items-center gap-2 rounded-[20px] bg-grayscale-100 px-4 py-3 text-start text-sm font-medium text-grayscale-900 hover:bg-grayscale-200 transition-colors"
                 >
-                    <IonIcon
+                    <AppIcon
                         icon={alertCircleOutline}
                         className="text-red-600"
                         aria-hidden="true"
@@ -155,7 +240,7 @@ export const IssuanceResults: React.FC<{
                             count: failed + confirming,
                         })}
                     </span>
-                    <IonIcon
+                    <AppIcon
                         icon={chevronForwardOutline}
                         className="rtl:rotate-180"
                         aria-hidden="true"

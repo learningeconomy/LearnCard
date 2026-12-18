@@ -13,7 +13,7 @@ import {
     emitAuthSuccess,
     emitAuthError,
 } from '../components/debug/authDebugEvents';
-import { useIonAlert } from '@ionic/react';
+import { useAppAlert } from 'learn-card-base/ui/overlays/useAppAlert';
 
 import {
     authStore,
@@ -85,6 +85,11 @@ const getAuthErrorDetails = (error: unknown): AuthErrorDetails => {
         code: typeof code === 'string' || typeof code === 'number' ? String(code) : undefined,
         message: typeof message === 'string' ? message : undefined,
     };
+};
+
+const getClassifiableAuthError = (error: unknown): string | undefined => {
+    const { code, message } = getAuthErrorDetails(error);
+    return [code, message].filter(Boolean).join(' ') || undefined;
 };
 
 const getSocialLoginCancellationReason = (
@@ -175,7 +180,7 @@ export const useFirebase = () => {
         mobile: ModalTypes.Cancel,
     });
     const { presentToast } = useToast();
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
     const { track } = useAnalytics();
 
     const trackLogin = (method: SocialLoginTypes): void => {
@@ -527,7 +532,7 @@ export const useFirebase = () => {
                 const errorCode = getErrorCode(error);
 
                 emitAuthError('auth:login_error', `SMS send failed: ${errorCode}`, error);
-                errorCallback(errorCode ?? getAuthErrorDetails(error).message);
+                errorCallback(getClassifiableAuthError(error));
 
                 log.error(`firebase auth failed (${errorCode ?? 'unknown'})`, error);
             });
@@ -546,6 +551,7 @@ export const useFirebase = () => {
         } catch (error) {
             log.info('googleLogin::verifySmsAuthCodeOnNative::web::error', error);
             errorCallback(getAuthErrorDetails(error).message);
+            return;
         }
 
         if (!user) {
@@ -585,7 +591,7 @@ export const useFirebase = () => {
         } catch (error) {
             const errorCode = getErrorCode(error);
 
-            errorCallback(errorCode ?? getAuthErrorDetails(error).message);
+            errorCallback(getClassifiableAuthError(error));
 
             log.error(`firebase auth failed (${errorCode ?? 'unknown'})`, error);
 
@@ -726,16 +732,28 @@ export const useFirebase = () => {
         }
     };
 
-    const signInWithCustomFirebaseToken = async (customToken: string): Promise<void> => {
+    /**
+     * Signs in with a server-minted Firebase custom token.
+     * Defaults keep the email-OTP/handoff behaviour (recorded as `passwordless`, failures
+     * alerted and swallowed). Brokered logins such as ClassLink pass `loginMethod` so the
+     * session and analytics record the real method, and `throwOnError` so the caller's
+     * own error UI handles failures instead of a silent no-op.
+     */
+    const signInWithCustomFirebaseToken = async (
+        customToken: string,
+        options: { loginMethod?: SocialLoginTypes; throwOnError?: boolean } = {}
+    ): Promise<void> => {
+        const loginMethod = options.loginMethod ?? SocialLoginTypes.passwordless;
         try {
             await adapter.signInWithCustomToken(customToken);
-            authStore.set.typeOfLogin(SocialLoginTypes.passwordless);
-            trackLogin(SocialLoginTypes.passwordless);
+            authStore.set.typeOfLogin(loginMethod);
+            trackLogin(loginMethod);
         } catch (error) {
             const errorCode = getErrorCode(error);
-            const errorMessage = getAuthErrorDetails(error).message;
             log.error(`firebase auth failed (${errorCode ?? 'unknown'})`, error);
+            if (options.throwOnError) throw error;
 
+            const errorMessage = getAuthErrorDetails(error).message;
             if (errorMessage) presentAlert(errorMessage);
         }
     };

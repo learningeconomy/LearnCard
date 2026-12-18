@@ -4,6 +4,7 @@
  */
 
 import type { FeedbackSource } from '../feedback/reporting/types';
+import type { InAppMessagePresentationEvent } from 'learn-card-base';
 
 // ── LC-1853 Profile-building analytics ──────────────────────────────────────
 
@@ -51,10 +52,41 @@ export type FeedbackSurface = 'issue_success' | 'claim_interaction' | 'claim_oid
 /** Where the LC-2089 contacts invite was surfaced. */
 export type InviteSurface = 'empty_state' | 'menu';
 
+/** Where the ClassLink "keep your account" step was offered. */
+export type KeepAccountSource =
+    'onboarding' | 'transcript_onboarding' | 'transcript_modal' | 'school_connect' | 'dashboard';
+
+/**
+ * Which "keep your account" step an event is about (`code` = the emailed code).
+ * - `confirmPin`: enter the current PIN to re-seal the backup to the sign-in email.
+ * - `confirmEmail`: type the sign-in email to re-seal the backup of an account without a PIN.
+ * - `otherUid`: the setup must be finished on the login that holds the sign-in email.
+ * - `remove`: the sign-in email was removed (`KEEP_ACCOUNT_STEP_COMPLETED` only).
+ */
+export type KeepAccountAnalyticsStep =
+    | 'email'
+    | 'code'
+    | 'pin'
+    | 'confirmPin'
+    | 'confirmEmail'
+    | 'method'
+    | 'done'
+    | 'blocked'
+    | 'otherUid'
+    | 'remove';
+
+export type KeepAccountEventPayload = {
+    source: KeepAccountSource;
+    step: KeepAccountAnalyticsStep;
+};
+
 /** 3-point sentiment scale used by the SentimentStrip. */
 export type FeedbackSentiment = 'negative' | 'neutral' | 'positive';
 
 export const AnalyticsEvents = {
+    IN_APP_MESSAGE_SHOWN: 'in_app_message_shown',
+    IN_APP_MESSAGE_ACTION: 'in_app_message_action',
+    IN_APP_MESSAGE_DISMISSED: 'in_app_message_dismissed',
     // Boost/Credential Claims
     CLAIM_BOOST: 'claim_boost',
 
@@ -256,6 +288,18 @@ export const AnalyticsEvents = {
     ONBOARDING_STEP_COMPLETED: 'onboarding_step_completed',
     ONBOARDING_ABANDONED: 'onboarding_abandoned',
 
+    // Transcript request & arrival (ClassLink students)
+    TRANSCRIPT_ONBOARDING_SHOWN: 'transcript_onboarding_shown',
+    TRANSCRIPT_REQUESTED: 'transcript_requested',
+    TRANSCRIPT_ARRIVED: 'transcript_arrived',
+    TRANSCRIPT_AUTO_ACCEPT_SKIPPED: 'transcript_auto_accept_skipped',
+
+    // "Keep your account after school" (ClassLink personal email + recovery method).
+    // `step` is the step shown, completed or left; never the address.
+    KEEP_ACCOUNT_SHOWN: 'keep_account_shown',
+    KEEP_ACCOUNT_STEP_COMPLETED: 'keep_account_step_completed',
+    KEEP_ACCOUNT_DISMISSED: 'keep_account_dismissed',
+
     // Credential claim lifecycle: CLAIM_BOOST records success only.
     // `presented` = the claim screen rendered (exposure); `started` =
     // the user actively triggered the claim. Funnel denominators MUST
@@ -334,6 +378,9 @@ export type AnalyticsEventName = (typeof AnalyticsEvents)[keyof typeof Analytics
  * Extend this interface as you add new events.
  */
 export interface AnalyticsEventPayloads {
+    [AnalyticsEvents.IN_APP_MESSAGE_SHOWN]: Omit<InAppMessagePresentationEvent, 'type'>;
+    [AnalyticsEvents.IN_APP_MESSAGE_ACTION]: Omit<InAppMessagePresentationEvent, 'type'>;
+    [AnalyticsEvents.IN_APP_MESSAGE_DISMISSED]: Omit<InAppMessagePresentationEvent, 'type'>;
     [AnalyticsEvents.CLAIM_BOOST]: {
         category?: string;
         boostType?: string;
@@ -479,6 +526,7 @@ export interface AnalyticsEventPayloads {
     };
 
     [AnalyticsEvents.LOGIN]: {
+        /** A `SocialLoginTypes` value (e.g. google, apple, passwordless, sms, classlink). */
         method: string;
     };
 
@@ -971,7 +1019,7 @@ export interface AnalyticsEventPayloads {
 
     [AnalyticsEvents.SIGNUP_STARTED]: {
         flow_id: string;
-        /** Auth method that produced the new account (google/apple/passwordless/sms). */
+        /** Auth method that produced the new account (google/apple/passwordless/sms/classlink). */
         method?: string;
         entry_point?: string;
     };
@@ -1011,6 +1059,24 @@ export interface AnalyticsEventPayloads {
         step_index: number;
         duration_ms?: number;
     };
+
+    [AnalyticsEvents.TRANSCRIPT_ONBOARDING_SHOWN]: Record<string, never>;
+
+    [AnalyticsEvents.TRANSCRIPT_REQUESTED]: {
+        source: 'onboarding' | 'wallet' | 'school_connect';
+    };
+
+    [AnalyticsEvents.TRANSCRIPT_ARRIVED]: Record<string, never>;
+
+    [AnalyticsEvents.TRANSCRIPT_AUTO_ACCEPT_SKIPPED]: {
+        reason: 'onboarding_skipped' | 'modal_skipped';
+    };
+
+    [AnalyticsEvents.KEEP_ACCOUNT_SHOWN]: KeepAccountEventPayload;
+
+    [AnalyticsEvents.KEEP_ACCOUNT_STEP_COMPLETED]: KeepAccountEventPayload;
+
+    [AnalyticsEvents.KEEP_ACCOUNT_DISMISSED]: KeepAccountEventPayload;
 
     [AnalyticsEvents.CREDENTIAL_CLAIM_PRESENTED]: {
         flow_id: string;

@@ -1,26 +1,29 @@
 import React, { Suspense, useEffect } from 'react';
-import { createBrowserHistory } from 'history';
-import { IonReactRouter } from '@ionic/react-router';
+import { InAppMessagesAnalyticsHost } from './analytics/InAppMessagesAnalyticsHost';
+import { SharedI18nProvider } from './i18n/SharedI18nProvider';
+import { AppShellRouter } from 'learn-card-base/ui/app-shell/AppShellRouter';
 import { QueryClient, onlineManager } from '@tanstack/react-query';
-import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
+import { BatchedPersistQueryClientProvider } from './providers/BatchedPersistQueryClientProvider';
 import { connectivityStore, networkStore } from 'learn-card-base';
 import {
     isLikelyTransportError,
     observeConnectionQuality,
     CONNECTIVITY_PROBE_PATH,
 } from 'learn-card-base';
-import { IonApp } from '@ionic/react';
+import { AppRoot } from 'learn-card-base/ui/app-shell/AppRoot';
+import { AppOverlayManager } from 'learn-card-base/ui/overlays/AppOverlayManager';
+import { ClassLinkBootFallback } from './pages/auth/ClassLinkProgress';
 import { LoadingPageDumb } from './pages/loadingPage/LoadingPage';
 
 import AppRouter from './AppRouter';
+import { FallbackMarker } from './helpers/dashboardPathMarks';
+import NativeDigitalCredentialsListener from './native-digital-credentials/NativeDigitalCredentialsListener';
 import {
     sqliteInit,
     PushNotificationListener,
     QRCodeScannerOverlay,
     ModalsProvider,
     useSQLiteInitWeb,
-    getLogger,
-    InAppMessageHost,
     ConnectionPromptCoordinator,
 } from 'learn-card-base';
 import * as m from './paraglide/messages.js';
@@ -40,6 +43,7 @@ import { installPathwaysDevGlobals } from './pages/pathways/dev/pathwaysDevGloba
 import { QRCodeScannerStore } from 'learn-card-base';
 import Toast from 'learn-card-base/components/toast/Toast';
 import ModalAccessibilityManager from 'learn-card-base/components/modals/ModalAccessibilityManager';
+import { KeyboardFocusManager } from 'learn-card-base/components/keyboard/KeyboardFocusManager';
 import { getConnectionPromptCopy } from './helpers/connectionPromptCopy';
 
 // Install `window.__pathwaysDev` at the app-root level rather than
@@ -58,15 +62,18 @@ installPathwaysDevGlobals();
 import { AnalyticsContextProvider } from '@analytics';
 import SdkActivityIndicator from './components/sdk-activity/SdkActivityIndicator';
 import ExternalAuthServiceProvider from './pages/sync-my-school/ExternalAuthServiceProvider';
-import DevDebugPanel from './components/debug/DevDebugPanel';
 import AuthCoordinatorProvider from './providers/AuthCoordinatorProvider';
 import { FeedbackProvider } from './feedback/reporting';
 import { useInitializeTheme } from './theme/hooks/useTheme';
-import { persister } from './helpers/queryPersistence';
+import type { LearnCardAppEnvironment } from './config/buildEnvironment';
+import { persister, QUERY_CACHE_BUSTER } from './helpers/queryPersistence';
 
-const log = getLogger('cache');
+declare const __APP_BUILD_ENV__: LearnCardAppEnvironment;
 
-const history = createBrowserHistory();
+const DevDebugPanel =
+    __APP_BUILD_ENV__.DEV || __APP_BUILD_ENV__.VITE_ENABLE_AUTH_DEBUG_WIDGET
+        ? React.lazy(() => import('./components/debug/DevDebugPanel'))
+        : null;
 
 const CACHE_TTL = 1000 * 60 * 60 * 24 * 7; // 1 Week
 
@@ -197,22 +204,31 @@ const FullApp: React.FC = () => {
     }, []);
 
     return (
-        <PersistQueryClientProvider
+        <BatchedPersistQueryClientProvider
             client={client}
-            persistOptions={{ persister, maxAge: CACHE_TTL }}
+            persistOptions={{ persister, maxAge: CACHE_TTL, buster: QUERY_CACHE_BUSTER }}
         >
             <AnalyticsContextProvider>
                 <div className="app-bar-top relative top-0 left-0 w-full z-[9999] bg-black" />
                 {/* <ReactQueryDevtools /> */}
-                <IonReactRouter history={history}>
-                    <Suspense fallback={<LoadingPageDumb />}>
+                <AppShellRouter>
+                    <Suspense
+                        fallback={
+                            <FallbackMarker boundary="root">
+                                <ClassLinkBootFallback>
+                                    <LoadingPageDumb />
+                                </ClassLinkBootFallback>
+                            </FallbackMarker>
+                        }
+                    >
                         <AuthCoordinatorProvider>
                             <ThemeInitializer />
                             <ExternalAuthServiceProvider>
                                 <ModalsProvider>
-                                    <IonApp>
+                                    <AppRoot>
                                         <div id="modal-mid-root"></div>
                                         <ModalAccessibilityManager />
+                                        <KeyboardFocusManager />
                                         <Toast />
                                         <SdkActivityIndicator />
                                         <NetworkListener />
@@ -220,6 +236,7 @@ const FullApp: React.FC = () => {
                                         <PushNotificationListener />
                                         <PresentVcModalListener />
                                         <CredentialSyncListener />
+                                        <NativeDigitalCredentialsListener />
                                         {/* Foreground refresh of stale refreshable
                                             credentials; gated by the LaunchDarkly
                                             credentialRefreshForegroundEnabled flag. */}
@@ -237,7 +254,9 @@ const FullApp: React.FC = () => {
                                         <FeedbackProvider>
                                             <AppRouter />
                                         </FeedbackProvider>
-                                        <InAppMessageHost />
+                                        <SharedI18nProvider>
+                                            <InAppMessagesAnalyticsHost />
+                                        </SharedI18nProvider>
                                         <QRCodeScannerListener />
 
                                         {showScannerOverlay && (
@@ -263,15 +282,23 @@ const FullApp: React.FC = () => {
                                             />
                                         )}
 
-                                        <DevDebugPanel />
-                                    </IonApp>
+                                        {DevDebugPanel && (
+                                            <Suspense fallback={null}>
+                                                <DevDebugPanel />
+                                            </Suspense>
+                                        )}
+                                        {/* Renders useAppOverlayModal content (IonApp's
+                                            overlay manager rendered useIonModal content
+                                            here, outside the routes' contexts). */}
+                                        <AppOverlayManager />
+                                    </AppRoot>
                                 </ModalsProvider>
                             </ExternalAuthServiceProvider>
                         </AuthCoordinatorProvider>
                     </Suspense>
-                </IonReactRouter>
+                </AppShellRouter>
             </AnalyticsContextProvider>
-        </PersistQueryClientProvider>
+        </BatchedPersistQueryClientProvider>
     );
 };
 

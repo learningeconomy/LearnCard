@@ -1,5 +1,76 @@
-import type { SendContractRequest, ConsentFlowContractRequestForProfile } from '@learncard/types';
+import type {
+    RegisterClrEndorsementShareInput,
+    GetVisibleClrEndorsementsInput,
+    GetVisibleClrEndorsementCountsInput,
+    VisibleClrEndorsementCounts,
+    SetClrEndorsementVisibilityInput,
+} from '@learncard/types';
+import type {
+    ReferralAudienceContractUpdate,
+    ReferralAudienceInput,
+    ReferralAudienceResult,
+} from '@learncard/types';
+import type {
+    CampaignAudienceResult,
+    RecognitionDraftInput,
+    RecognitionDraftReceipt,
+    RecognitionScheduleApprovalPolicyResult,
+    RecognitionScheduleApprovalSettings,
+    RecognitionScheduleApprovalSettingsInput,
+    RecognitionSetScheduleApprovalPolicyInput,
+    RecognitionTemplateList,
+    RecognitionTemplateListInput,
+} from '@learncard/types';
+import type {
+    CreateReadableDeliveryRecipient,
+    ReadableDeliveryRecipient,
+    ReadableDeliveryReadInput,
+    ReadableDeliveryPage,
+} from '@learncard/types';
+import type {
+    SendContractRequest,
+    IntegrationWebhookExpectedConfig,
+    IntegrationWebhookRegistration,
+    IntegrationWebhookSecretRotation,
+    IntegrationWebhookStatus,
+    IntegrationTestEventResult,
+    IntegrationEventDelivery,
+    IntegrationEventsResponse,
+    PaginatedContractConnections,
+    SendContractRequestResult,
+    ContractRequest,
+    ContractSentRequest,
+    PaginatedContractSentRequests,
+    ConsentFlowContractRequestForProfile,
+    GuardianApprovalRequestStatus,
+} from '@learncard/types';
 import type { LCNClient } from '@learncard/network-brain-client';
+import type {
+    Campaign,
+    CampaignAudienceInput,
+    AnnouncementPreferences,
+    CampaignEvent,
+    CampaignStats,
+    CampaignDispatchPreview,
+    CampaignDispatchOptions,
+    CampaignStatus,
+    CreateCampaignInput,
+    UpdateCampaignInput,
+    ListCampaignsInput,
+    MyCampaign,
+    PageCampaignAudienceInput,
+    PaginatedCampaigns,
+    PaginatedCampaignAudience,
+    PublishCredentialSharePreview,
+    ClaimLinkRequestStatus,
+    ConsentFlowContractChanges,
+    ConsentFlowContractUpdateResult,
+    ConsentFlowContractVersion,
+    ConsentFlowConsentStatus,
+    ConsentFlowExternalGrantExpectation,
+    IssueReferralPromotion,
+    VerifyReferralPromotion,
+} from '@learncard/types';
 import {
     LCNProfile,
     LCNVisibleProfile,
@@ -29,6 +100,7 @@ import {
     ShareLinkAttachmentChunkOutput,
     AcknowledgeViewOutput,
     Boost,
+    BoostExclusion,
     BoostQuery,
     LCNSigningAuthorityForUserType,
     LCNBoostClaimLinkSigningAuthorityType,
@@ -65,7 +137,6 @@ import {
     PaginatedConsentFlowDataForDid,
     PaginatedContractCredentials,
     AutoBoostConfig,
-    SendInput,
     SendResponse,
     AuthGrantType,
     AuthGrantQuery,
@@ -140,13 +211,21 @@ import {
     PublishCredentialRefreshInput,
     PublishCredentialRefreshResult,
     GetCredentialRefreshHistoryInput,
+    type GetCredentialRefreshReceiptInput,
+    type CredentialRefreshReceipt,
     GetCredentialRefreshHistoryResult,
+    type SendBoostInput,
+    type CredentialRefreshUpdateReason,
 } from '@learncard/types';
 import { LearnCard, Plugin } from '@learncard/core';
 import { ProofOptions } from '@learncard/didkit-plugin';
 import { VerifyExtension } from '@learncard/vc-plugin';
 
-export type { BitstringCredentialStatusPurpose, BitstringCredentialStatusEntry };
+export type {
+    BitstringCredentialStatusPurpose,
+    BitstringCredentialStatusEntry,
+    ClaimLinkRequestStatus,
+};
 
 /** Object-form options for the network plugin's `sendBoost` */
 export type SendBoostNetworkOptions = {
@@ -198,6 +277,32 @@ export type SendBoostResultFor<Options> = [EnableRefreshOf<Options>] extends [tr
       ? string | SendBoostRefreshResult
       : string;
 
+/**
+ * `send` input extended with the LC-2345 holder-mode `encryption` field. A local
+ * intersection rather than a `@learncard/types` edit, because today the field is
+ * validated and enforced entirely client-side (rejected for inbox recipients,
+ * `signedCredential`, and servers that don't return `recipientKeyIds`).
+ */
+export type SendBoostInputWithEncryption = SendBoostInput & {
+    /**
+     * `'holder'` requests student-only encryption: the SDK signs and encrypts
+     * locally so the server never receives plaintext. Requires `refresh: true` and a
+     * profile or DID recipient. Defaults to `'network'`.
+     */
+    encryption?: 'network' | 'holder';
+};
+
+/** Options for {@link LearnCardNetworkPluginMethods.publishHolderEncryptedRefreshable}. */
+export type PublishHolderEncryptedRefreshableOptions = {
+    /** Applied locally with the same templating `send` uses; never sent to the server. */
+    templateData?: Record<string, unknown>;
+    /** Replaces server-inferred materiality: the server cannot compare encrypted content across versions. */
+    notify: boolean;
+    updateSummary?: string;
+    updateReason?: CredentialRefreshUpdateReason;
+    idempotencyKey?: string;
+};
+
 /** @group LearnCardNetwork Plugin */
 export type LearnCardNetworkPluginDependentMethods = {
     getDidAuthVp: (options?: ProofOptions) => Promise<VP | string>;
@@ -207,12 +312,23 @@ export type LearnCardNetworkPluginDependentMethods = {
     ) => Promise<VC>;
     clearDidWebCache?: () => Promise<void>;
     createDagJwe: (cleartext: any, recipients: string[]) => Promise<JWE>;
+    /** Encrypts only to explicit recipients, without adding the caller. */
+    createDagJweExact?: <T>(cleartext: T, recipients: string[]) => Promise<JWE>;
     decryptDagJwe: (jwe: JWE, jwks: any[]) => Promise<any>;
     resolveDid: (did: string) => Promise<DidDocument>;
 };
 
 /** @group LearnCardNetwork Plugin */
 export type LearnCardNetworkPluginMethods = {
+    /**
+     * Publish opted-in, publisher-supplied metadata bound to an encrypted presentation URI.
+     * Provide an owned preview ID and the same URI to refresh it; its URI cannot be rebound.
+     * A missing or mismatched refresh returns NOT_FOUND. This does not verify the credential or issuer.
+     * Returns an opaque UUID; public lookup also requires the matching share URI.
+     */
+    publishCredentialSharePreview: (preview: PublishCredentialSharePreview) => Promise<string>;
+    /** Remove an owned preview; returns false if absent/unowned. Social copies may persist. */
+    deleteCredentialSharePreview: (id: string) => Promise<boolean>;
     createProfile: (
         profile: Omit<LCNProfile, 'did' | 'isServiceProfile'> & { authToken?: string }
     ) => Promise<string>;
@@ -359,6 +475,13 @@ export type LearnCardNetworkPluginMethods = {
     resolveShareLink: (id: string, passcode?: string) => Promise<ShareLinkPublicState>;
     getShareLinkContent: (id: string, passcode?: string) => Promise<ShareLinkPublicContentView>;
     acknowledgeShareLinkView: (receipt: string) => Promise<AcknowledgeViewOutput>;
+    registerClrEndorsementShare: (input: RegisterClrEndorsementShareInput) => Promise<{ ok: true }>;
+    getVisibleClrEndorsements: (input: GetVisibleClrEndorsementsInput) => Promise<string[]>;
+    getVisibleClrEndorsementCounts: (
+        input: GetVisibleClrEndorsementCountsInput
+    ) => Promise<VisibleClrEndorsementCounts>;
+    setClrEndorsementVisibility: (input: SetClrEndorsementVisibilityInput) => Promise<{ ok: true }>;
+    getOwnedClrEndorsementVisibility: (targetId: string) => Promise<string[]>;
 
     blockProfile: (profileId: string) => Promise<boolean>;
     unblockProfile: (profileId: string) => Promise<boolean>;
@@ -379,7 +502,11 @@ export type LearnCardNetworkPluginMethods = {
     ) => Promise<boolean>;
     getReceivedCredentials: (from?: string) => Promise<SentCredentialInfo[]>;
     getRevokedCredentials: () => Promise<string[]>;
-    getSentCredentials: (to?: string) => Promise<SentCredentialInfo[]>;
+    /** With a recipient and getEndorsementRequestDigest result, return only that request's delivery. */
+    getSentCredentials: (
+        to?: string,
+        endorsementRequestId?: string
+    ) => Promise<SentCredentialInfo[]>;
     getIncomingCredentials: (from?: string) => Promise<SentCredentialInfo[]>;
     deleteCredential: (uri: string) => Promise<boolean>;
 
@@ -428,7 +555,7 @@ export type LearnCardNetworkPluginMethods = {
     /** @deprecated Use getPaginatedBoosts */
     getBoosts: (query?: BoostQuery) => Promise<{ name?: string; uri: string }[]>;
     getPaginatedBoosts: (
-        options?: PaginationOptionsType & { query?: BoostQuery }
+        options?: PaginationOptionsType & { query?: BoostQuery; exclude?: BoostExclusion }
     ) => Promise<PaginatedBoostsType>;
     countBoosts: (query?: BoostQuery) => Promise<number>;
     getBoostChildren: (
@@ -588,12 +715,27 @@ export type LearnCardNetworkPluginMethods = {
         input: PublishCredentialRefreshInput
     ) => Promise<PublishCredentialRefreshResult>;
     /**
+     * Holder-mode (LC-2345) counterpart of `publishCredentialRefresh`: builds and
+     * signs a new version locally from `receipt`'s bindings, encrypts it exactly to
+     * the current holder + manager recipients, and sends only the ciphertext
+     * handoff. Rejects when local signing is unavailable.
+     */
+    publishHolderEncryptedRefreshable: (
+        receipt: ManagedCredentialRefreshReceipt,
+        credential: UnsignedVC,
+        options: PublishHolderEncryptedRefreshableOptions
+    ) => Promise<PublishCredentialRefreshResult>;
+    /**
      * Cursor-paginated, metadata-only issuer audit history for a managed refresh.
      * Never includes credential bodies or encrypted payloads.
      */
     getCredentialRefreshHistory: (
         input: GetCredentialRefreshHistoryInput
     ) => Promise<GetCredentialRefreshHistoryResult>;
+    /** Read the authenticated public binding for a pending managed delivery. */
+    getCredentialRefreshReceipt: (
+        input: GetCredentialRefreshReceiptInput
+    ) => Promise<CredentialRefreshReceipt | null>;
     revokeBoostRecipient: (
         boostUri: string,
         recipientProfileId: string,
@@ -642,12 +784,27 @@ export type LearnCardNetworkPluginMethods = {
         options?: LCNBoostClaimLinkOptionsType,
         challenge?: string
     ) => Promise<{ boostUri: string; challenge: string }>;
-    claimBoostWithLink: (boostUri: string, challenge: string) => Promise<string>;
+    claimBoostWithLink: (
+        boostUri: string,
+        challenge: string,
+        requestId?: string
+    ) => Promise<string>;
+    /** Reconcile a prior claim over POST; may finish acceptance/accounting but never signs again. */
+    getClaimBoostWithLinkStatus: (
+        boostUri: string,
+        challenge: string,
+        requestId: string
+    ) => Promise<ClaimLinkRequestStatus>;
 
-    send: (input: SendInput) => Promise<SendResponse>;
+    send: (input: SendBoostInputWithEncryption) => Promise<SendResponse>;
 
     createContract: (contract: {
+        referralProgram?: string;
         contract: ConsentFlowContract;
+        reasonForAccessing?: string;
+        needsGuardianConsent?: boolean;
+        redirectUrl?: string;
+        frontDoorBoostUri?: string;
         name: string;
         subtitle?: string;
         description?: string;
@@ -657,14 +814,44 @@ export type LearnCardNetworkPluginMethods = {
         recipients?: string[];
         autoboosts?: AutoBoostConfig[];
     }) => Promise<string>;
-    addAutoBoostsToContract: (
-        contractUri: string,
-        autoboosts: AutoBoostConfig[]
-    ) => Promise<boolean>;
-    removeAutoBoostsFromContract: (contractUri: string, boostUris: string[]) => Promise<boolean>;
+    /**
+     * Updates a live request at the same URI, or previews it without saving.
+     * Scope maps merge with the current request. Set an entry to null to remove it;
+     * expiresAt: null clears expiry. AutoBoost and writer arrays replace their lists.
+     * Pass expectedVersion from the original draft to reject intervening publications.
+     * @example
+     * await learnCard.invoke.updateContract(uri, {
+     *     read: { credentials: { categories: {
+     *         Transcript: { required: true, reason: 'to calculate your GPA' },
+     *     } } },
+     * }, { reason: 'We added transcripts so we can show your GPA on your résumé.' });
+     */
+    updateContract: (
+        uri: string,
+        changes: ConsentFlowContractChanges & NonNullable<ConsentFlowContractChanges['contract']>,
+        options?: {
+            reason?: string;
+            reconsentDeadline?: string;
+            dryRun?: boolean;
+            expectedVersion?: number;
+            referralAudience?: ReferralAudienceContractUpdate;
+        }
+    ) => Promise<ConsentFlowContractUpdateResult>;
+    reconcileReferralAudience: (input: ReferralAudienceInput) => Promise<ReferralAudienceResult>;
     addContractRecipient: (contractUri: string, recipient: string) => Promise<boolean>;
     removeContractRecipient: (contractUri: string, recipient: string) => Promise<boolean>;
+    /** Gets the current request, including its version.
+     * @example const contract = await learnCard.invoke.getContract(uri);
+     */
     getContract: (uri: string) => Promise<ConsentFlowContractDetails>;
+    /** Lists a request's saved versions, newest first.
+     * @example const versions = await learnCard.invoke.getContractVersions(uri);
+     */
+    getContractVersions: (uri: string) => Promise<ConsentFlowContractVersion[]>;
+    /** Checks a user's access state and provides a review link when approval is needed.
+     * @example const { needsReconsent, reviewUrl } = await learnCard.invoke.getConsentStatus(uri, profileId);
+     */
+    getConsentStatus: (uri: string, profileId: string) => Promise<ConsentFlowConsentStatus>;
     getContracts: (
         options?: Partial<PaginationOptionsType> & { query?: ConsentFlowContractQuery }
     ) => Promise<PaginatedConsentFlowContracts>;
@@ -673,6 +860,14 @@ export type LearnCardNetworkPluginMethods = {
         uri: string,
         options?: Partial<PaginationOptionsType> & { query?: ConsentFlowDataQuery }
     ) => Promise<PaginatedConsentFlowData>;
+    /** Provision a new recipient, or opt in an existing managed organization before first consent. */
+    createReadableDeliveryRecipient: (
+        input: CreateReadableDeliveryRecipient
+    ) => Promise<ReadableDeliveryRecipient>;
+    /** Disable future readable API calls and remove the agent from new encryption. */
+    disableReadableDelivery: (profileId: string) => Promise<boolean>;
+    /** Requires both contracts-data:read and contracts-data:decrypt. */
+    getReadableDeliveryData: (input: ReadableDeliveryReadInput) => Promise<ReadableDeliveryPage>;
     getConsentFlowDataForDid: (
         did: string,
         options?: Partial<PaginationOptionsType> & { query?: ConsentFlowDataForDidQuery }
@@ -685,7 +880,13 @@ export type LearnCardNetworkPluginMethods = {
         did: string,
         contractUri: string,
         credential: VC | JWE,
-        boostUri: string
+        boostUri: string,
+        options?: {
+            /** LC-2423: 'suggest' lands it for the holder to accept even where the app may write. */
+            mode?: 'suggest';
+            /** Require this external consent revision/hash at the locked delivery gate. */
+            expectedExternalGrant?: ConsentFlowExternalGrantExpectation;
+        }
     ) => Promise<string>;
 
     consentToContract: (
@@ -712,6 +913,13 @@ export type LearnCardNetworkPluginMethods = {
             audienceVersion?: number;
         }
     ) => Promise<boolean>;
+    /** Accepts the reviewed update using the user's selected data.
+     * @example await learnCard.invoke.acceptContractUpdate(termsUri, { version: 2, terms, audienceVersion: currentContract.audienceVersion });
+     */
+    acceptContractUpdate: (
+        termsUri: string,
+        update: { version: number; terms: ConsentFlowTerms; audienceVersion?: number }
+    ) => Promise<boolean>;
     withdrawConsent: (uri: string) => Promise<boolean>;
     getConsentFlowTransactions: (
         uri: string,
@@ -723,14 +931,49 @@ export type LearnCardNetworkPluginMethods = {
         options?: Partial<PaginationOptionsType> & { includeReceived?: boolean }
     ) => Promise<PaginatedContractCredentials>;
     getConsentFlowCredentials: (
-        options?: Partial<PaginationOptionsType> & { includeReceived?: boolean }
+        options?: Partial<PaginationOptionsType> & {
+            includeReceived?: boolean;
+            /** LC-2423: defaults to direct writes; 'suggest' lists pending suggestions. */
+            actions?: Array<'write' | 'suggest'>;
+        }
     ) => Promise<PaginatedContractCredentials>;
 
+    /** LC-2423: dismiss a credential a contract app suggested. */
+    dismissContractSuggestion: (credentialUri: string) => Promise<boolean>;
+
     verifyConsent: (uri: string, profileId: string) => Promise<boolean>;
+
+    /** Reserve a clock-independent revision for a new profile answer before preparing it for consent. */
+    reserveProfileFieldRevision: () => Promise<number>;
 
     syncCredentialsToContract: (
         termsUri: string,
         categories: Record<string, string[]>,
+        audienceVersion?: number,
+        /** Require current category-wide consent for automatic delivery. Omit for explicit selections. */
+        automatic?: boolean,
+        /** Source generations for automatically synchronized profile fields. */
+        fieldGenerations?: Record<string, string>
+    ) => Promise<boolean>;
+    /**
+     * Attach one encrypted outcome to this referral's audience only.
+     * Pass the audienceVersion the learner reviewed. Omitting it snapshots the server's
+     * current version, not the audience previously reviewed by the caller.
+     * Returns false when this URI is already attached; at most 100 outcomes may be selected.
+     */
+    attachReferralOutcome: (
+        termsUri: string,
+        uri: string,
+        audienceVersion?: number
+    ) => Promise<boolean>;
+    /**
+     * Remove a previously attached outcome from this referral.
+     * Pass the reviewed audienceVersion to reject intervening audience changes.
+     * Returns false when the URI is already absent.
+     */
+    detachReferralOutcome: (
+        termsUri: string,
+        uri: string,
         audienceVersion?: number
     ) => Promise<boolean>;
 
@@ -739,10 +982,16 @@ export type LearnCardNetworkPluginMethods = {
         removedSharedUris: number;
     }>;
 
-    /** Sends one attributed request; identical pending retries are idempotent. */
-    sendContractRequest: (request: SendContractRequest) => Promise<boolean>;
+    /**
+     * Sends one attributed request to a profile (`targetProfileId`) or to an email address
+     * (`targetEmail`); pass exactly one. An identical pending retry returns the same request ID.
+     * A send to an email always answers `pending`, whether or not the email has an account.
+     */
+    sendContractRequest: (request: SendContractRequest) => Promise<SendContractRequestResult>;
+    /** Reads one request by the ID that sendContractRequest returned. */
+    getContractRequest: (contractUri: string, requestId: string) => Promise<ContractRequest>;
     /** Target-only denial preserves the request and its referral reference. */
-    denyContractRequest: (contractUri: string) => Promise<boolean>;
+    denyContractRequest: (contractUri: string, requestId?: string) => Promise<boolean>;
 
     sendAiInsightsContractRequest: (
         contractUri: string,
@@ -756,14 +1005,20 @@ export type LearnCardNetworkPluginMethods = {
         childProfileId?: string
     ) => Promise<boolean>;
 
-    getContractSentRequests: (
-        contractUri: string
-    ) => Promise<ConsentFlowContractRequestForProfile[]>;
+    /** Compatibility array: follows pages, falling back to the legacy array only if paging is unavailable. */
+    getContractSentRequests: (contractUri: string) => Promise<ContractSentRequest[]>;
+
+    /** Send order; default 25, maximum 200. Email requests omit `profile` until accepted. */
+    getPaginatedContractSentRequests: (
+        contractUri: string,
+        options?: { limit?: number; cursor?: string }
+    ) => Promise<PaginatedContractSentRequests>;
 
     getRequestStatusForProfile: (
         targetProfileId: string,
         contractId?: string,
-        contractUri?: string
+        contractUri?: string,
+        requestId?: string
     ) => Promise<ConsentFlowContractRequestForProfile | null>;
 
     getAllContractRequestsForProfile: (targetProfileId: string) => Promise<
@@ -791,8 +1046,25 @@ export type LearnCardNetworkPluginMethods = {
         contractUri?: string
     ) => Promise<boolean>;
 
-    markContractRequestAsSeen: (contractUri: string, targetProfileId: string) => Promise<boolean>;
-    cancelContractRequest: (contractUri: string, targetProfileId: string) => Promise<boolean>;
+    markContractRequestAsSeen: (
+        contractUri: string,
+        targetProfileId: string,
+        requestId?: string
+    ) => Promise<boolean>;
+    /** Cancel by target profile ID (a string) or by request ID (`{ requestId }`). */
+    cancelContractRequest: (
+        contractUri: string,
+        target: string | { requestId: string }
+    ) => Promise<boolean>;
+    /**
+     * Snapshot of a contract's current connections (consenters whose terms are live,
+     * needs_reconsent or suspended, and not expired). Owner or data recipient only.
+     * Pair it with getIntegrationEvents: read latestCursor, take the snapshot, then follow the feed.
+     */
+    getContractConnections: (
+        contractUri: string,
+        options?: { limit?: number; cursor?: string }
+    ) => Promise<PaginatedContractConnections>;
 
     addDidMetadata: (metadata: Partial<DidDocument>) => Promise<boolean>;
     getDidMetadata: (id: string) => Promise<Partial<DidDocument> | undefined>;
@@ -815,6 +1087,22 @@ export type LearnCardNetworkPluginMethods = {
     updateAuthGrant: (id: string, updates: Partial<AuthGrantType>) => Promise<boolean>;
     revokeAuthGrant: (id: string) => Promise<boolean>;
     getAPITokenForAuthGrant: (id: string) => Promise<string>;
+
+    /** Use a Recognition draft API token scoped to the requested template. */
+    draftRecognition: (input: RecognitionDraftInput) => Promise<RecognitionDraftReceipt>;
+    /** Lists eligible templates scoped to the Recognition draft API token. */
+    listRecognitionTemplates: (
+        input?: RecognitionTemplateListInput
+    ) => Promise<RecognitionTemplateList>;
+    /** Read Friday approval settings and available nominations as the organization owner. */
+    getRecognitionScheduleApprovalSettings: (
+        input?: RecognitionScheduleApprovalSettingsInput,
+        signal?: AbortSignal
+    ) => Promise<RecognitionScheduleApprovalSettings>;
+    /** Save a Friday approval policy against the revision the organization owner reviewed. */
+    setRecognitionScheduleApprovalPolicy: (
+        input: RecognitionSetScheduleApprovalPolicyInput
+    ) => Promise<RecognitionScheduleApprovalPolicyResult>;
 
     /** Queue 1–100 credentials; workers may start up to a minute later. Use sendCredentialViaInbox for immediate single issuance. */
     sendCredentialsViaInbox: (batch: IssueInboxCredentialBatch) => Promise<InboxBatchReceipt>;
@@ -867,7 +1155,8 @@ export type LearnCardNetworkPluginMethods = {
         guardianEmail: string;
         ttlHours?: number;
         template?: { id?: string; model?: Record<string, unknown> };
-    }) => Promise<{ message: string; approvalUrl: string }>;
+    }) => Promise<{ message: string; approvalUrl: string; status: 'accepted' }>;
+    getGuardianApprovalStatus: () => Promise<GuardianApprovalRequestStatus>;
     approveGuardianRequest: (token: string) => Promise<{ message: string }>;
     approveGuardianRequestByPath: (token: string) => Promise<{ message: string }>;
     getGuardianPendingCredential: (token: string) => Promise<{
@@ -984,6 +1273,60 @@ export type LearnCardNetworkPluginMethods = {
     countIntegrations: (options?: { query?: LCNIntegrationQueryType }) => Promise<number>;
     updateIntegration: (id: string, updates: LCNIntegrationUpdateType) => Promise<boolean>;
     deleteIntegration: (id: string) => Promise<boolean>;
+    /**
+     * Sets, replaces or removes (`null`) the webhook URL of an integration. The first time a URL
+     * is set, the signing secret is created and returned once in `secret`; store it then, it
+     * cannot be read again. Setting a URL also enables contract events. Passing the reviewed
+     * URL and secret version in `expected` rejects a stale change with CONFLICT.
+     */
+    setIntegrationWebhook: (
+        id: string,
+        webhookUrl: string | null,
+        expected?: IntegrationWebhookExpectedConfig
+    ) => Promise<IntegrationWebhookRegistration>;
+    /**
+     * Reads the webhook configuration and delivery health of an integration: URL, state
+     * (`active`, `failing`, `disabled`), last success and failure with a fixed failure code,
+     * pending and retrying delivery counts, and the secret version. Never a secret.
+     */
+    getIntegrationWebhook: (id: string) => Promise<IntegrationWebhookStatus>;
+    /**
+     * Replaces the webhook signing secret and returns the new one once. The secret it replaces
+     * stays valid for 24 hours. The first secret comes from setIntegrationWebhook. Passing the
+     * reviewed `expected` configuration rejects a stale rotation with CONFLICT.
+     */
+    rotateIntegrationWebhookSecret: (
+        id: string,
+        expected?: IntegrationWebhookExpectedConfig
+    ) => Promise<IntegrationWebhookSecretRotation>;
+    /**
+     * Sends one signed `integration.test` event to the integration's webhook URL right away
+     * and returns `{ delivered, httpStatus, latencyMs, error }`. Limited to 10 per integration
+     * per minute.
+     */
+    sendIntegrationTestEvent: (id: string) => Promise<IntegrationTestEventResult>;
+    /**
+     * Reads webhook delivery state for one retained event from an integration associated with the
+     * caller. Requires `integrations:read` for API tokens. Returns `null` if the event is missing or
+     * expired.
+     */
+    getIntegrationEventDelivery: (
+        id: string,
+        eventId: string
+    ) => Promise<IntegrationEventDelivery | null>;
+    /** Obtain a short-lived proof after the staging service verifies a complete referral test. */
+    issueReferralPromotionReceipt: (input: IssueReferralPromotion) => Promise<string>;
+    /** Check a production proposal against a receipt from the official staging service. */
+    verifyReferralPromotionReceipt: (input: VerifyReferralPromotion) => Promise<boolean>;
+    /**
+     * Reads the ordered change feed of contract events for an integration. Pass the returned
+     * cursor as `since` to continue. A cursor older than the 30-day retention window is
+     * rejected with a CONFLICT error whose message starts with `CURSOR_EXPIRED: `.
+     */
+    getIntegrationEvents: (
+        id: string,
+        options?: { since?: string; limit?: number }
+    ) => Promise<IntegrationEventsResponse>;
     associateListingWithSigningAuthority: (
         listingId: string,
         endpoint: string,
@@ -1106,6 +1449,39 @@ export type LearnCardNetworkPluginMethods = {
     }>;
 
     isAppStoreAdmin: () => Promise<boolean>;
+    getAnnouncementPreferences: () => Promise<AnnouncementPreferences>;
+    updateAnnouncementPreferences: (
+        updates: Partial<AnnouncementPreferences>
+    ) => Promise<AnnouncementPreferences>;
+    unsubscribeFromAnnouncements: (token: string) => Promise<boolean>;
+    campaignsIsAdmin: () => Promise<boolean>;
+    campaignsCreate: (input: CreateCampaignInput) => Promise<Campaign>;
+    campaignsUpdate: (input: UpdateCampaignInput) => Promise<Campaign>;
+    campaignsGet: (campaignId: string) => Promise<Campaign>;
+    campaignsList: (input?: ListCampaignsInput) => Promise<PaginatedCampaigns>;
+    campaignsDelete: (campaignId: string) => Promise<boolean>;
+    campaignsSetStatus: (campaignId: string, status: CampaignStatus) => Promise<Campaign>;
+    campaignsPreviewAudience: (input: CampaignAudienceInput) => Promise<CampaignAudienceResult>;
+    campaignsAddAudience: (input: CampaignAudienceInput) => Promise<CampaignAudienceResult>;
+    campaignsPageAudience: (input: PageCampaignAudienceInput) => Promise<PaginatedCampaignAudience>;
+    campaignsGetStats: (campaignId: string) => Promise<CampaignStats>;
+    /** Test selected channels only for the signed-in administrator, regardless of campaign status. */
+    campaignsSendTestToMe: (campaignId: string) => Promise<boolean>;
+    /** Start paced notification delivery for an eligible live campaign. */
+    /** Preview eligible inbox recipients before confirming an audience notification send. */
+    campaignsPreviewDispatch: (campaignId: string) => Promise<CampaignDispatchPreview>;
+    /** Supply the preview token to reject stale or repeated confirmations. */
+    campaignsDispatch: (
+        campaignId: string,
+        options?: CampaignDispatchOptions
+    ) => Promise<{ dispatchId: string }>;
+    getMyCampaigns: () => Promise<MyCampaign[]>;
+    recordCampaignEvent: (
+        campaignId: string,
+        event: CampaignEvent,
+        testId?: string
+    ) => Promise<boolean>;
+    enrollInCampaign: (campaignId: string) => Promise<boolean>;
     adminUpdateListingStatus: (listingId: string, status: AppListingStatus) => Promise<boolean>;
     adminUpdatePromotionLevel: (
         listingId: string,
@@ -1138,6 +1514,8 @@ export type LearnCardNetworkPluginMethods = {
         uri: string
     ) => Promise<VC | UnsignedVC | VP | JWE | ConsentFlowContract | ConsentFlowTerms>;
 
+    /** Authenticated HCP management/context client, typed from the brain AppRouter. */
+    getHcpClient: () => Promise<LCNClient['hcp']['v1']>;
     getLCNClient: () => LCNClient;
 
     // Activity
@@ -1200,8 +1578,19 @@ export type LearnCardNetworkPlugin = Plugin<
     LearnCardNetworkPluginDependentMethods
 >;
 
+/** Registry and signed Boost ID evidence, not a signature or status check. */
+export type BoostAuthenticity =
+    | { state: 'trusted'; registry: TrustedBoostRegistryEntry }
+    | { state: 'unlisted' | 'missing-id' | 'mismatched-id' | 'unavailable' };
+
 /** @group VerifyBoostPlugin Plugin */
-export type VerifyBoostPlugin = Plugin<'VerifyBoost', any, VerifyExtension>;
+export type VerifyBoostPlugin = Plugin<
+    'VerifyBoost',
+    never,
+    VerifyExtension & {
+        checkBoostAuthenticity(credential: VC): Promise<BoostAuthenticity | undefined>;
+    }
+>;
 
 /** @group VerifyBoostPlugin Plugin */
 export type TrustedBoostRegistryEntry = {

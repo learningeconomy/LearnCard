@@ -85,7 +85,7 @@ const lcaServerless = yaml.load(
     fs.readFileSync(path.join(root, 'services/learn-card-network/lca-api/serverless.yml'), 'utf8')
 );
 assert.equal(lcaServerless.provider.environment, '${file(./serverless.function-env.cjs):provider}');
-for (const name of ['trpc', 'api', 'swagger', 'didWeb', 'seedMigration']) {
+for (const name of ['trpc', 'api', 'swagger', 'didWeb', 'seedMigration', 'accountDeletionRetry']) {
     assert.equal(
         lcaServerless.functions[name].environment,
         '${file(./serverless.function-env.cjs):api}'
@@ -97,8 +97,9 @@ const functionsWithRole = role =>
         .map(([name]) => name)
         .sort();
 // Explicit roles replace, rather than inherit, the provider's generated default role.
-// Scheduled escrow jobs need the runtime bundle (Mongo/Postmark) but not signing-authority KMS.
+// Scheduled escrow and account deletion jobs need the runtime bundle but not signing-authority KMS.
 assert.deepEqual(functionsWithRole(undefined), [
+    'accountDeletionRetry',
     'didWeb',
     'escrowBlobRewrap',
     'escrowHoldReminders',
@@ -110,7 +111,13 @@ assert.deepEqual(functionsWithRole('SigningAuthorityExecutionRole'), [
     'trpc',
 ]);
 assert.deepEqual(functionsWithRole('OidcExecutionRole'), ['oidc']);
-for (const name of ['didWeb', 'swagger', 'escrowHoldReminders', 'escrowBlobRewrap']) {
+for (const name of [
+    'didWeb',
+    'swagger',
+    'escrowHoldReminders',
+    'escrowBlobRewrap',
+    'accountDeletionRetry',
+]) {
     const fn = lcaServerless.functions[name];
     assert.equal(Object.hasOwn(fn, 'role'), false, name);
     assert.equal(
@@ -132,6 +139,10 @@ assert.equal(
     '${file(./serverless.function-env.cjs):oidc}'
 );
 assert.equal(lcaServerless.functions.oidc.handler, 'oidcLambda.handler');
+const deletionRetry = lcaServerless.functions.accountDeletionRetry;
+assert.equal(deletionRetry.handler, 'lambda.accountDeletionRetryHandler');
+assert.equal(deletionRetry.timeout, 45);
+assert.deepEqual(deletionRetry.events, [{ schedule: 'rate(5 minutes)' }]);
 const runtimeStatement = {
     Effect: 'Allow',
     Action: 'secretsmanager:GetSecretValue',
@@ -247,6 +258,24 @@ withEnv({ RUNTIME_SECRETS_ID: 'lca-api/dev/runtime-secrets' }, () => {
     assert.deepEqual(provider.SA_SEED_KMS_KEY_ARN, {
         'Fn::GetAtt': ['SigningAuthoritySeedKey', 'Arn'],
     });
+});
+// Bedrock endpoint overrides survive bundle/fallback selection without leaking to OIDC
+// or the shared provider environment. Values are synthetic, never deployed credentials.
+for (const runtimeSecretsId of [undefined, 'lca-api/dev/runtime-secrets']) {
+    withEnv(
+        {
+            RUNTIME_SECRETS_ID: runtimeSecretsId,
+            BEDROCK_BASE_URL: 'https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1',
+        },
+        () => {
+            assert.equal(functionEnv.api().BEDROCK_BASE_URL, process.env.BEDROCK_BASE_URL);
+            assert.equal(functionEnv.provider().BEDROCK_BASE_URL, undefined);
+            assert.equal(functionEnv.oidc().BEDROCK_BASE_URL, undefined);
+        }
+    );
+}
+withEnv({ BEDROCK_BASE_URL: '' }, () => {
+    assert.equal(functionEnv.api().BEDROCK_BASE_URL, undefined);
 });
 // Even stale deployment variables for checked-in values must never reach Lambda env.
 const stageEnv = Object.fromEntries(
@@ -418,6 +447,32 @@ const brain = workflows
 const cloud = workflows
     .get('deploy.yml')
     .jobs['deploy-learn-cloud'].steps.find(step => step.name === 'Deploy LearnCloud Lambda');
+
+// GitHub Actions supplies an empty string for an unset environment variable.
+// Run the deploy step with a stand-in for bunx to inspect the child process's environment.
+for (const step of [brain, cloud]) {
+    assert.equal(
+        step.env.SERVERLESS_CACHE_INSTANCE_SIZE,
+        '${{ vars.SERVERLESS_CACHE_INSTANCE_SIZE }}'
+    );
+    const run = step.run
+        .replace('${{ vars.SERVERLESS_STAGE }}', 'dev')
+        .replace('${{ vars.SERVERLESS_REGION }}', 'us-east-1');
+
+    for (const [override, expected] of [
+        [undefined, '<unset>'],
+        ['', '<unset>'],
+        ['cache.t3.medium', 'cache.t3.medium'],
+    ]) {
+        const stub = `bunx() { node -p 'process.env.SERVERLESS_CACHE_INSTANCE_SIZE ?? "<unset>"'; }`;
+        const result = spawnSync('bash', ['-e', '-c', `${stub}\n${run}`], {
+            env: { ...process.env, SERVERLESS_CACHE_INSTANCE_SIZE: override },
+            encoding: 'utf8',
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.stdout.trim(), expected, step.name);
+    }
+}
 
 // Both jobs gain the bundle pointer (passed through as a GitHub var, like lca-api).
 assert.equal(brain.env.RUNTIME_SECRETS_ID, '${{ vars.RUNTIME_SECRETS_ID }}');
@@ -622,6 +677,10 @@ const serviceConfigContract = ({
                         '${construct:notifications-queue.queueUrl}'
                     );
                     assert.equal(provider.INBOX_QUEUE_URL, '${construct:inbox-queue.queueUrl}');
+                    assert.equal(
+                        provider.CAMPAIGN_QUEUE_URL,
+                        '${construct:campaign-queue.queueUrl}'
+                    );
                 }
                 // Resolve CF intrinsic infra references to realistic synthetic deployed lengths.
                 for (const key of infraKeys)
@@ -683,7 +742,7 @@ const serviceConfigContract = ({
 // Brain Lambda provider fallback credentials (the deploy env secrets above), plus the
 // CF-intrinsic infra keys (Redis + serverless-lift queue URLs) that resolve at deploy time.
 // Brain shares one execution role, so RUNTIME_SECRETS_ID plus every credential fallback sit
-// on the provider. Infra includes Redis and the two serverless-lift queue URLs. The fallback
+// on the provider. Infra includes Redis and the three serverless-lift queue URLs. The fallback
 // set is brain-service/serverless.function-env.cjs's PROVIDER_SECRETS — the only values that
 // drop out once the bundle is selected.
 serviceConfigContract({
@@ -699,6 +758,8 @@ serviceConfigContract({
         'REDIS_PORT',
         'NOTIFICATIONS_QUEUE_URL',
         'INBOX_QUEUE_URL',
+        'CAMPAIGN_QUEUE_URL',
+        'READABLE_DELIVERY_KMS_KEY_ARN',
         'GIT_SHA',
     ],
     fallback: [
@@ -719,6 +780,7 @@ serviceConfigContract({
         'NOTIFICATIONS_SERVICE_WEBHOOK_URL',
         'LOGIN_PROVIDER_DID',
         'APP_STORE_ADMIN_PROFILE_IDS',
+        'CAMPAIGN_ADMIN_PROFILE_IDS',
     ],
     lengths: {
         LAMBDA_STAGE: 10,
@@ -728,6 +790,8 @@ serviceConfigContract({
         REDIS_PORT: 4,
         NOTIFICATIONS_QUEUE_URL: 120,
         INBOX_QUEUE_URL: 120,
+        CAMPAIGN_QUEUE_URL: 120,
+        READABLE_DELIVERY_KMS_KEY_ARN: 120,
         RUNTIME_SECRETS_ID: 90,
         GIT_SHA: 40,
         SEED: 64,
@@ -744,6 +808,7 @@ serviceConfigContract({
         SMART_RESUME_CONTRACT_URI: 80,
         LOGIN_PROVIDER_DID: 80,
         APP_STORE_ADMIN_PROFILE_IDS: 200,
+        CAMPAIGN_ADMIN_PROFILE_IDS: 200,
         SKILL_EMBEDDING_GOOGLE_API_KEY: 48,
         POSTHOG_API_KEY: 48,
         SENTRY_DSN: 100,
@@ -827,6 +892,60 @@ assertDefaultRoleRuntimeGrant({
     secretPrefix: 'brain-service',
     requireQueueConstructs: true,
 });
+
+// LC-2206: brain's default role may invoke only the reviewed Nova 2 embeddings foundation model
+// in us-east-1 (SigV4). No wildcard model, other Region, or Bedrock API-key permission.
+{
+    const brainService = yaml.load(
+        fs.readFileSync(
+            path.join(root, 'services/learn-card-network/brain-service/serverless.yml'),
+            'utf8'
+        )
+    );
+    const brainStatements = brainService.provider.iam.role.statements;
+    const bedrockGrants = brainStatements.filter(statement =>
+        [statement.Action].flat().some(action => String(action).startsWith('bedrock:'))
+    );
+    assert.deepEqual(bedrockGrants, [
+        {
+            Sid: 'SkillEmbeddingNova2Invoke',
+            Effect: 'Allow',
+            Action: 'bedrock:InvokeModel',
+            Resource: {
+                'Fn::Sub':
+                    'arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/amazon.nova-2-multimodal-embeddings-v1:0',
+            },
+        },
+    ]);
+}
+
+// LC-2206 rollout: every deployed brain stage writes Nova vectors (Bedrock enabled) but keeps
+// semantic search on the legacy Google index until SKILL_EMBEDDING_BEDROCK_READ_ENABLED is
+// flipped after the backfill and quality check. Flipping it back to "false" is the rollback.
+for (const stageFile of [
+    'config.dev.json',
+    'config.production.json',
+    'config.scouts.dev.json',
+    'config.scouts.production.json',
+]) {
+    const config = JSON.parse(
+        fs.readFileSync(
+            path.join(root, 'services/learn-card-network/brain-service/config', stageFile),
+            'utf8'
+        )
+    );
+    assert.equal(config.SKILL_EMBEDDING_BEDROCK_ENABLED, 'true', `brain ${stageFile} Nova writes`);
+    assert.equal(
+        config.SKILL_EMBEDDING_BEDROCK_READ_ENABLED,
+        'false',
+        `brain ${stageFile} Nova reads stay off until the read flag is flipped`
+    );
+    assert.equal(
+        config.SKILL_EMBEDDING_GOOGLE_MODEL,
+        'gemini-embedding-001',
+        `brain ${stageFile} legacy read model`
+    );
+}
 assertDefaultRoleRuntimeGrant({
     dir: path.join(root, 'services/learn-card-network/learn-cloud-service'),
     secretPrefix: 'learn-cloud-service',
@@ -883,3 +1002,5 @@ assert(
 console.log(
     `${workflows.size} workflows parsed strictly; deploy env preservation, lca-api/brain/learn-cloud stage-config removal, and Keycloak preflight routing passed.`
 );
+
+require('./test-lca-node24.test.cjs');

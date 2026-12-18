@@ -9,7 +9,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import useAutosave from '../../hooks/useAutosave';
 import RecoveryPrompt from '../../components/common/RecoveryPrompt';
 
-import { IonDatetime, IonInput, IonLabel, IonSpinner, IonTextarea, IonToggle } from '@ionic/react';
+import AppDatetime from 'learn-card-base/ui/datetime/AppDatetime';
+import { AppLabel } from 'learn-card-base/ui/list';
+import { AppInput } from 'learn-card-base/ui/controls/AppInput';
+import { AppTextarea } from 'learn-card-base/ui/controls/AppTextarea';
+import { AppToggle } from 'learn-card-base/ui/controls/AppToggle';
 import ContractTypeTabs from './ContractTypeTabs';
 import FullScreenGameFlow from '../consentFlow/GameFlow/FullScreenGameFlow';
 import AdminManagedBoostRow from './AdminManagedBoostRow';
@@ -45,6 +49,7 @@ import { IMAGE_MIME_TYPES } from 'learn-card-base/filestack/constants/filestack'
 import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
 
 import useTheme from '../../theme/hooks/useTheme';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 export enum ContractType {
     classic = 'Classic', // regular ConsentFlow modal
@@ -253,40 +258,32 @@ const CreateContractModal: React.FC<CreateContractModalProps> = ({
                 writers,
             });
 
-            // Add autoboosts from other issuers
+            // Configure boosts from other issuers through each issuer's delegated wallet.
             const pk =
                 currentUserStore.get.currentUserPK() ||
                 currentUserStore?.get?.currentUser()?.privateKey;
-
-            // Group auto-boost URIs by issuer DID for more efficient processing
             const urisByIssuerDid = autoboostUrisFromOtherUsers.reduce<Record<string, string[]>>(
                 (acc, uri) => {
                     const issuer = autoBoostIssuers[uri];
-                    if (!acc[issuer.did]) {
-                        acc[issuer.did] = [];
-                    }
-                    acc[issuer.did].push(uri);
+                    (acc[issuer.did] ??= []).push(uri);
                     return acc;
                 },
                 {}
             );
-
-            // Process each issuer's URIs in a single batch
-            await Promise.all(
-                Object.entries(urisByIssuerDid).map(async ([did, uris]) => {
-                    const otherUserWallet = await getBespokeLearnCard(pk!, did);
-                    const { signingAuthority: sa } =
-                        await getRegisteredSigningAuthority(otherUserWallet);
-
-                    await otherUserWallet.invoke.addAutoBoostsToContract(
+            for (const [did, uris] of Object.entries(urisByIssuerDid)) {
+                const otherUserWallet = await getBespokeLearnCard(pk!, did);
+                const { signingAuthority: sa } =
+                    await getRegisteredSigningAuthority(otherUserWallet);
+                await otherUserWallet.invoke
+                    .getLCNClient()
+                    .contracts.addAutoBoostsToContract.mutate({
                         contractUri,
-                        uris.map(uri => ({
+                        autoboosts: uris.map(uri => ({
                             boostUri: uri,
                             signingAuthority: { name: sa?.name, endpoint: sa?.endpoint },
-                        }))
-                    );
-                })
-            );
+                        })),
+                    });
+            }
 
             onSuccess?.(contractUri);
 
@@ -360,7 +357,7 @@ const CreateContractModal: React.FC<CreateContractModalProps> = ({
 
             setTimeout(() => {
                 const handleRecover = () => {
-                    setContract(recoveredState as any);
+                    setContract(recoveredState);
                     setAutoBoostUris(recoveredAutoBoostUris ?? []);
                     clearRecoveredState();
                     closeModal();
@@ -436,7 +433,7 @@ const CreateContractModal: React.FC<CreateContractModalProps> = ({
     const presentExpiresAtDatePicker = () => {
         newModal(
             <div className="w-full h-full transparent flex items-center justify-center">
-                <IonDatetime
+                <AppDatetime
                     onIonChange={e => {
                         updateSlice('expiresAt', moment(e.detail.value).toISOString());
                         closeModal();
@@ -494,7 +491,7 @@ const CreateContractModal: React.FC<CreateContractModalProps> = ({
                                 />
                                 {imageUploading && (
                                     <div className="user-image-upload-inprogress absolute flex h-[70px] min-h-[70px] w-[70px] min-w-[70px] items-center justify-center overflow-hidden rounded-full border-2 border-solid border-white text-xl font-medium text-whiteborder-white">
-                                        <IonSpinner
+                                        <AppSpinner
                                             name="crescent"
                                             color="dark"
                                             className="scale-[1.75]"
@@ -511,61 +508,62 @@ const CreateContractModal: React.FC<CreateContractModalProps> = ({
                             </button>
                         </div>
 
-                        <IonInput
+                        <AppInput
                             className="bg-grayscale-100 text-grayscale-800 rounded-[15px] font-medium tracking-widest text-base ion-padding"
-                            onIonInput={e => updateSlice('name', e.detail.value)}
+                            onValueInput={value => updateSlice('name', value)}
                             value={contract.name}
                             type="text"
                             placeholder="*Contract Name"
                         />
 
-                        <IonInput
+                        <AppInput
                             className="bg-grayscale-100 text-grayscale-800 rounded-[15px] font-medium tracking-widest text-base ion-padding"
-                            onIonInput={e => updateSlice('subtitle', e.detail.value)}
+                            onValueInput={value => updateSlice('subtitle', value)}
                             value={contract.subtitle}
                             type="text"
                             placeholder="Subtitle"
                         />
 
-                        <IonTextarea
+                        <AppTextarea
                             value={contract.description}
-                            onIonInput={e => updateSlice('description', e.detail.value!)}
+                            onValueInput={value => updateSlice('description', value)}
                             placeholder="Describe your contract"
                             rows={6}
                             className="pl-3 pr-2 font-medium tracking-widest bg-grayscale-100 text-grayscale-800 rounded-[15px]"
                         />
 
-                        <IonInput
+                        <AppInput
                             className="bg-grayscale-100 text-grayscale-800 rounded-[15px] font-medium tracking-widest text-base ion-padding"
-                            onIonInput={e => updateSlice('reasonForAccessing', e.detail.value)}
+                            onValueInput={value => updateSlice('reasonForAccessing', value)}
                             value={contract.reasonForAccessing}
                             type="text"
                             placeholder="Reason for accessing"
                         />
 
-                        <IonInput
+                        <AppInput
                             className="bg-grayscale-100 text-grayscale-800 rounded-[15px] font-medium tracking-widest text-base ion-padding"
-                            onIonInput={e => updateSlice('redirectUrl', e.detail.value)}
+                            onValueInput={value => updateSlice('redirectUrl', value)}
                             value={contract.redirectUrl}
                             type="text"
                             placeholder={`Redirect URL${isGameFlow ? '*' : ''}`}
                             title="URL to redirect users to after they consent to the contract."
                         />
 
-                        <IonInput
+                        <AppInput
                             className={`bg-grayscale-100 text-grayscale-800 rounded-[15px] font-medium tracking-widest text-base ion-padding ${
                                 expiresAtError ? 'border-red-mastercard border border-solid' : ''
                             }`}
-                            onIonInput={e => updateSlice('expiresAt', e.detail.value)}
+                            onValueInput={value => updateSlice('expiresAt', value)}
                             value={contract.expiresAt}
                             type="text"
                             placeholder="Expires At (ISO String)"
                             title="Expiration date for the contract. After this date you will no longer be able to read data from users who have consented to this contract or write data to their wallet."
-                        >
-                            <button onClick={presentExpiresAtDatePicker} type="button" slot="end">
-                                <Calendar className="w-[30px] text-grayscale-700" />
-                            </button>
-                        </IonInput>
+                            end={
+                                <button onClick={presentExpiresAtDatePicker} type="button">
+                                    <Calendar className="w-[30px] text-grayscale-700" />
+                                </button>
+                            }
+                        />
                         {expiresAtError && (
                             <p className="text-red-mastercard text-sm">{expiresAtError}</p>
                         )}
@@ -583,13 +581,13 @@ const CreateContractModal: React.FC<CreateContractModalProps> = ({
 
                         {!isFrontDoorCred && (
                             <div className="flex gap-[10px] items-center">
-                                <IonLabel
+                                <AppLabel
                                     className="font-medium text-base text-grayscale-800 font-notoSans tracking-wide"
                                     title="If this contract is (potentially) intended for minors. Triggers a flow where users are asked to get a guardian/adult when viewing the contract."
                                 >
                                     Needs Guardian Consent (GameFlow)
-                                </IonLabel>
-                                <IonToggle
+                                </AppLabel>
+                                <AppToggle
                                     mode="ios"
                                     color="emerald-700"
                                     onClick={() =>
@@ -659,7 +657,7 @@ const CreateContractModal: React.FC<CreateContractModalProps> = ({
                                         - Anonymize
                                     </span>
                                 </h3>
-                                <IonToggle
+                                <AppToggle
                                     mode="ios"
                                     color="emerald-700"
                                     onClick={() =>
@@ -673,8 +671,7 @@ const CreateContractModal: React.FC<CreateContractModalProps> = ({
                                 <h4>Credentials</h4>
                                 <ContractCategoryMultiSelect
                                     values={contract.contract.read.credentials.categories}
-                                    onChange={updateReadCredentials('categories') as any}
-                                    setContract={setContract}
+                                    onChange={updateReadCredentials('categories')}
                                     mode="read"
                                     categoryTitleOverrides={categoryTitleOverrides}
                                 />
@@ -690,7 +687,7 @@ const CreateContractModal: React.FC<CreateContractModalProps> = ({
 
                                 <MultiTextInput
                                     values={contract.contract.read.personal}
-                                    onChange={updateRead('personal') as any}
+                                    onChange={updateRead('personal')}
                                     buttonText="New Personal Info"
                                     style="admin-dashboard"
                                 />
@@ -704,8 +701,7 @@ const CreateContractModal: React.FC<CreateContractModalProps> = ({
                                 <h4>Credentials</h4>
                                 <ContractCategoryMultiSelect
                                     values={contract.contract.write.credentials.categories}
-                                    setContract={setContract}
-                                    onChange={updateWriteCredentials('categories') as any}
+                                    onChange={updateWriteCredentials('categories')}
                                     mode="write"
                                     hideVerifiableDataOnWrite
                                     categoryTitleOverrides={categoryTitleOverrides}
@@ -716,7 +712,7 @@ const CreateContractModal: React.FC<CreateContractModalProps> = ({
                             <h4>Custom Fields</h4>
                             <MultiTextInput
                                 values={contract.contract.write.personal}
-                                onChange={updateWrite('personal') as any}
+                                onChange={updateWrite('personal')}
                                 buttonText="New Personal Info"
                                 style="admin-dashboard"
                             />

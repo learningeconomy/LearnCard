@@ -1,4 +1,24 @@
 {
+    "credentialCollection": {
+        "searchIncomplete": "Search incomplete. Found so far: {{count}}.",
+        "searching": "Searching… Found so far: {{count}}.",
+        "loadError": "Credentials loaded: {{count}}. The collection is incomplete.",
+        "loadErrorEmpty": "Could not load credentials. The collection is incomplete.",
+        "retrying": "Retrying…",
+        "retry": "Retry loading credentials",
+        "loadingEarned": "Loading earned credentials",
+        "initialError": "Credentials could not be loaded. Try again.",
+        "loadingCredentials": "Loading credentials…",
+        "recentIncomplete": "Some recent credentials could not be loaded. These results are incomplete.",
+        "recentError": "Recent credentials could not be loaded.",
+        "loadingRecent": "Loading recent credentials…",
+        "retryRecent": "Retry recent credentials",
+        "totalsAria": "Credential totals",
+        "totals": "Credentials: {{credentials}} · Skills: {{skills}}",
+        "totalsError": "Credential totals could not be loaded.",
+        "counting": "Counting credentials…",
+        "retryTotals": "Retry credential totals"
+    },
     "common": {
         "share": "Share",
         "open": "Open",
@@ -220,6 +240,22 @@
         }
     },
     "base": {
+        "inAppMessages": {
+            "skip": "Skip",
+            "tourProgress": "{{current}} of {{total}}",
+            "next": "Next",
+            "previous": "Previous",
+            "done": "Done",
+            "progress": "Story progress",
+            "error": "Something went wrong. Please try again.",
+            "retry": "Try Again",
+            "loading": "Loading…",
+            "opening": "Opening…",
+            "checking": "Checking…",
+            "downloading": "Downloading… {{progress}}%",
+            "installing": "Installing…",
+            "upToDate": "You're on the latest version."
+        },
         "verification": {
             "selfIssued": "Self Issued",
             "trustedIssuer": "Trusted Issuer",
@@ -270,6 +306,7 @@
             }
         },
         "credential": {
+            "moreOptions": "More options",
             "about": "About",
             "criteria": "Criteria",
             "alignments": "Alignments",
@@ -345,6 +382,7 @@
         "usernamePlaceholder": "Username",
         "sendLoginCode": "Send Login Code",
         "sendCode": "Send Code",
+        "verificationCode": "Verification code",
         "youreAllSetTitle": "You're all set!",
         "signInWithAccess": "Sign in with <0>{{name}}</0> to access your account.",
         "signInBelowAccess": "Now just sign in below to access your account.",

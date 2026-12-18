@@ -56,4 +56,56 @@ export const enforceRateLimits = async (windows: RateLimitWindow[]): Promise<voi
     }
 };
 
+// Check the admission marker and debit the fixed window in one Redis operation. A
+// lost response or concurrent confirmation can reuse the same admission safely.
+const DEBIT_ONCE = `
+if redis.call('EXISTS', KEYS[2]) == 1 then return 1 end
+local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+if count >= tonumber(ARGV[1]) then return 0 end
+redis.call('INCR', KEYS[1])
+if redis.call('TTL', KEYS[1]) < 0 then
+    redis.call('EXPIRE', KEYS[1], ARGV[2])
+end
+redis.call('SET', KEYS[2], '1', 'EX', ARGV[3])
+return 1
+`;
+
+export const enforceRateLimitOnce = async (
+    { key, limit, windowSeconds, description }: RateLimitWindow,
+    requestId: string,
+    retrySeconds: number
+): Promise<void> => {
+    let allowed: unknown;
+    try {
+        allowed = await (cache.redis ?? cache.node).eval(
+            DEBIT_ONCE,
+            2,
+            key,
+            `${key}:admitted:${requestId}`,
+            limit,
+            windowSeconds,
+            retrySeconds
+        );
+    } catch (cause) {
+        throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: 'Rate limiting service unavailable',
+            cause,
+        });
+    }
+
+    if (allowed === 0) {
+        throw new TRPCError({
+            code: 'TOO_MANY_REQUESTS',
+            message: `Rate limit exceeded: ${description}`,
+        });
+    }
+    if (allowed !== 1) {
+        throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: 'Rate limiting service unavailable',
+        });
+    }
+};
+
 export default enforceRateLimits;

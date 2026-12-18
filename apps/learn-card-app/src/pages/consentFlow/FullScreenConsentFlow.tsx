@@ -1,6 +1,9 @@
-import React, { useState } from 'react';
-import { useHistory, useLocation } from 'react-router-dom';
+import React, { useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import queryString from 'query-string';
+import { useQueryClient } from '@tanstack/react-query';
+import { allowHcpFromTerms } from 'learn-card-base/hcp/allowFromTerms';
+import type { GrantDuration } from 'learn-card-base/hcp/grantDuration';
 
 import {
     isAlreadyConsentedError,
@@ -23,9 +26,17 @@ import { useGuardianGate } from '../../hooks/useGuardianGate';
 import ConsentFlowConnecting from './ConsentFlowConnecting';
 import ConsentFlowConfirmation from './ConsentFlowConfirmation';
 import ConsentFlowGetAnAdultPrompt from './ConsentFlowGetAnAdult';
+import { hasHcpSection } from './hcpTerms';
+import type { OAuthClientInfo } from './OAuthClientNotice';
+import { namedHcpApp } from './hcpNamedApp';
 import AiPassportAppProfileConnectedView from '../../components/ai-passport-apps/AiPassportAppProfileConnectedView/AiPassportAppProfileConnectedView';
 
-import { ConsentFlowContractDetails, ConsentFlowTerms, LCNProfile } from '@learncard/types';
+import {
+    CONTRACT_APPROVAL_REQUIRED,
+    type ConsentFlowContractDetails,
+    type ConsentFlowTerms,
+    type LCNProfile,
+} from '@learncard/types';
 import * as m from '../../paraglide/messages.js';
 import {
     AiPassportReauthenticationRequired,
@@ -62,6 +73,20 @@ type FullScreenConsentFlowProps = {
     /** Revalidate an accepted invitation when finishing its saved publication. */
     beforePublicationRetry?: () => Promise<void>;
     expectedRequestId?: string;
+    /** LC-2421: grant HCP access to only this agent DID, when a link picked one. */
+    hcpClient?: string | null;
+    /**
+     * LC-2421 review: opened from `/hcp/connect?contract=`. In the existing-terms view,
+     * offer Connect to the named app when it has no active grant.
+     */
+    hcpConnect?: boolean;
+    /**
+     * LC-2461: an MCP sign-in for a contract the person already accepted. Continue issues
+     * the grant from their saved terms (to `hcpClient`), then calls successCallback.
+     */
+    continueAfterConsent?: boolean;
+    /** LC-2461: the MCP host signing in; its checked and unchecked details show before Accept. */
+    oauthClient?: OAuthClientInfo;
     onCloseCallback?: () => void;
     onBackCallback?: () => void;
 };
@@ -82,15 +107,20 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
     beforeSubmit,
     beforePublicationRetry,
     expectedRequestId,
+    hcpClient,
+    hcpConnect = false,
+    continueAfterConsent = false,
+    oauthClient,
     onCloseCallback,
     onBackCallback,
 }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
+    const queryClient = useQueryClient();
     const location = useLocation();
     const { initWallet } = useWallet();
     const [refreshedContract, setRefreshedContract] = useState<ConsentFlowContractDetails>();
     const contractDetails =
-        refreshedContract?.uri === initialContractDetails?.uri
+        refreshedContract && refreshedContract.uri === initialContractDetails?.uri
             ? refreshedContract
             : initialContractDetails;
     const { presentToast } = useToast();
@@ -153,6 +183,24 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
         recipientToken as string // For SmartResume only
     );
     const { refetch: fetchNewContractCredentials } = useSyncConsentFlow();
+
+    /**
+     * LC-2421: the person's terms are the source of truth for HCP access, so the grants
+     * are issued from them after consent. Also run when the terms already exist, so a
+     * retry after a failed grant finishes the job. LC-2462: for the length picked on the
+     * confirmation (Accept or Continue), kept in a ref because the already-consented retry
+     * in handleSubmit issues the grant too.
+     */
+    const hcpDuration = useRef<GrantDuration | undefined>(undefined);
+    const allowHcp = async () => {
+        if (!contractDetails || !hasHcpSection(contractDetails.contract)) return;
+        await allowHcpFromTerms(await initWallet(), {
+            contractUri: contractDetails.uri,
+            client: hcpClient,
+            duration: hcpDuration.current,
+        });
+        void queryClient.invalidateQueries({ queryKey: ['hcp'] });
+    };
 
     const handleSubmit = async (
         submit: (beforeSubmit: () => Promise<void>) => ReturnType<typeof consentToContract>,
@@ -230,7 +278,7 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
                         window.location.href = externalDestination;
                         return;
                     }
-                    if (typeof returnTo === 'string' && returnTo) history.push(returnTo);
+                    if (typeof returnTo === 'string' && returnTo) navigate(returnTo);
                 }
 
                 if (childInsightsProfile && isSwitchedProfile) {
@@ -258,6 +306,16 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
             const isAlreadyConsented = isAlreadyConsentedError(e);
 
             if (isAlreadyConsented) {
+                try {
+                    await allowHcp();
+                } catch {
+                    presentToast(m['error.generic'](), {
+                        type: ToastTypeEnum.Error,
+                        hasDismissButton: true,
+                    });
+                    setStep(ConsentFlowStep.confirmation);
+                    return;
+                }
                 successCallback?.();
 
                 if (isInlineInsightsRequest) {
@@ -289,7 +347,18 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
                 setStep(ConsentFlowStep.confirmation);
                 return;
             }
-
+            const isApprovalUpdateRequired =
+                data &&
+                typeof data === 'object' &&
+                'code' in data &&
+                data.code === 'FORBIDDEN' &&
+                'reason' in data &&
+                data.reason === CONTRACT_APPROVAL_REQUIRED;
+            if (isApprovalUpdateRequired && contractDetails?.uri) {
+                closeAllModals();
+                navigate(`/consent-flow/review?uri=${encodeURIComponent(contractDetails.uri)}`);
+                return;
+            }
             const isGuardianApprovalRequired =
                 data &&
                 typeof data === 'object' &&
@@ -313,17 +382,60 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
 
     const handleAccept = (
         terms: ConsentFlowTerms,
-        shareDuration: { oneTimeShare: boolean; customDuration: string }
-    ) =>
-        handleSubmit(beforeSubmit =>
-            consentToContract({
+        shareDuration: { oneTimeShare: boolean; customDuration: string },
+        pickedHcpDuration?: GrantDuration
+    ) => {
+        hcpDuration.current = pickedHcpDuration;
+        return handleSubmit(async beforeSubmit => {
+            const result = await consentToContract({
                 terms,
                 expiresAt: shareDuration.customDuration,
                 oneTime: shareDuration.oneTimeShare,
                 expectedRequestId,
                 beforeSubmit,
-            })
-        );
+            });
+            await allowHcp();
+            return result;
+        });
+    };
+
+    /**
+     * LC-2461: reconnecting issues a grant, so it runs the same parental-consent and
+     * guardian gates as `handleSubmit`. The server refuses it without them too.
+     */
+    const handleContinue = async (pickedHcpDuration: GrantDuration) => {
+        hcpDuration.current = pickedHcpDuration;
+        const { prompted } = await gate();
+        if (prompted) return;
+
+        let granted = false;
+        try {
+            await guardedAction(async () => {
+                setStep(ConsentFlowStep.connecting);
+                try {
+                    await allowHcp();
+                } catch {
+                    presentToast(m['hcp.error.allow'](), {
+                        type: ToastTypeEnum.Error,
+                        hasDismissButton: true,
+                    });
+                    setStep(ConsentFlowStep.confirmation);
+                    return;
+                }
+                granted = true;
+            });
+        } catch {
+            presentToast(m['error.generic'](), {
+                type: ToastTypeEnum.Error,
+                hasDismissButton: true,
+            });
+            setStep(ConsentFlowStep.confirmation);
+            return;
+        }
+        if (!granted) return;
+        successCallback?.();
+        if (shouldCloseAllModals) closeAllModals();
+    };
 
     const handleNextStep = async () => {
         if (step === ConsentFlowStep.getAnAdult) {
@@ -355,8 +467,17 @@ const FullScreenConsentFlow: React.FC<FullScreenConsentFlowProps> = ({
                 contractDetails={contractDetails}
                 app={app}
                 handleAccept={handleAccept}
+                onContinue={
+                    continueAfterConsent ? picked => void handleContinue(picked) : undefined
+                }
+                oauthClient={oauthClient}
                 isPreview={isPreview}
                 isPostConsent={isPostConsent || isPostConsentLocal}
+                hcpConnectClient={
+                    hcpConnect
+                        ? namedHcpApp(hcpClient, contractDetails?.contract.hcp?.agents)
+                        : undefined
+                }
                 hideProfileButton={hideProfileButton}
                 insightsProfile={
                     typeof insightsProfile === 'string' ? _insightsProfile : insightsProfile

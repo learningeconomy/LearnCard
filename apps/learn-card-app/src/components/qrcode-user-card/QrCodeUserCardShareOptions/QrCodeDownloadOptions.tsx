@@ -11,7 +11,7 @@ import { getAppBaseUrl } from '../../../config/bootstrapTenantConfig';
 import { useJoinLCNetworkModal } from '../../../components/network-prompts/hooks/useJoinLCNetworkModal';
 import * as m from '../../../paraglide/messages.js';
 
-import { IonSpinner } from '@ionic/react';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 import { QrCodeDownloadOptionsEnum, userQrCodeDownloadOptions } from './user-share-options.helpers';
 
 const APP_ALBUM_NAME = 'LearnCard';
@@ -204,6 +204,7 @@ const QrCodeUserCardShareOptions: React.FC<{
             return;
         }
 
+        // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- existing expression; rewriting it changes evaluation
         option === QrCodeDownloadOptionsEnum.saveToPhotos ? savePng() : savePdf();
     };
 
@@ -234,21 +235,21 @@ const QrCodeUserCardShareOptions: React.FC<{
                                 ? m['scanner.saveToPhotos']()
                                 : m['scanner.saveAsPhoto']()
                             : Capacitor.isNativePlatform()
-                            ? m['scanner.saveToFiles']()
-                            : m['scanner.saveAsFile']();
+                              ? m['scanner.saveToFiles']()
+                              : m['scanner.saveAsFile']();
                     let icon = <option.icon className="w-[35px] mr-2" />;
 
                     if (isSavingPng && option.type === QrCodeDownloadOptionsEnum.saveToPhotos) {
                         text = m['scanner.processing']();
                         icon = (
-                            <IonSpinner name="crescent" color="dark" className="scale-[1] mr-1" />
+                            <AppSpinner name="crescent" color="dark" className="scale-[1] mr-1" />
                         );
                     }
 
                     if (isSavingPdf && option.type === QrCodeDownloadOptionsEnum.saveToFiles) {
                         text = m['scanner.processing']();
                         icon = (
-                            <IonSpinner name="crescent" color="dark" className="scale-[1] mr-1" />
+                            <AppSpinner name="crescent" color="dark" className="scale-[1] mr-1" />
                         );
                     }
 

@@ -19,6 +19,7 @@ import {
 
 import { useWallet, useToast, ToastTypeEnum, useConfirmation } from 'learn-card-base';
 
+import { API_TOKEN_SCOPES } from '../../../../helpers/apiTokenScopes';
 import * as m from '../../../../paraglide/messages.js';
 
 import { TransP } from '../../../../i18n/TransP';
@@ -45,13 +46,18 @@ type AuthGrant = {
 const getScopeOptions = () => [
     {
         label: m['developerPortal.guides.consentFlow.apiSetupStep.fullAccess'](),
-        value: '*:*',
+        value: API_TOKEN_SCOPES.full,
         description: m['developerPortal.guides.consentFlow.apiSetupStep.fullAccessDesc'](),
     },
     {
         label: m['developerPortal.guides.consentFlow.apiSetupStep.credentialsOnly'](),
-        value: 'credential:* presentation:*',
+        value: API_TOKEN_SCOPES.credentialsOnly,
         description: m['developerPortal.guides.consentFlow.apiSetupStep.credentialsOnlyDesc'](),
+    },
+    {
+        label: m['apiTokenScopes.referrer'](),
+        value: API_TOKEN_SCOPES.referrer,
+        description: m['apiTokenScopes.referrerDescription'](),
     },
 ];
 
@@ -287,7 +293,9 @@ app.get('/api/learncard/callback', async (req, res) => {
                     <TransP
                         m={m['developerPortal.guides.consentFlow.redirectHandlerStep.step2Hint']}
                         components={[
+                            // eslint-disable-next-line react/jsx-key -- existing keyless list; picking keys changes React reconciliation, out of scope here
                             <code className="bg-gray-100 px-1.5 py-0.5 rounded-sm" />,
+                            // eslint-disable-next-line react/jsx-key -- existing keyless list; picking keys changes React reconciliation, out of scope here
                             <code className="bg-gray-100 px-1.5 py-0.5 rounded-sm" />,
                         ]}
                     />
@@ -768,6 +776,7 @@ const SendCredentialsStep: React.FC<{
                     <TransP
                         m={m['developerPortal.guides.consentFlow.sendCredentialsStep.step2Desc']}
                         components={[
+                            // eslint-disable-next-line react/jsx-key -- existing keyless list; picking keys changes React reconciliation, out of scope here
                             <code className="bg-gray-100 px-1.5 py-0.5 rounded-sm text-xs" />,
                         ]}
                     />
@@ -884,6 +893,7 @@ log.info('User consent records:', userConsentData.records);`,
                                             'developerPortal.guides.consentFlow.sendCredentialsStep.tip2'
                                         ]
                                     }
+                                    // eslint-disable-next-line react/jsx-key -- existing keyless list; picking keys changes React reconciliation, out of scope here
                                     components={[<code className="bg-amber-100 px-1 rounded-sm" />]}
                                 />
                             </li>
@@ -907,8 +917,7 @@ log.info('User consent records:', userConsentData.records);`,
 
                 <button
                     onClick={onComplete}
-                    disabled={templates.length === 0}
-                    className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-indigo-500 text-white rounded-xl font-medium hover:bg-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-indigo-500 text-white rounded-xl font-medium hover:bg-indigo-600 transition-colors"
                 >
                     {m['developerPortal.guides.consentFlow.sendCredentialsStep.continueButton']()}
                     <ArrowRight className="w-4 h-4" />
@@ -1215,6 +1224,7 @@ const ConsentFlowGuide: React.FC<GuideProps> = ({ selectedIntegration }) => {
 
     // Allow navigating to current step, any completed step, or any earlier step.
     // Forward navigation requires all previous steps to be complete.
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- existing conditional hook call; restructuring it changes render behavior
     const canNavigateToStep = useCallback(
         (index: number) => {
             if (index === guideState.currentStep) return true;
@@ -1297,7 +1307,9 @@ const ConsentFlowGuide: React.FC<GuideProps> = ({ selectedIntegration }) => {
                         m['developerPortal.guides.consentFlow.goLive.completedItems0'](),
                         m['developerPortal.guides.consentFlow.goLive.completedItems1'](),
                         m['developerPortal.guides.consentFlow.goLive.completedItems2'](),
-                        m['developerPortal.guides.consentFlow.goLive.completedItems3'](),
+                        ...(templates.length > 0
+                            ? [m['developerPortal.guides.consentFlow.goLive.completedItems3']()]
+                            : []),
                         m['developerPortal.guides.consentFlow.goLive.completedItems4'](),
                     ]}
                     title={m['developerPortal.guides.consentFlow.goLive.title']()}

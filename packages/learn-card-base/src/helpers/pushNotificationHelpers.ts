@@ -1,6 +1,11 @@
 import { ActionPerformed, PushNotificationSchema } from '@capacitor/push-notifications';
-import { LCNNotification, LCNNotificationTypeEnumValidator } from '@learncard/types';
-import { RouteComponentProps } from 'react-router-dom';
+import {
+    LCNNotification,
+    LCNNotificationTypeEnumValidator,
+    RecognitionBatchIdValidator,
+    RecognitionDraftReceiptValidator,
+} from '@learncard/types';
+import type { NavigateFunction } from 'react-router';
 
 import { getLogger } from '../logging/logger';
 
@@ -24,14 +29,38 @@ export const resolveNotificationRoute = (notification: LCNNotification): string 
     const { type } = notification;
 
     switch (type) {
+        case LCNNotificationTypeEnumValidator.enum.ANNOUNCEMENT: {
+            const id = notification.data?.metadata?.campaignId;
+            return notification.data?.metadata?.campaignHasInApp === true &&
+                typeof id === 'string' &&
+                id.trim().length > 0
+                ? `/m/${encodeURIComponent(id)}`
+                : '/notifications';
+        }
         case LCNNotificationTypeEnumValidator.enum.CONNECTION_REQUEST:
             return '/notifications';
         case LCNNotificationTypeEnumValidator.enum.CONNECTION_ACCEPTED:
             return '/contacts';
+        case LCNNotificationTypeEnumValidator.enum.CONSENT_FLOW_CONTRACT_UPDATED:
+            return resolveConsentFlowContractUpdateRoute(notification);
         case LCNNotificationTypeEnumValidator.enum.CREDENTIAL_REFRESHED:
             return resolveCredentialRefreshRoute(notification);
+        case LCNNotificationTypeEnumValidator.enum.RECOGNITION_REVIEW_PENDING:
+        case LCNNotificationTypeEnumValidator.enum.RECOGNITION_AUTOMATIC_APPROVALS: {
+            const id = RecognitionBatchIdValidator.shape.batchId.safeParse(
+                notification.data?.metadata?.recognitionBatchId
+            );
+            return id.success ? `/recognition/review/${id.data}` : '/notifications';
+        }
+        case LCNNotificationTypeEnumValidator.enum.RECOGNITION_CLAIM_READY: {
+            const id = RecognitionDraftReceiptValidator.shape.draftId.safeParse(
+                notification.data?.metadata?.recognitionDraftId
+            );
+            return id.success ? `/recognition/claim/${id.data}` : '/notifications';
+        }
         case LCNNotificationTypeEnumValidator.enum.BOOST_RECEIVED:
         case LCNNotificationTypeEnumValidator.enum.CREDENTIAL_RECEIVED:
+        case LCNNotificationTypeEnumValidator.enum.CREDENTIAL_SUGGESTED:
             return `/notifications?uri=${notification?.data?.vcUris?.[0]}&claim=true`;
         case LCNNotificationTypeEnumValidator.enum.DEVICE_LINK_REQUEST:
             // Store session data so the app can auto-open the approver overlay
@@ -68,6 +97,13 @@ const resolveCredentialRefreshRoute = (notification: LCNNotification): string =>
 
     return `/notifications?refreshId=${encodeURIComponent(refreshId)}&refresh=true`;
 };
+const resolveConsentFlowContractUpdateRoute = (notification: LCNNotification): string => {
+    const contractUri = notification.data?.contractUri;
+
+    if (typeof contractUri !== 'string' || contractUri.length === 0) return '/notifications';
+
+    return `/consent-flow/review?uri=${encodeURIComponent(contractUri)}`;
+};
 
 export const getNotificationToastCopy = (
     notification: LCNNotification
@@ -99,6 +135,13 @@ export const getNotificationToastCopy = (
                 title: 'New credential received',
                 body: fromName ? `${fromName} sent you a credential` : 'You received a credential',
             };
+        case LCNNotificationTypeEnumValidator.enum.CREDENTIAL_SUGGESTED:
+            return {
+                title: 'Suggested for you',
+                body: fromName
+                    ? `${fromName} suggested a credential for your wallet`
+                    : 'An app suggested a credential for your wallet',
+            };
         case LCNNotificationTypeEnumValidator.enum.CREDENTIAL_REFRESHED:
             // Generic by design: the credential is identified only after the holder
             // authenticates and fetches it. No subject, title, or summary here.
@@ -124,16 +167,16 @@ export const getNotificationToastCopy = (
 
 export const handlePushNotificationActionPerformed = (
     notificationPayload: ActionPerformed,
-    history: RouteComponentProps['history']
+    navigate: NavigateFunction
 ) => {
     if (!notificationPayload) return;
-    if (!history) return;
+    if (!navigate) return;
 
     const notification = parseNotificationFromPushRaw(notificationPayload.notification?.data?.raw);
 
     if (!notification) return;
 
-    history.push(resolveNotificationRoute(notification));
+    void navigate(resolveNotificationRoute(notification));
 };
 
 export const parseForegroundPushNotification = (
@@ -149,7 +192,13 @@ const TOAST_EXCLUDED_TYPES: LCNNotification['type'][] = [
     LCNNotificationTypeEnumValidator.enum.CONSENT_FLOW_TRANSACTION,
 ];
 
-export const shouldToastNotification = (notification: LCNNotification): boolean =>
-    !TOAST_EXCLUDED_TYPES.includes(notification.type);
+export const shouldToastNotification = (notification: LCNNotification): boolean => {
+    if (notification.type === LCNNotificationTypeEnumValidator.enum.CONSENT_FLOW_CONTRACT_UPDATED) {
+        const kind = notification.data?.kind;
+        return kind !== 'relaxed' && kind !== 'expanded_optional';
+    }
+
+    return !TOAST_EXCLUDED_TYPES.includes(notification.type);
+};
 
 export { handlePushNotificationActionPerformed as default };

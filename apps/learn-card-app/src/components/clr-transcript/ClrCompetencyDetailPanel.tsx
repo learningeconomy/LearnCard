@@ -31,7 +31,8 @@ const ClrCompetencyDetailPanel: React.FC<{
     initialCompetencyId?: string;
     onSelectRecord?: (recordId: string) => void;
     adminMode?: boolean;
-}> = ({ model, initialCompetencyId, onSelectRecord, adminMode = false }) => {
+    endorsementSection?: React.ReactNode;
+}> = ({ model, initialCompetencyId, onSelectRecord, adminMode = false, endorsementSection }) => {
     const { competencies: allCompetencies, courses, programs, associations, relationships } = model;
     const competencies = initialCompetencyId
         ? allCompetencies.filter(
@@ -139,6 +140,10 @@ const ClrCompetencyDetailPanel: React.FC<{
                         )}
                         onSelectRecord={onSelectRecord}
                         adminMode={adminMode}
+                        verificationNode={
+                            model.verification.snapshot?.records[competency.sourceCredentialId]
+                        }
+                        publisherDid={model.canonical.collection.publisher?.id?.value}
                     />
                 ))}
             </div>
@@ -168,6 +173,7 @@ const ClrCompetencyDetailPanel: React.FC<{
             </div>
 
             <div className="px-5 space-y-v3-4">
+                {endorsementSection}
                 {linkedCourseSections.map(section =>
                     renderSection(section, <StudiesIcon className="w-4 h-4" />)
                 )}

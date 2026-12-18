@@ -1,14 +1,13 @@
 import { generateLearnCard } from '@learncard/core';
 import { DynamicLoaderPlugin } from '@learncard/dynamic-loader-plugin';
 import { CryptoPlugin } from '@learncard/crypto-plugin';
-import { DidMethod, getDidKitPlugin } from '@learncard/didkit-plugin';
+import { type DidMethod, getDidKitPlugin } from '@learncard/didkit-plugin';
 import { getDidKeyPlugin } from '@learncard/didkey-plugin';
 import { getEncryptionPlugin } from '@learncard/encryption-plugin';
 import { getVCPlugin } from '@learncard/vc-plugin';
 import { getVCTemplatesPlugin } from '@learncard/vc-templates-plugin';
 import { getLearnCloudPlugin } from '@learncard/learn-cloud-plugin';
 import { expirationPlugin } from '@learncard/expiration-plugin';
-import { getEthereumPlugin } from '@learncard/ethereum-plugin';
 
 import { getVpqrPlugin } from '@learncard/vpqr-plugin';
 import { getCHAPIPlugin } from '@learncard/chapi-plugin';
@@ -17,15 +16,43 @@ import { getLearnCardPlugin } from '@learncard/learn-card-plugin';
 import { getOpenID4VCPlugin } from '@learncard/openid4vc-plugin';
 import { getSdJwtVcPlugin } from '@learncard/sd-jwt-vc-plugin';
 
-import { NetworkLearnCardFromSeed } from '../types/LearnCard';
+import type {
+    NetworkLearnCardFromSeed,
+    NetworkLearnCardFromSeedArgs,
+    NetworkLearnCardFromSeedWithEthereum,
+} from '../types/LearnCard';
 import { defaultEthereumArgs } from '../defaults';
+
+/**
+ * Generates a Network LearnCard Wallet from a 64 character seed string (with Ethereum plugin enabled)
+ *
+ * @group Init Functions
+ */
+export function networkLearnCardFromSeed(
+    config: NetworkLearnCardFromSeedWithEthereum['args']
+): Promise<NetworkLearnCardFromSeedWithEthereum['returnValue']>;
 
 /**
  * Generates a Network LearnCard Wallet from a 64 character seed string
  *
  * @group Init Functions
  */
-export const networkLearnCardFromSeed = async ({
+export function networkLearnCardFromSeed(
+    config: NetworkLearnCardFromSeed['args']
+): Promise<NetworkLearnCardFromSeed['returnValue']>;
+
+/**
+ * Generates a Network LearnCard Wallet from a 64 character seed string
+ *
+ * @group Init Functions
+ */
+export function networkLearnCardFromSeed(
+    config: NetworkLearnCardFromSeedArgs
+): Promise<
+    NetworkLearnCardFromSeed['returnValue'] | NetworkLearnCardFromSeedWithEthereum['returnValue']
+>;
+
+export async function networkLearnCardFromSeed({
     seed,
     network: _network,
     trustedBoostRegistry = 'https://raw.githubusercontent.com/learningeconomy/registries/main/learncard/trusted-app-registry.json',
@@ -41,10 +68,12 @@ export const networkLearnCardFromSeed = async ({
     } = {},
     didkit,
     allowRemoteContexts = false,
-    ethereumConfig = defaultEthereumArgs,
+    ethereumConfig,
     openid4vc,
     debug,
-}: NetworkLearnCardFromSeed['args']): Promise<NetworkLearnCardFromSeed['returnValue']> => {
+}: NetworkLearnCardFromSeedArgs): Promise<
+    NetworkLearnCardFromSeed['returnValue'] | NetworkLearnCardFromSeedWithEthereum['returnValue']
+> {
     const network = typeof _network === 'boolean' ? 'https://network.learncard.com/trpc' : _network;
 
     const dynamicLc = await (await generateLearnCard({ debug })).addPlugin(DynamicLoaderPlugin);
@@ -54,8 +83,10 @@ export const networkLearnCardFromSeed = async ({
     const getDidkit = async (): Promise<typeof getDidKitPlugin> => {
         if (didkit === 'node') {
             const mod = await import('@learncard/didkit-plugin-node');
+
             return mod.getDidKitPlugin as typeof getDidKitPlugin;
         }
+
         return getDidKitPlugin;
     };
 
@@ -87,9 +118,7 @@ export const networkLearnCardFromSeed = async ({
 
     const expirationLc = await cloudLc.addPlugin(expirationPlugin(cloudLc));
 
-    const ethLc = await expirationLc.addPlugin(getEthereumPlugin(expirationLc, ethereumConfig));
-
-    const vpqrLc = await ethLc.addPlugin(getVpqrPlugin(ethLc));
+    const vpqrLc = await expirationLc.addPlugin(getVpqrPlugin(expirationLc));
 
     const chapiLc = await vpqrLc.addPlugin(await getCHAPIPlugin());
 
@@ -109,5 +138,13 @@ export const networkLearnCardFromSeed = async ({
         })
     );
 
-    return networkLc.addPlugin(getOpenID4VCPlugin(networkLc, openid4vc));
-};
+    const openidLc = await networkLc.addPlugin(getOpenID4VCPlugin(networkLc, openid4vc));
+
+    if (!ethereumConfig) return openidLc;
+
+    const { getEthereumPlugin } = await import('@learncard/ethereum-plugin');
+
+    return openidLc.addPlugin(
+        getEthereumPlugin(openidLc, { ...defaultEthereumArgs, ...ethereumConfig })
+    );
+}

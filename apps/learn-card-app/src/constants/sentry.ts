@@ -1,16 +1,21 @@
 import { isSharePrivateSession, scrubShareTelemetry } from '../components/share-links/sharePrivacy';
 import * as Sentry from '@sentry/react';
 import { useEffect } from 'react';
-import useCurrentUser from 'learn-card-base/hooks/useGetCurrentUser';
-import { useGetPreferencesForDid, useWallet } from 'learn-card-base';
-import { configureSentryTransport, configureLoggerContext } from 'learn-card-base';
-import { getResolvedTenantConfig } from '../config/tenantConfigState';
-import { getLogger } from 'learn-card-base';
-import { useFeedbackReportingEligibility } from '../feedback/reporting/eligibility';
-const log = getLogger('sentry');
-
-export type UseSentryIdentifyOptions = {
-    debug?: boolean;
+import {
+    createRoutesFromChildren,
+    matchRoutes,
+    useLocation,
+    useNavigationType,
+} from 'react-router';
+import { configureSentryTransport } from 'learn-card-base';
+import { getResolvedTenantConfig, isTenantAnalyticsEnabled } from '../config/tenantConfigState';
+import { scrubRecognitionConsentText } from '../hooks/sanitize';
+let optionalTelemetryEnabled = false;
+const OPTIONAL_SENTRY_ENVELOPE_ITEMS: Record<string, true> = {
+    replay_event: true,
+    replay_recording: true,
+    transaction: true,
+    profile: true,
 };
 
 /**
@@ -19,6 +24,9 @@ export type UseSentryIdentifyOptions = {
  * Call this after bootstrapTenantConfig() has resolved.
  */
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const setSentryOptionalTelemetryEnabled = (enabled: boolean): void => {
+    optionalTelemetryEnabled = enabled && isTenantAnalyticsEnabled();
+};
 
 export const initSentryFromTenant = (): void => {
     const config = getResolvedTenantConfig();
@@ -35,7 +43,15 @@ export const initSentryFromTenant = (): void => {
 
     Sentry.init({
         dsn,
-        beforeSend: event => (isSharePrivateSession() ? null : scrubShareTelemetry(event)),
+        beforeSend: event => {
+            if (isSharePrivateSession()) return null;
+            // Preserve error-triggered replay only within an authorized session;
+            // startup errors must not start a recorder.
+            if (optionalTelemetryEnabled && event.exception) {
+                void Sentry.getReplay()?.flush();
+            }
+            return scrubShareTelemetry(event);
+        },
         beforeSendTransaction: event =>
             isSharePrivateSession() ? null : scrubShareTelemetry(event),
         beforeBreadcrumb: breadcrumb =>
@@ -48,18 +64,70 @@ export const initSentryFromTenant = (): void => {
                 showBranding: false,
                 autoInject: false,
             }),
-            Sentry.reactRouterV5BrowserTracingIntegration({ history }),
+            Sentry.reactRouterV6BrowserTracingIntegration({
+                useEffect,
+                useLocation,
+                useNavigationType,
+                createRoutesFromChildren,
+                matchRoutes,
+            }),
             Sentry.replayIntegration({
                 maskAllText: true,
                 blockAllMedia: true,
+                beforeAddRecordingEvent: event =>
+                    optionalTelemetryEnabled && !isSharePrivateSession()
+                        ? scrubShareTelemetry(event)
+                        : null,
             }),
             // captureConsoleIntegration removed: logger is now the only path to Sentry,
             // ensuring PII scrubbing and bugReportsEnabled gate are always applied.
         ],
         // Performance Monitoring
-        tracesSampleRate: 0.5,
-        replaysSessionSampleRate: 0.1,
-        replaysOnErrorSampleRate: 1.0,
+        // Optional performance and replay data are enabled only after the
+        // authenticated profile's analytics consent has resolved.
+        tracesSampler: () => (optionalTelemetryEnabled && !isSharePrivateSession() ? 0.5 : 0),
+        replaysSessionSampleRate: 0,
+        replaysOnErrorSampleRate: 0,
+        // Sentry Replay.stop() force-flushes a session recording. This
+        // supported transport filter drops queued optional envelopes on revoke
+        // while allowing error events and security reporting through.
+        transport: options => {
+            const transport = Sentry.makeFetchTransport(options);
+            return {
+                send: envelope => {
+                    const [headers, items] = envelope;
+                    const optionalAllowed = optionalTelemetryEnabled && !isSharePrivateSession();
+                    // Replay also embeds navigation URLs in its compressed recording, outside
+                    // the breadcrumb scrubbing callbacks. Drop such segments as a unit.
+                    const privateReplay =
+                        optionalAllowed &&
+                        items.some(
+                            ([itemHeaders, payload]) =>
+                                itemHeaders.type === 'replay_event' &&
+                                typeof payload === 'object' &&
+                                payload !== null &&
+                                'urls' in payload &&
+                                Array.isArray(payload.urls) &&
+                                payload.urls.some(
+                                    url =>
+                                        typeof url === 'string' &&
+                                        scrubRecognitionConsentText(url) !== url
+                                )
+                        );
+                    if (optionalAllowed && !privateReplay) return transport.send(envelope);
+                    const retainedItems = items.filter(([itemHeaders]) =>
+                        optionalAllowed
+                            ? itemHeaders.type !== 'replay_event' &&
+                              itemHeaders.type !== 'replay_recording'
+                            : !OPTIONAL_SENTRY_ENVELOPE_ITEMS[itemHeaders.type]
+                    );
+                    if (retainedItems.length === items.length) return transport.send(envelope);
+                    if (retainedItems.length === 0) return Promise.resolve({ statusCode: 200 });
+                    return transport.send([headers, retainedItems] as typeof envelope);
+                },
+                flush: timeout => transport.flush(timeout),
+            };
+        },
     });
 
     // Wire the injectable transport so learn-card-base logger forwards to Sentry.
@@ -91,61 +159,4 @@ export const initSentryFromTenant = (): void => {
                 fn({ setTag: scope.setTag.bind(scope), setExtra: scope.setExtra.bind(scope) })
             ),
     });
-};
-
-export const useSentryIdentify = (options: UseSentryIdentifyOptions = {}) => {
-    const currentUser = useCurrentUser();
-    const { getDID } = useWallet();
-    const { data: preferences, isLoading: preferencesLoading } = useGetPreferencesForDid();
-    const reportingEligibility = useFeedbackReportingEligibility();
-    // Remote crash reporting preserves the existing preference semantics so
-    // login/onboarding/logout failures remain observable. Cached preferences
-    // are trusted only for a fully resolved authenticated profile; only the
-    // user-attachable diagnostic buffer uses the stricter adult eligibility.
-    const canTrustPreferences = Boolean(
-        currentUser && reportingEligibility.profileId && !preferencesLoading
-    );
-    const bugReportsEnabled =
-        !isSharePrivateSession() &&
-        (canTrustPreferences ? (preferences?.bugReportsEnabled ?? true) : true);
-
-    useEffect(() => {
-        // Keep logger privacy gate in sync with user preferences
-        configureLoggerContext({
-            bugReportsEnabled,
-            diagnosticLogCollectionEnabled: reportingEligibility.bug,
-            diagnosticIdentity: reportingEligibility.profileId ?? null,
-        });
-
-        if (Sentry.getClient()) {
-            if (currentUser && bugReportsEnabled) {
-                if (options.debug) log.debug('Identify user! 🎸', { uid: currentUser.uid });
-                getDID()
-                    .then(did => {
-                        if (typeof did !== 'string' || did.trim() === '') {
-                            return;
-                        }
-
-                        const user = {
-                            id: did,
-                        };
-                        if (options.debug) log.debug('🔍 Sentry User Context Identified', user);
-
-                        Sentry.setUser(user);
-                        Sentry.setTag('packageVersion', __PACKAGE_VERSION__);
-                    })
-                    .catch(e => {
-                        if (options.debug) {
-                            log.error(
-                                '❌ Unable to identify Sentry User because DID could not be generated.',
-                                e
-                            );
-                        }
-                    });
-            } else {
-                Sentry.setUser(null);
-                Sentry.setTag('packageVersion', __PACKAGE_VERSION__);
-            }
-        }
-    }, [currentUser, bugReportsEnabled, reportingEligibility.bug, reportingEligibility.profileId]);
 };

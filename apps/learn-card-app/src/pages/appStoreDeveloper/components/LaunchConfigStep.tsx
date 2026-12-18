@@ -1,3 +1,4 @@
+import { useContractProfileFieldLabel } from '../../../hooks/useContractProfileFieldLabel';
 import React, { useEffect, useState, useCallback } from 'react';
 import * as m from '../../../paraglide/messages.js';
 import { mDynamic } from '../../../i18n/mDynamic';
@@ -12,9 +13,9 @@ import {
     HelpCircle,
     Server,
 } from 'lucide-react';
-import { IonToggle } from '@ionic/react';
 
 import { IntegrationGuidePanel } from './IntegrationGuidePanel';
+import { AppToggle } from 'learn-card-base/ui/controls/AppToggle';
 
 import type { AppStoreListingCreate, LaunchConfig, AppPermission } from '../types';
 import type { ConsentFlowContractDetails } from '@learncard/types';
@@ -38,6 +39,7 @@ export const LaunchConfigStep: React.FC<LaunchConfigStepProps> = ({
     onPreview,
     fieldsOnly = false,
 }) => {
+    const getProfileFieldLabel = useContractProfileFieldLabel();
     const [selectedContract, setSelectedContract] = useState<ConsentFlowContractDetails | null>(
         null
     );
@@ -264,10 +266,10 @@ export const LaunchConfigStep: React.FC<LaunchConfigStepProps> = ({
                                         ]()}
                                     </p>
                                 </div>
-                                <IonToggle
+                                <AppToggle
                                     checked={config.skipInstallation || false}
-                                    onIonChange={e =>
-                                        updateConfig({ skipInstallation: e.detail.checked })
+                                    onCheckedChange={checked =>
+                                        updateConfig({ skipInstallation: checked })
                                     }
                                     aria-label={m[
                                         'developerPortal.components.launchConfigStep.skipInstallation'
@@ -354,7 +356,8 @@ export const LaunchConfigStep: React.FC<LaunchConfigStepProps> = ({
                                                         {metadata?.IconWithShape && (
                                                             <metadata.IconWithShape className="w-4 h-4" />
                                                         )}
-                                                        {metadata?.title || category}
+                                                        {getProfileFieldLabel(category) ??
+                                                            (metadata?.title || category)}
                                                     </span>
                                                 );
                                             })}
@@ -394,7 +397,8 @@ export const LaunchConfigStep: React.FC<LaunchConfigStepProps> = ({
                                                         {metadata?.IconWithShape && (
                                                             <metadata.IconWithShape className="w-4 h-4" />
                                                         )}
-                                                        {metadata?.title || category}
+                                                        {getProfileFieldLabel(category) ??
+                                                            (metadata?.title || category)}
                                                     </span>
                                                 );
                                             })}

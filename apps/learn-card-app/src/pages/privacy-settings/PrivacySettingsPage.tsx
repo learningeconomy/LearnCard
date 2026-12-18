@@ -1,8 +1,10 @@
+import { AnnouncementPreferences } from './AnnouncementPreferences';
 import { useVerifierHistoryEligibility } from '../../helpers/verifier-history/useEligibility';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 
-import { IonContent, IonPage, useIonViewWillEnter } from '@ionic/react';
+import { useViewWillEnter } from 'learn-card-base/ui/app-shell/AppOutlet';
 import { useFlags } from 'launchdarkly-react-client-sdk';
+import { useLocation, useNavigate } from 'react-router';
 import {
     AllowConnectionRequestsEnum,
     ProfileVisibilityEnum,
@@ -19,15 +21,15 @@ import {
     useBrandingConfig,
     useAiFeatureGate,
     ToastTypeEnum,
-    LEARNCARD_AI_PASSPORT_CONTRACT_URI,
+    isLearnCardAiPassportContractUri,
     ModalTypes,
     useModal,
+    usePrivacyConsent,
 } from 'learn-card-base';
 import { switchedProfileStore } from 'learn-card-base/stores/walletStore';
 import { useConsentedContracts } from 'learn-card-base/hooks/useConsentedContracts';
 
 import { useAiConsentToggle } from '../../hooks/useAiConsentToggle';
-import { useAnalytics } from '../../analytics';
 import * as m from '../../paraglide/messages.js';
 import { useLocale } from '../../i18n';
 import DataSharingCenterView from './DataSharingCenterView';
@@ -42,6 +44,7 @@ import type {
     ProfileVisibilityValue,
     SavedCredentialCollection,
 } from './DataSharingCenter.types';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 type PrivacySettingsProfile = {
     profileVisibility?: ProfileVisibilityValue;
@@ -52,6 +55,8 @@ type PrivacySettingsProfile = {
 
 const PrivacySettingsPage: React.FC = () => {
     const flags = useFlags();
+    const navigate = useNavigate();
+    const location = useLocation();
     const historyEligible = useVerifierHistoryEligibility();
     const { newModal, closeModal } = useModal({
         desktop: ModalTypes.FullScreen,
@@ -59,8 +64,8 @@ const PrivacySettingsPage: React.FC = () => {
     });
     const { currentLCNUser, refetch: refetchUser } = useGetCurrentLCNUser();
     const { data: preferences } = useGetPreferencesForDid();
-    const { mutate: updatePreferences } = useUpdatePreferences();
-    const { setEnabled: setAnalyticsEnabled } = useAnalytics();
+    const { mutate: updatePreferences, isPending: preferencesSaving } = useUpdatePreferences();
+    const { analyticsEnabled, isResolved: privacyResolved } = usePrivacyConsent();
     const { data: consentedContracts, isLoading, refetch } = useConsentedContracts();
     const { initWallet } = useWallet();
     const { presentToast } = useToast();
@@ -68,15 +73,31 @@ const PrivacySettingsPage: React.FC = () => {
     const profileType = switchedProfileStore.use.profileType();
     const { isAiEnabled, reason: aiReason } = useAiFeatureGate();
     const { handleAiToggle } = useAiConsentToggle();
-    const [savingField, setSavingField] = useState<string | null>(null);
     const refreshSharedRef = useRef<(() => Promise<void>) | null>(null);
+    const refreshSavedRef = useRef<(() => Promise<void>) | null>(null);
     const hasEnteredRef = useRef(false);
+    const [openSavedOnEntry, setOpenSavedOnEntry] = useState(false);
+    const [savingField, setSavingField] = useState<string | null>(null);
 
-    useIonViewWillEnter(() => {
-        if (hasEnteredRef.current) void refreshSharedRef.current?.();
-        else hasEnteredRef.current = true;
+    useViewWillEnter(() => {
+        const requested = new URLSearchParams(location.search).get('view') === 'saved';
+        setOpenSavedOnEntry(requested);
+        if (hasEnteredRef.current) {
+            void refreshSharedRef.current?.();
+            void refreshSavedRef.current?.();
+        } else hasEnteredRef.current = true;
     });
 
+    const handleSavedOpened = useCallback(() => {
+        setOpenSavedOnEntry(false);
+        const search = new URLSearchParams(location.search);
+        if (search.get('view') !== 'saved') return;
+        search.delete('view');
+        navigate(
+            { pathname: location.pathname, hash: location.hash, search: search.toString() },
+            { replace: true }
+        );
+    }, [navigate, location]);
     const handleUpdateShare = useCallback(
         (share: ShareLink) => {
             newModal(
@@ -131,8 +152,9 @@ const PrivacySettingsPage: React.FC = () => {
         country: currentLCNUser?.country,
     });
     const isMinor = ageGate.isChildProfile || ageGate.isMinorByAge;
+    const shareFeatureEnabled = flags?.shareMultipleEnabled === true;
     const shared = useSharedLinks(
-        flags?.shareMultipleEnabled === true,
+        shareFeatureEnabled,
         !isMinor ||
             (currentLCNUser?.isServiceProfile === true &&
                 currentLCNUser.type !== 'child' &&
@@ -142,12 +164,16 @@ const PrivacySettingsPage: React.FC = () => {
         handleUpdateShare,
         handleCreateShare
     );
-    refreshSharedRef.current = shared?.onRefresh ?? null;
+    refreshSharedRef.current = shared.onRefresh;
+    const savedDestinationReady = !shared.savedCollections.isLoading;
+    refreshSavedRef.current = shared.savedCollections.onRefresh;
 
     const contracts = useMemo(
         () =>
             [...(consentedContracts ?? [])]
-                .filter(contract => contract?.status !== 'withdrawn')
+                .filter(
+                    contract => contract?.status !== 'withdrawn' && contract?.status !== 'consumed'
+                )
                 .sort((a, b) => {
                     const aUpdatedAt = new Date(
                         a.terms?.updatedAt ?? a.contract?.updatedAt ?? 0
@@ -195,14 +221,13 @@ const PrivacySettingsPage: React.FC = () => {
 
     const hasAiConsent = contracts.some(
         consent =>
-            consent?.contract?.uri === LEARNCARD_AI_PASSPORT_CONTRACT_URI &&
+            isLearnCardAiPassportContractUri(consent?.contract?.uri) &&
             consent?.status !== 'withdrawn'
     );
 
     const locale = useLocale();
 
     const vm = useMemo<DataSharingCenterViewModel>(() => {
-        const analyticsEnabled = preferences?.analyticsEnabled ?? !isMinor;
         const bugReportsEnabled = preferences?.bugReportsEnabled ?? !isMinor;
 
         return {
@@ -210,25 +235,20 @@ const PrivacySettingsPage: React.FC = () => {
             isMinor,
             contracts,
             onContractsUpdate: refetch,
-            ai: isMinor
-                ? {
-                      checked: false,
-                      disabled: true,
-                      showConsentWarning: false,
-                      lockedNote: m['dataShareCenter.aiLockedNote'](),
-                      onToggle: handleAiToggle,
-                      onRetryConsent: () => handleAiToggle(true),
-                  }
-                : {
-                      checked: isAiEnabled,
-                      disabled: aiReason === 'disabled_minor',
-                      showConsentWarning:
-                          !!preferences?.aiEnabled &&
-                          !hasAiConsent &&
-                          aiReason !== 'disabled_minor',
-                      onToggle: handleAiToggle,
-                      onRetryConsent: () => handleAiToggle(true),
-                  },
+            ai: {
+                checked: !isMinor && isAiEnabled,
+                disabled: isMinor || (!isAiEnabled && aiReason !== 'disabled_by_user'),
+                lockedNote:
+                    aiReason === 'locked'
+                        ? m['launchpad.aiDisabledLocked']()
+                        : isMinor
+                          ? m['dataShareCenter.aiLockedNote']()
+                          : undefined,
+                showConsentWarning:
+                    !isMinor && aiReason === 'enabled' && !!preferences?.aiEnabled && !hasAiConsent,
+                onToggle: handleAiToggle,
+                onRetryConsent: () => handleAiToggle(true),
+            },
             profile: {
                 brandName,
                 visibility,
@@ -254,11 +274,20 @@ const PrivacySettingsPage: React.FC = () => {
                 brandName,
                 analyticsEnabled,
                 bugReportsEnabled,
-                disabled: isMinor,
+                disabled: isMinor || !privacyResolved || preferencesSaving,
+                saving: preferencesSaving,
                 lockedNote: isMinor ? m['dataShareCenter.diagLockedNote']() : undefined,
                 onToggleAnalytics: enabled => {
-                    updatePreferences({ analyticsEnabled: enabled });
-                    setAnalyticsEnabled(enabled);
+                    if (isMinor || !privacyResolved) return;
+                    updatePreferences(
+                        { analyticsEnabled: enabled },
+                        {
+                            onError: () =>
+                                presentToast(m['settings.privacy.unableToUpdate'](), {
+                                    type: ToastTypeEnum.Error,
+                                }),
+                        }
+                    );
                 },
                 onToggleBugReports: enabled => {
                     updatePreferences({ bugReportsEnabled: enabled });
@@ -273,6 +302,10 @@ const PrivacySettingsPage: React.FC = () => {
         refetch,
         isAiEnabled,
         aiReason,
+        analyticsEnabled,
+        privacyResolved,
+        preferencesSaving,
+        presentToast,
         preferences?.aiEnabled,
         preferences?.analyticsEnabled,
         preferences?.bugReportsEnabled,
@@ -285,16 +318,26 @@ const PrivacySettingsPage: React.FC = () => {
         savingField,
         handleProfileUpdate,
         updatePreferences,
-        setAnalyticsEnabled,
         shared,
         locale,
     ]);
 
     return (
-        <IonPage>
-            <IonContent>
+        <AppPage>
+            <AppContent>
                 <DataSharingCenterView
                     vm={vm}
+                    announcements={
+                        currentLCNUser?.profileId ? (
+                            <AnnouncementPreferences
+                                key={currentLCNUser.profileId}
+                                profileId={currentLCNUser.profileId}
+                            />
+                        ) : undefined
+                    }
+                    openSaved={openSavedOnEntry && savedDestinationReady}
+                    onSavedOpened={handleSavedOpened}
+                    showOwnerLinks={shareFeatureEnabled}
                     verifierHistory={
                         <VerifierHistorySection
                             eligible={historyEligible()}
@@ -302,8 +345,8 @@ const PrivacySettingsPage: React.FC = () => {
                         />
                     }
                 />
-            </IonContent>
-        </IonPage>
+            </AppContent>
+        </AppPage>
     );
 };
 

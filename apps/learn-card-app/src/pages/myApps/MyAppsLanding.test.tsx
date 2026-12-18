@@ -1,15 +1,20 @@
 import { vi } from 'vitest';
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 
 const push = vi.fn();
 const replace = vi.fn();
 let mockLocation = { search: '' };
 
-vi.mock('react-router-dom', async orig => {
-    const actual = (await orig()) as any;
-    return { ...actual, useHistory: () => ({ push, replace }), useLocation: () => mockLocation };
+vi.mock('react-router', async orig => {
+    const { navigateFromHistory } = await import('learn-card-base/test-utils/navigateFromHistory');
+    const actual = await orig<typeof import('react-router')>();
+    return {
+        ...actual,
+        useNavigate: () => navigateFromHistory({ push, replace }),
+        useLocation: () => mockLocation,
+    };
 });
 
 vi.mock('../../components/main-header/MainHeader', () => ({ default: () => null }));
@@ -57,5 +62,19 @@ describe('MyAppsLanding', () => {
         expect(replace).toHaveBeenCalledWith(
             expect.stringContaining('/launchpad/browse?uri=spark%3A%2F%2Fx&foo=1')
         );
+    });
+
+    it('renders an accessible prominent Browse More action that opens the full catalog', () => {
+        renderPage();
+
+        const browseMore = screen.getByRole('button', { name: 'Browse More' });
+
+        expect(browseMore).toHaveClass('min-h-11', 'rounded-[20px]', 'bg-grayscale-900');
+        expect(browseMore).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-emerald-500');
+        expect(browseMore).toHaveTextContent('Browse More +');
+
+        browseMore.click();
+
+        expect(push).toHaveBeenCalledWith('/launchpad/browse?tab=All');
     });
 });

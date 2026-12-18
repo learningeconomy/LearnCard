@@ -2,7 +2,8 @@ import React, { useEffect } from 'react';
 
 import Plus from 'learn-card-base/svgs/Plus';
 import LockBold from 'learn-card-base/svgs/LockBold';
-import { IonCol, IonRow, IonToggle } from '@ionic/react';
+import { AppCol, AppRow } from 'learn-card-base/ui/layout';
+import { AppToggle } from 'learn-card-base/ui/controls/AppToggle';
 import BoostCMSMediaOptions from './BoostCMSMediaOptions';
 import BoostMediaCMSFormLinkItem from './BoostMediaCMSFormLinkItem';
 import BoostMediaCMSFormPhotoItem from './BoostMediaCMSFormPhotoItem';
@@ -88,17 +89,17 @@ export const BoostCMSMediaForm: React.FC<BoostCMSMediaFormProps> = ({
     };
 
     const isMediaPreviewType = appearance?.previewType === BoostCMSAppearancePreviewTypeEnum.Media;
-    let isToggleDisabled =
+    const isToggleDisabled =
         isMediaDisplayType || noAttachments || (isMediaPreviewType && !hasAttachments);
-    let showAddMediaText =
+    const showAddMediaText =
         (isMediaDisplayType && noAttachments) || (!isMediaDisplayType && !hasAttachments);
     let isChecked = appearance?.previewType !== BoostCMSAppearancePreviewTypeEnum.Default;
     if (isMediaDisplayType) isChecked = true;
 
-    let toggleRequirementsText = isMediaDisplayType
+    const toggleRequirementsText = isMediaDisplayType
         ? m['boost.cms.media.requiredForMediaDisplay']()
         : m['boost.cms.media.addMediaToEnable']();
-    let addMediaText = isMediaDisplayType
+    const addMediaText = isMediaDisplayType
         ? m['boost.cms.media.addMediaToContinue']()
         : m['boost.cms.media.mediaDisplayToggleDescription']();
 
@@ -107,8 +108,8 @@ export const BoostCMSMediaForm: React.FC<BoostCMSMediaFormProps> = ({
     if (isToggleDisabled && !isMediaDisplayType) lockIconPosition = 'left-[6px]';
 
     return (
-        <IonRow className="w-full bg-white flex flex-col items-center justify-center max-w-[600px] mt-4 rounded-[20px]">
-            <IonCol size="12" className="w-full bg-white rounded-[20px]">
+        <AppRow className="w-full bg-white flex flex-col items-center justify-center max-w-[600px] mt-4 rounded-[20px]">
+            <AppCol size="12" className="w-full bg-white rounded-[20px]">
                 <button className="flex items-center justify-between w-full ion-padding">
                     <h1 className="font-poppins text-grayscale-900 text-xl p-0 m-0 flex items-center justify-center">
                         <PaperClip className="h-[30px] w-[30px] mr-1" />{' '}
@@ -127,9 +128,9 @@ export const BoostCMSMediaForm: React.FC<BoostCMSMediaFormProps> = ({
                     </div>
 
                     <div className="flex items-center justify-center relative rounded-full">
-                        <IonToggle
-                            onIonChange={e => {
-                                if (e.detail.checked) {
+                        <AppToggle
+                            onCheckedChange={checked => {
+                                if (checked) {
                                     setState(state => ({
                                         ...state,
                                         appearance: {
@@ -262,8 +263,8 @@ export const BoostCMSMediaForm: React.FC<BoostCMSMediaFormProps> = ({
                         ))}
                     </div>
                 </div>
-            </IonCol>
-        </IonRow>
+            </AppCol>
+        </AppRow>
     );
 };
 

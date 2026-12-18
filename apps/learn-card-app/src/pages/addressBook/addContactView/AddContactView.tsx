@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useLocation, useHistory, useRouteMatch } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('add-contact-view');
 
@@ -15,7 +15,7 @@ import {
     ToastTypeEnum,
 } from 'learn-card-base';
 
-import { IonCol, IonRow, IonGrid } from '@ionic/react';
+import { AppCol, AppGrid, AppRow } from 'learn-card-base/ui/layout';
 import { UserProfilePicture, useCurrentUser } from 'learn-card-base';
 import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
 import { AddressBookContact } from '../addressBookHelpers';
@@ -49,6 +49,7 @@ export const AddContactView: React.FC<{
         e: React.MouseEvent<HTMLButtonElement, MouseEvent>,
         profileId: string
     ) => void;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     updateCacheOnSuccessCallback?: any;
 }> = ({
     mode = AddContactViewMode?.requestConnection,
@@ -60,7 +61,7 @@ export const AddContactView: React.FC<{
     updateCacheOnSuccessCallback,
 }) => {
     const location = useLocation();
-    const history = useHistory();
+    const navigate = useNavigate();
     const query = usePathQuery();
 
     const { colors } = useTheme();
@@ -112,13 +113,16 @@ export const AddContactView: React.FC<{
             setConnectionRequested(true);
             if (closeModal) handleCancel?.();
         } catch (err) {
+            // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
             // @ts-ignore
             presentToast(err?.message ?? 'An error ocurred, unable to send connection request.', {
                 type: ToastTypeEnum.Error,
                 hasDismissButton: true,
             });
+            // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
             // @ts-ignore
             if (err?.message.includes('Connection already requested')) setConnectionRequested(true);
+            // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
             // @ts-ignore
             log.info('connectionReq::error', err?.message);
             setLoading(false);
@@ -137,6 +141,7 @@ export const AddContactView: React.FC<{
 
         setLoading(true);
         try {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
             const connectionReq = await (wallet as any)?.invoke?.connectWithExpiredInvite(
                 profileId
             );
@@ -150,13 +155,16 @@ export const AddContactView: React.FC<{
             setConnectionRequested(true);
             if (closeModal) handleCancel?.();
         } catch (err) {
+            // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
             // @ts-ignore
             presentToast(err?.message ?? 'An error ocurred, unable to send connection request.', {
                 type: ToastTypeEnum.Error,
                 hasDismissButton: true,
             });
+            // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
             // @ts-ignore
             if (err?.message.includes('Connection already requested')) setConnectionRequested(true);
+            // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
             // @ts-ignore
             log.info('expiredInviteConnectionReq::error', err?.message);
             setLoading(false);
@@ -185,7 +193,7 @@ export const AddContactView: React.FC<{
             setLoading(false);
             setConnectionRequested(true);
             if (closeModal) handleCancel?.();
-            history.push('/contacts');
+            navigate('/contacts');
         } catch (err) {
             let _errMessage = err?.message;
             if (_errMessage.includes('Challenge not found'))
@@ -201,12 +209,14 @@ export const AddContactView: React.FC<{
                     { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
                 );
             } else {
+                // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
                 // @ts-ignore
                 presentToast(_errMessage ?? 'An error ocurred, unable to connect!', {
                     type: ToastTypeEnum.Error,
                     hasDismissButton: true,
                 });
             }
+            // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
             // @ts-ignore
             log.info('connection::error', err?.message);
             setLoading(false);
@@ -227,7 +237,7 @@ export const AddContactView: React.FC<{
             _url = `/boost?boostUserType=${_boostUserType}&boostCategoryType=${_boostCategoryType}&boostSubCategoryType=${_boostSubCategoryType}&otherUserProfileId=${profileId}`;
         }
 
-        history.replace(_url);
+        navigate(_url, { replace: true });
         handleCancel();
     };
 
@@ -244,6 +254,7 @@ export const AddContactView: React.FC<{
                         await updateCacheOnSuccessCallback(profileId);
                     },
                     onError(error, variables, context) {
+                        // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
                         // @ts-ignore
                         presentToast(
                             error?.message || 'An error occurred, unable to accept request',
@@ -256,6 +267,7 @@ export const AddContactView: React.FC<{
                 }
             );
         } catch (err) {
+            // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
             // @ts-ignore
             presentToast(error?.message || 'An error occurred, unable to accept request', {
                 type: ToastTypeEnum.Error,
@@ -283,18 +295,18 @@ export const AddContactView: React.FC<{
         if (isLoggedIn) {
             if (isIssuingBoost) {
                 actionButton = (
-                    <IonCol className="flex flex-col items-center justify-center px-4">
+                    <AppCol className="flex flex-col items-center justify-center px-4">
                         <button
                             onClick={e => handleAddBoostIssueTo(e, user?.profileId)}
                             className={`w-full flex items-center justify-center bg-${primaryColor} rounded-full px-[12px] py-[8px] text-white font-poppins text-[18px] font-semibold shadow-lg mb-4`}
                         >
                             <RibbonAwardIcon className="ml-[5px] h-[30px] w-[30px] mr-2" /> Boost
                         </button>
-                    </IonCol>
+                    </AppCol>
                 );
             } else {
                 actionButton = (
-                    <IonCol className="flex flex-col items-center justify-center px-4">
+                    <AppCol className="flex flex-col items-center justify-center px-4">
                         {!connectionRequested ? (
                             <button
                                 onClick={e => handleConnectionRequest(e, user?.profileId)}
@@ -312,7 +324,7 @@ export const AddContactView: React.FC<{
                                 Pending request
                             </button>
                         )}
-                    </IonCol>
+                    </AppCol>
                 );
             }
         }
@@ -333,7 +345,7 @@ export const AddContactView: React.FC<{
         }
     } else if (mode === AddContactViewMode.acceptInvite) {
         actionButton = (
-            <IonCol className="flex flex-col items-center justify-center px-4">
+            <AppCol className="flex flex-col items-center justify-center px-4">
                 {!connectionRequested && (
                     <button
                         onClick={e => handleAcceptInvite(e, user?.profileId)}
@@ -344,7 +356,7 @@ export const AddContactView: React.FC<{
                             : m['common.connect']()}
                     </button>
                 )}
-            </IonCol>
+            </AppCol>
         );
         if (!isLoggedIn) {
             const redirectTo = `/invite?challenge=${challenge}&profileId=${user?.profileId}`;
@@ -362,7 +374,7 @@ export const AddContactView: React.FC<{
         }
     } else if (mode === AddContactViewMode.acceptConnectionRequest) {
         actionButton = (
-            <IonCol className="flex flex-col items-center justify-center px-4">
+            <AppCol className="flex flex-col items-center justify-center px-4">
                 {!connectionRequested ? (
                     <button
                         onClick={e => onHandleAcceptConnectionRequest(e, user?.profileId)}
@@ -378,10 +390,11 @@ export const AddContactView: React.FC<{
                         Connected
                     </button>
                 )}
-            </IonCol>
+            </AppCol>
         );
     }
 
+    // eslint-disable-next-line no-useless-assignment -- existing dead initial value; removing it touches control flow, out of scope here
     let promptText = null;
 
     if (isIssuingBoost) {
@@ -415,11 +428,11 @@ export const AddContactView: React.FC<{
     }
 
     return (
-        // <IonGrid className="flex flex-col items-center justify-center py-5 px-5">
-        <IonGrid className="relative flex flex-col items-center justify-center h-full w-full">
-            <IonRow className={`max-w-[375px] py-[75px] ${customContainerClass}`}>
-                <IonRow className="flex items-center justify-center w-full">
-                    <IonCol
+        // <AppGrid className="flex flex-col items-center justify-center py-5 px-5">
+        <AppGrid className="relative flex flex-col items-center justify-center h-full w-full">
+            <AppRow className={`max-w-[375px] py-[75px] ${customContainerClass}`}>
+                <AppRow className="flex items-center justify-center w-full">
+                    <AppCol
                         className={`w-full flex items-center justify-center ${
                             mode === AddContactViewMode?.acceptConnectionRequest
                                 ? 'flex-row-reverse'
@@ -447,23 +460,23 @@ export const AddContactView: React.FC<{
                             customSize={120}
                             user={user}
                         />
-                    </IonCol>
-                </IonRow>
-                <IonRow className="flex items-center justify-center w-full">
-                    <IonCol className="w-full flex items-center justify-center">
+                    </AppCol>
+                </AppRow>
+                <AppRow className="flex items-center justify-center w-full">
+                    <AppCol className="w-full flex items-center justify-center">
                         {promptText}
-                    </IonCol>
-                </IonRow>
-                <IonRow className="flex items-center justify-center w-full mt-8">
+                    </AppCol>
+                </AppRow>
+                <AppRow className="flex items-center justify-center w-full mt-8">
                     {actionButton}
-                </IonRow>
+                </AppRow>
                 <div onClick={handleCancel} className="w-full flex items-center justify-center">
                     <button className="text-grayscale-900 text-center text-sm">
                         {isLoggedIn ? m['common.cancel']() : m['contacts.returnHome']()}
                     </button>
                 </div>
-            </IonRow>
-        </IonGrid>
+            </AppRow>
+        </AppGrid>
     );
 };
 

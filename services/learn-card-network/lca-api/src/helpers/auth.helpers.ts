@@ -14,6 +14,7 @@ const offlineFirebaseClaimsSchema = z.object({
     user_id: z.string().optional(),
     email: z.string().nullish(),
     phone_number: z.string().nullish(),
+    auth_time: z.number().optional(),
 });
 
 export interface VerifiedUser {
@@ -21,6 +22,8 @@ export interface VerifiedUser {
     email?: string;
     phone?: string;
     providerType: string;
+    /** Firebase only: when the user last signed in (`auth_time`, seconds since the epoch). */
+    authTime?: number;
 }
 
 export type AuthProviderType = 'firebase' | 'supertokens' | 'keycloak' | 'oidc';
@@ -38,7 +41,15 @@ const parseOfflineFirebaseClaims = (
     }
 };
 
-export async function verifyFirebaseToken(token: string): Promise<VerifiedUser> {
+export interface VerifyTokenOptions {
+    /** Reject revoked sessions and disabled users (one extra Firebase lookup). */
+    checkRevoked?: boolean;
+}
+
+export async function verifyFirebaseToken(
+    token: string,
+    options: VerifyTokenOptions = {}
+): Promise<VerifiedUser> {
     // E2E test or offline bypass - parse JWT without Firebase Admin verification
     if (environment.IS_E2E_TEST || environment.IS_OFFLINE) {
         const payload = parseOfflineFirebaseClaims(token);
@@ -48,6 +59,7 @@ export async function verifyFirebaseToken(token: string): Promise<VerifiedUser> 
                 email: payload.email ?? undefined,
                 phone: payload.phone_number ?? undefined,
                 providerType: 'firebase',
+                ...(payload.auth_time !== undefined ? { authTime: payload.auth_time } : {}),
             };
         }
         throw new TRPCError({
@@ -57,13 +69,14 @@ export async function verifyFirebaseToken(token: string): Promise<VerifiedUser> 
     }
 
     try {
-        const decodedToken = await admin.auth().verifyIdToken(token);
+        const decodedToken = await admin.auth().verifyIdToken(token, options.checkRevoked === true);
 
         return {
             id: decodedToken.uid,
             email: decodedToken.email,
             phone: decodedToken.phone_number,
             providerType: 'firebase',
+            authTime: decodedToken.auth_time,
         };
     } catch (error) {
         console.warn('Firebase token verification failed:', error);
@@ -128,11 +141,12 @@ export async function verifyOidcToken(_token: string): Promise<VerifiedUser> {
 
 export async function verifyAuthToken(
     token: string,
-    providerType: AuthProviderType
+    providerType: AuthProviderType,
+    options: VerifyTokenOptions = {}
 ): Promise<VerifiedUser> {
     switch (providerType) {
         case 'firebase':
-            return verifyFirebaseToken(token);
+            return verifyFirebaseToken(token, options);
         case 'supertokens':
             return verifySuperTokensToken(token);
         case 'keycloak':

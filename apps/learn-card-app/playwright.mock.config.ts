@@ -9,8 +9,11 @@ import base from './playwright.config';
  */
 const mockPort = Number(process.env.PW_MOCK_PORT ?? 3010);
 const recordVideo = process.env.PW_RECORD_VIDEO === 'true';
+const workers = Number(process.env.PW_MOCK_WORKERS ?? 2);
 if (!Number.isInteger(mockPort) || mockPort < 1024 || mockPort > 65535)
     throw new Error('Invalid PW_MOCK_PORT');
+if (!Number.isInteger(workers) || workers < 1 || workers > 4)
+    throw new Error('Invalid PW_MOCK_WORKERS: expected an integer from 1 to 4');
 
 const config: PlaywrightTestConfig = {
     ...base,
@@ -24,7 +27,7 @@ const config: PlaywrightTestConfig = {
     // does a real demo email login against the backend, which this tier avoids.
     globalSetup: undefined,
     retries: 0,
-    workers: 2,
+    workers,
     fullyParallel: true,
     use: {
         ...base.use,
@@ -49,7 +52,8 @@ const config: PlaywrightTestConfig = {
         // re-optimize full-page reload lands during sign-in (flaky LaunchPad test).
         // With the output already on disk, the plugin's startup compile is a no-op.
         command: `bun scripts/prepare-native-config.ts learncard --stage local && bun run i18n:compile && bunx vite --host --port ${mockPort} --strictPort`,
-        url: `http://localhost:${mockPort}`,
+        // Stay 503 until Vite has finished the cold-start dep optimize+reload.
+        url: `http://localhost:${mockPort}/__lc-dev-ready`,
         timeout: 5 * 60 * 1000,
         reuseExistingServer: !process.env.CI,
         ignoreHTTPSErrors: true,

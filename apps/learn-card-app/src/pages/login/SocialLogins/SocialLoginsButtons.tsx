@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import * as m from '../../../paraglide/messages.js';
-import { IonRow } from '@ionic/react';
+import { AppRow } from 'learn-card-base/ui/layout';
 
 import useSocialLogins from 'learn-card-base/hooks/useSocialLogins';
 
@@ -113,7 +113,7 @@ export const SocialLoginsButtons: React.FC<{
     return (
         <>
             {keycloakOverlayPhase && <KeycloakSignInOverlay phase={keycloakOverlayPhase} />}
-            <IonRow className="w-full flex items-center justify-center social-logins-container">
+            <AppRow className="w-full flex items-center justify-center social-logins-container">
                 <div className="w-full flex items-center justify-center">
                     <div className="w-full pl-[12px] pr-[12px] items-center justify-center flex flex-col max-w-[500px]">
                         <div className="w-full flex items-center justify-center gap-[20px]">
@@ -131,6 +131,7 @@ export const SocialLoginsButtons: React.FC<{
                                 return (
                                     <button
                                         type="button"
+                                        data-testid={`social-login-${socialLogin.type}`}
                                         className={`${socialLoginStyles} flex items-center justify-center border-solid border border-${primaryColor} bg-white rounded-full py-1 min-w-[60px] min-h-[60px] max-w-[60px] max-h-[60px] overflow-hidden transition-opacity disabled:opacity-40 disabled:cursor-not-allowed`}
                                         disabled={activeSocialLogin !== null}
                                         aria-busy={isActiveSocialLogin}
@@ -188,7 +189,7 @@ export const SocialLoginsButtons: React.FC<{
                         )}
                     </div>
                 </div>
-            </IonRow>
+            </AppRow>
         </>
     );
 };

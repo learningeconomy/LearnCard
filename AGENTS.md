@@ -8,6 +8,18 @@
 - Run single test: `bunx nx test <package-name> --testFile=path/to/test.spec.ts`
 - Run e2e tests: `bunx nx test:e2e e2e`
 
+### Running the LearnCard CLI from source
+
+The CLI reads and writes `.env` (seed, profile ID) in the **current directory**, so run it from source in a fresh temporary folder, never from inside the repo:
+
+```bash
+REPO="$(git rev-parse --show-toplevel)"
+bun --cwd "$REPO/packages/learn-card-cli" scripts/embed-snippets.ts   # once: embeds docs/snippets
+cd "$(mktemp -d)" && bun --conditions=development "$REPO/packages/learn-card-cli/src/index.tsx" <command> --network local
+```
+
+Don't use `bun --cwd packages/learn-card-cli start <command>` for anything that creates an identity: its working directory is `packages/learn-card-cli`, so it would write the seed to `packages/learn-card-cli/.env` and every later run in the repo would share it. Don't use `bunx @learncard/cli` from the repo either: it runs whatever is in `packages/learn-card-cli/dist`, which is often stale and can lack recent commands (and `npx @learncard/cli` from the repo root can fail on workspace overrides). Never point a development build at production (the default network): always pass `--network local` or `--network staging`, and prefer the mocked unit tests (`bun run test` in `packages/learn-card-cli`).
+
 ## Code Style Guidelines
 
 - **TypeScript**: Use strict typing with interfaces in dedicated type files
@@ -76,7 +88,7 @@ All buttons use `rounded-[20px]` (pill shape), **never** `rounded-lg`.
 
 ### Form Inputs
 
-**Never use `IonItem` / `IonInput` / `IonTextarea` for modal or overlay forms.** Ionic's theme layer can override text color, causing white-on-white text that is invisible. Use styled native HTML inputs instead:
+**Never use `AppItem` / `AppInput` / `AppTextarea` for modal or overlay forms.** Their ported theme layer can override text color, causing white-on-white text that is invisible. Use styled native HTML inputs instead:
 
 ```tsx
 <input
@@ -151,7 +163,7 @@ Use the standard error banner pattern:
 {
     error && (
         <div className="mb-5 p-3 bg-red-50 border border-red-100 rounded-2xl flex items-start gap-2.5">
-            <IonIcon icon={alertCircleOutline} className="text-red-400 text-lg mt-0.5 shrink-0" />
+            <AppIcon icon={alertCircleOutline} className="text-red-400 text-lg mt-0.5 shrink-0" />
             <span className="text-sm text-red-700 leading-relaxed">{error}</span>
         </div>
     );
@@ -170,7 +182,7 @@ Map raw error messages to friendly language:
 {
     success && (
         <div className="mb-5 p-3 bg-emerald-50 border border-emerald-100 rounded-2xl flex items-start gap-2.5">
-            <IonIcon
+            <AppIcon
                 icon={checkmarkCircleOutline}
                 className="text-emerald-500 text-lg mt-0.5 shrink-0"
             />
@@ -192,7 +204,7 @@ Map raw error messages to friendly language:
 
 ### Icons
 
-- Use **Ionicons** (`ionicons/icons`) for inline icons: `alertCircleOutline`, `keyOutline`, `fingerPrint`, `checkmarkCircleOutline`, etc.
+- Use `AppIcon` (`learn-card-base/ui/icon`) with the vendored Ionicons (`learn-card-base/icons/ionicons`) for inline icons: `alertCircleOutline`, `keyOutline`, `fingerPrint`, `checkmarkCircleOutline`, etc.
 - For larger decorative icons (e.g., modal hero images), use **inline SVGs** with `stroke="currentColor"` so they inherit text color.
 - **Never use raw emoji** (`&#x1F4F7;`, `&#x2705;`) — they render inconsistently across platforms.
 
@@ -230,7 +242,7 @@ Before shipping any new modal, overlay, or form:
 5. **Loading**: Every button with an async handler shows a spinner + contextual text
 6. **Errors**: Friendly error messages, never raw `error.message`
 7. **Copy**: No jargon, concise, action-oriented
-8. **Icons**: Ionicons or inline SVGs, never raw emoji
+8. **Icons**: `AppIcon` with the vendored Ionicons, or inline SVGs, never raw emoji
 9. **Contrast**: Text readable on its background (test on white AND colored backgrounds)
 10. **Animation**: Use `animate-fade-in-up` for overlay entrance, `transition-colors` / `transition-opacity` for interactions
 
@@ -239,6 +251,10 @@ Before shipping any new modal, overlay, or form:
 Use focused unit/mock tests and small scripts or a reusable browser in the edit loop. Near PR readiness, prove cross-surface or network-touching changes with the matching `lc verify` journey; run the full catalog before marking that work ready. This is a Linux-only owned-stack gate, not a requirement to rebuild the world after every edit. macOS/Windows developers can use the secret-free hosted Linux workflow `.github/workflows/verification.yml` or a disposable Linux sandbox. Read `.agents/skills/verify-learncard/SKILL.md` for setup, per-directory ports/dev coexistence, safe worker coordination, and honest coverage gaps. Never claim verification you did not run.
 
 Finish agent tasks with the draft-PR proof contract in [ship-with-proof](.agents/skills/ship-with-proof/SKILL.md).
+
+## Internal Engineering Knowledge
+
+Internal plans, ADRs, architecture notes and standards live in Confluence (space LC), not in this public repo. Before publishing a plan, pulling a teammate's plan, or recording a decision, read [lc-knowledge](.agents/skills/lc-knowledge/SKILL.md) and follow the runbook it points to. Keep local working copies in the gitignored `.lc-knowledge/` directory or in your agent's own scratch directory.
 
 ## Monorepo Structure
 
@@ -836,7 +852,7 @@ import {
 
 1. Create component in `packages/learn-card-base/src/components/form-inputs/`
 2. Export from `packages/learn-card-base/src/components/form-inputs/index.ts`
-3. Follow existing patterns: use Ionic components, grayscale-100 backgrounds, rounded-[10px] styling
+3. Follow existing patterns: use the app-owned `learn-card-base/ui` components, grayscale-100 backgrounds, rounded-[10px] styling
 
 ## Privacy Preferences & Age-Gate System
 
@@ -1117,7 +1133,7 @@ All object sub-schemas use `.passthrough()` so newer config fields from the serv
 | `auth`          | `tenantAuthConfigSchema`          | yes      | Auth provider + key derivation               |
 | `branding`      | `tenantBrandingConfigSchema`      | yes      | Visual identity + category labels            |
 | `features`      | `tenantFeatureConfigSchema`       | yes      | Feature toggles                              |
-| `observability` | `tenantObservabilityConfigSchema` | yes      | Sentry, LaunchDarkly, Userflow               |
+| `observability` | `tenantObservabilityConfigSchema` | yes      | Sentry, LaunchDarkly                         |
 | `links`         | `tenantLinksConfigSchema`         | yes      | App Store / Play Store URLs                  |
 | `native`        | `tenantNativeConfigSchema`        | no       | Bundle ID, deep links, Capgo                 |
 | `ecosystem`     | `tenantEcosystemConfigSchema`     | no       | Ecosystem / root org IDs                     |

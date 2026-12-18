@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 
+import CredentialPlainText from '../CredentialPlainText/CredentialPlainText';
+
 type TruncateTextBoxProps = {
     headerText: string;
     headerClassName?: string;
@@ -36,8 +38,10 @@ const TruncateTextBox: React.FC<TruncateTextBoxProps> = ({
                 {headerText}
             </h3>
 
-            <p className="text-[12px] text-grayscale-700 font-poppins mb-0 flex flex-col items-start">
-                {displayText}
+            <CredentialPlainText
+                text={displayText}
+                className="text-[12px] text-grayscale-700 font-poppins mb-0 flex flex-col items-start"
+            >
                 {truncated && (
                     <>
                         ...
@@ -63,7 +67,7 @@ const TruncateTextBox: React.FC<TruncateTextBoxProps> = ({
                         Show less
                     </button>
                 )}
-            </p>
+            </CredentialPlainText>
 
             {children}
         </div>

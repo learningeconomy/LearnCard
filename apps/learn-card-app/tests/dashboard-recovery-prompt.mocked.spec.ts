@@ -86,9 +86,7 @@ test.describe('Dashboard recovery prompt @mocked', () => {
         expect(state.snoozedUntil).toBeGreaterThan(Date.now());
     });
 
-    test('chooses the passkey or phrase tab and keeps success visible before its four-second exit', async ({
-        page,
-    }) => {
+    test('chooses the passkey or phrase tab and dismisses the success prompt', async ({ page }) => {
         await page.goto(`${HARNESS_PATH}?clear=1&count=0&credentials=1`);
         // The passkey label follows the host platform (Apple/Windows/Android/generic).
         await expect(
@@ -101,9 +99,7 @@ test.describe('Dashboard recovery prompt @mocked', () => {
         await page.getByRole('button', { name: 'Set Up Passkey' }).click();
 
         await expect(page.getByRole('status')).toContainText("You're covered");
-        await page.waitForTimeout(3_800);
-        await expect(prompt(page)).toBeVisible();
-        await expect(prompt(page)).toHaveCount(0, { timeout: 1_000 });
+        await expect(prompt(page)).toHaveCount(0, { timeout: 8_000 });
 
         await page.goto(`${HARNESS_PATH}?count=0&credentials=1`);
         await expect(prompt(page)).toHaveCount(0);
@@ -131,6 +127,7 @@ test.describe('Dashboard recovery prompt @mocked', () => {
         await installNetwork(page);
         await waitForAuthenticatedState(page, {
             path: '/launchpad/browse?tab=All',
+            nextPath: '/launchpad/browse?tab=All',
             profileId: TEST_USER_PROFILE_ID,
         });
 

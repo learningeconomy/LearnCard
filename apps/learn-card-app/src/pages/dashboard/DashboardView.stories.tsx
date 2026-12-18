@@ -1,7 +1,7 @@
 import React from 'react';
-import type { Meta, StoryObj } from '@storybook/react';
-import { MemoryRouter } from 'react-router-dom';
+import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useQueryClient } from '@tanstack/react-query';
+import { resolvedCredentialQueryKey } from 'learn-card-base/react-query/queries/credentialResolution';
 
 import DashboardView from './DashboardView';
 import { DASHBOARD_PERSONAS, personaCredentials } from './dashboard.personas';
@@ -36,13 +36,13 @@ const FreezeClock: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 };
 
 // Primes the cache with persona VCs so the wallet-less Storybook env resolves
-// credential rows. Key must match useGetResolvedCredential's ['useGetResolvedCredential', uri].
+// credential rows under the disabled reader’s empty account scope.
 const SeedCredentials: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const queryClient = useQueryClient();
     const seeded = React.useRef(false);
     if (!seeded.current) {
         Object.entries(personaCredentials).forEach(([uri, vc]) => {
-            queryClient.setQueryData(['useGetResolvedCredential', uri], vc);
+            queryClient.setQueryData(resolvedCredentialQueryKey(uri, ''), vc);
         });
         seeded.current = true;
     }
@@ -55,13 +55,11 @@ const meta: Meta<typeof DashboardView> = {
     decorators: [
         Story => (
             <FreezeClock>
-                <MemoryRouter>
-                    <SeedCredentials>
-                        <div className="bg-grayscale-100 min-h-screen w-full">
-                            <Story />
-                        </div>
-                    </SeedCredentials>
-                </MemoryRouter>
+                <SeedCredentials>
+                    <div className="bg-grayscale-100 min-h-screen w-full">
+                        <Story />
+                    </div>
+                </SeedCredentials>
             </FreezeClock>
         ),
     ],

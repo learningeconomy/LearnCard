@@ -1,4 +1,24 @@
 {
+    "credentialCollection": {
+        "searchIncomplete": "Búsqueda incompleta. Resultados hasta ahora: {{count}}.",
+        "searching": "Buscando… Resultados hasta ahora: {{count}}.",
+        "loadError": "Credenciales cargadas: {{count}}. La colección está incompleta.",
+        "loadErrorEmpty": "No se pudieron cargar las credenciales. La colección está incompleta.",
+        "retrying": "Reintentando…",
+        "retry": "Reintentar la carga de credenciales",
+        "loadingEarned": "Cargando credenciales obtenidas",
+        "initialError": "No se pudieron cargar las credenciales. Inténtalo de nuevo.",
+        "loadingCredentials": "Cargando credenciales…",
+        "recentIncomplete": "No se pudieron cargar algunas credenciales recientes. Estos resultados están incompletos.",
+        "recentError": "No se pudieron cargar las credenciales recientes.",
+        "loadingRecent": "Cargando credenciales recientes…",
+        "retryRecent": "Reintentar la carga de credenciales recientes",
+        "totalsAria": "Totales de credenciales",
+        "totals": "Credenciales: {{credentials}} · Habilidades: {{skills}}",
+        "totalsError": "No se pudieron cargar los totales de credenciales.",
+        "counting": "Contando credenciales…",
+        "retryTotals": "Reintentar los totales de credenciales"
+    },
     "common": {
         "share": "Compartir",
         "open": "Abrir",
@@ -220,6 +240,22 @@
         }
     },
     "base": {
+        "inAppMessages": {
+            "skip": "Omitir",
+            "tourProgress": "{{current}} de {{total}}",
+            "next": "Siguiente",
+            "previous": "Anterior",
+            "done": "Listo",
+            "progress": "Progreso de la historia",
+            "error": "Algo salió mal. Inténtalo de nuevo.",
+            "retry": "Intentar de nuevo",
+            "loading": "Cargando…",
+            "opening": "Abriendo…",
+            "checking": "Comprobando…",
+            "downloading": "Descargando… {{progress}}%",
+            "installing": "Instalando…",
+            "upToDate": "Tienes la última versión."
+        },
         "verification": {
             "selfIssued": "Autoemitido",
             "trustedIssuer": "Emisor de confianza",
@@ -270,6 +306,7 @@
             }
         },
         "credential": {
+            "moreOptions": "Más opciones",
             "about": "Acerca de",
             "criteria": "Criterios",
             "alignments": "Alineaciones",
@@ -345,6 +382,7 @@
         "usernamePlaceholder": "Nombre de usuario",
         "sendLoginCode": "Enviar Código de Inicio",
         "sendCode": "Enviar Código",
+        "verificationCode": "Código de verificación",
         "youreAllSetTitle": "¡Todo listo!",
         "signInWithAccess": "Inicia sesión con <0>{{name}}</0> para acceder a tu cuenta.",
         "signInBelowAccess": "Ahora solo inicia sesión abajo para acceder a tu cuenta.",

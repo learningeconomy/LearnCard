@@ -1,8 +1,7 @@
 import React from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
-import { useIonModal } from '@ionic/react';
-import ChildInviteModal from '../../FamilyCMSInviteModal/ChildInviteModal/ChildInviteModal';
+import { useAppOverlayModal } from 'learn-card-base/ui/overlays/useAppOverlayModal';
 import FamilyInviteGuardian from './FamilyInviteGuardian';
 import AddUser from '../../../svgs/AddUser';
 
@@ -13,6 +12,12 @@ import { ModalTypes, useGetBoostChildrenProfileManagers, useModal } from 'learn-
 import { useCreateChildAccount } from 'apps/learn-card-app/src/hooks/useCreateChildAccount';
 import { m } from '../../../../paraglide/messages.js';
 import { getFamilyTitleLabel } from '../../FamilyCMSMemberTitlesForm/FamilyCMSMemberTitlesToggle/familyTitles.helpers';
+import { lazyModalContent } from '../../../generic/lazyModalContent';
+
+// The invite form (date picker, ~210 KB) only opens from this menu.
+const ChildInviteModal = lazyModalContent(
+    () => import('../../FamilyCMSInviteModal/ChildInviteModal/ChildInviteModal')
+);
 
 const FamilyBoostInviteModalOptions: React.FC<{
     credential?: VC;
@@ -33,7 +38,7 @@ const FamilyBoostInviteModalOptions: React.FC<{
     const { mutate: createChildAccount } = useCreateChildAccount();
     const { refetch: refetchChildrenProfiles } = useGetBoostChildrenProfileManagers(boostUri);
 
-    const [openGuardianInviteModal, dismissGuardianInviteModal] = useIonModal(
+    const [openGuardianInviteModal, dismissGuardianInviteModal] = useAppOverlayModal(
         FamilyInviteGuardian,
         {
             boostUri: credential?.boostId,

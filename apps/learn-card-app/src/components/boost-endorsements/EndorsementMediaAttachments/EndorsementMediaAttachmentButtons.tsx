@@ -1,12 +1,11 @@
 import React from 'react';
 
-import { IonProgressBar } from '@ionic/react';
-
 import {
     EndorsementMediaOptionsEnum,
     endorsementMediaOptions,
 } from '../EndorsementForm/endorsement-state.helpers';
 import * as m from '../../../paraglide/messages.js';
+import { AppProgressBar } from 'learn-card-base/ui/feedback/AppProgressBar';
 
 export const EndorsementMediaAttachmentButtons: React.FC<{
     handleImageSelect: () => void;
@@ -39,7 +38,7 @@ export const EndorsementMediaAttachmentButtons: React.FC<{
 
             {loadingProgress && (
                 <div className="w-full px-4">
-                    <IonProgressBar
+                    <AppProgressBar
                         color="grayscale-800"
                         value={(loadingProgress as number) / 100}
                     />
@@ -53,7 +52,7 @@ export const EndorsementMediaAttachmentButtons: React.FC<{
 
             <div className="w-full flex flex-wrap items-center justify-center">
                 {endorsementMediaOptions.map(({ id, type, color, Icon }) => {
-                    let styles = '';
+                    const styles = '';
 
                     const handleMediaSelect = () => {
                         if (type === EndorsementMediaOptionsEnum.photo) {

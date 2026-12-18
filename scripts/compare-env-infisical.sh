@@ -19,6 +19,7 @@ SERVICE_KEYS=(
   cloud
   app
   lca-api
+  ai-passport
 )
 
 INFISICAL_PATHS=(
@@ -26,6 +27,34 @@ INFISICAL_PATHS=(
   "/LearnCard/cloud-service"
   "/learn-card-app"
   "/LearnCard/lca-api"
+  "/"                                         # ai-passport (secret-management project root)
+)
+
+# Keep the next three arrays in sync with pull-env.sh so the comparison sees the
+# same keys that `env:pull` would write. Empty project ID = .infisical.json (or
+# --projectId, which overrides every entry).
+INFISICAL_PROJECT_IDS=(
+  ""
+  ""
+  ""
+  ""
+  "d9fdd58f-d499-4644-8cb4-55faf414af68"      # ai-passport
+)
+
+KEY_FILTER_FILES=(
+  ""
+  ""
+  ""
+  ""
+  "services/ai-passport-backend/.env.example" # ai-passport
+)
+
+KEY_EXCLUDES=(
+  ""
+  ""
+  ""
+  ""
+  "AI_PRIVACY_PYTHON AI_PRIVACY_ASSET_DIR"    # ai-passport
 )
 
 LOCAL_ENV_FILES=(
@@ -33,6 +62,7 @@ LOCAL_ENV_FILES=(
   "services/learn-card-network/learn-cloud-service/.env"
   "apps/learn-card-app/.env"
   "services/learn-card-network/lca-api/.env"
+  "services/ai-passport-backend/.env"
 )
 
 SERVICE_LABELS=(
@@ -40,6 +70,7 @@ SERVICE_LABELS=(
   "LearnCloud Service"
   "LearnCard App"
   "LCA API"
+  "AI Passport Backend"
 )
 
 ENV_SLUG="dev"
@@ -73,8 +104,10 @@ echo ""
 parse_and_compare() {
   local env_file="$1"
   local export_file="$2"
+  local key_filter_file="$3"
+  local key_excludes="$4"
 
-  python3 - "$env_file" "$export_file" <<'PY'
+  python3 - "$env_file" "$export_file" "$key_filter_file" "$key_excludes" <<'PY'
 import json
 import re
 import sys
@@ -83,6 +116,8 @@ from pathlib import Path
 
 local_file = Path(sys.argv[1])
 export_file = Path(sys.argv[2])
+key_filter_file = Path(sys.argv[3]) if sys.argv[3] else None
+excluded_keys = set(sys.argv[4].split())
 
 
 def parse_env_file(path: Path) -> OrderedDict[str, str]:
@@ -162,8 +197,42 @@ def normalize_export_data(data) -> dict[str, str]:
     return {}
 
 
+def declared_keys(path: Path) -> set[str]:
+    # Every KEY= line, including commented-out ones (same rule as pull-env.sh).
+    keys: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"^#?\s*(?:export\s+)?([A-Z][A-Z0-9_]*)=", line)
+        if match:
+            keys.add(match.group(1))
+    return keys
+
+
+def apply_target_rules(exported: dict[str, str]) -> dict[str, str]:
+    # Mirror pull-env.sh: allowlist + blank skipping, composed
+    # CAREER_ONE_STOP_CONFIG, and container-only keys excluded.
+    if key_filter_file is None:
+        return {k: v for k, v in exported.items() if k not in excluded_keys}
+
+    if not key_filter_file.exists():
+        print(f"    Error: key filter file not found: {key_filter_file}", file=sys.stderr)
+        sys.exit(1)
+
+    allowed = declared_keys(key_filter_file)
+    filtered = {k: v for k, v in exported.items() if k in allowed and v}
+
+    if "CAREER_ONE_STOP_CONFIG" in allowed and "CAREER_ONE_STOP_CONFIG" not in filtered:
+        user_id = exported.get("CAREER_ONE_STOP_USER_ID") or ""
+        api_key = exported.get("CAREER_ONE_STOP_API_KEY") or ""
+        if user_id and api_key:
+            filtered["CAREER_ONE_STOP_CONFIG"] = f"{user_id}:{api_key}"
+
+    return {k: v for k, v in filtered.items() if k not in excluded_keys}
+
+
 local = parse_env_file(local_file)
-exported = normalize_export_data(json.loads(export_file.read_text(encoding="utf-8") or "{}"))
+exported = apply_target_rules(
+    normalize_export_data(json.loads(export_file.read_text(encoding="utf-8") or "{}"))
+)
 
 missing = [key for key in local.keys() if key not in exported]
 infisical_only = [key for key in exported.keys() if key not in local]
@@ -187,6 +256,13 @@ for i in "${!SERVICE_KEYS[@]}"; do
   key="${SERVICE_KEYS[$i]}"
   label="${SERVICE_LABELS[$i]}"
   path="${INFISICAL_PATHS[$i]}"
+  project_id="${INFISICAL_PROJECT_IDS[$i]}"
+  key_filter_file="${KEY_FILTER_FILES[$i]:+${REPO_ROOT}/${KEY_FILTER_FILES[$i]}}"
+  key_excludes="${KEY_EXCLUDES[$i]}"
+  project_flag="$PROJECT_ID_FLAG"
+  if [[ -z "$project_flag" && -n "$project_id" ]]; then
+    project_flag="--projectId=${project_id}"
+  fi
   env_file="${REPO_ROOT}/${LOCAL_ENV_FILES[$i]}"
 
   echo "  ▸ ${label} (${key})"
@@ -209,10 +285,13 @@ for i in "${!SERVICE_KEYS[@]}"; do
     --format=json \
     --include-imports \
     --output-file="$export_file" \
-    $PROJECT_ID_FLAG >/dev/null; then
-    parse_and_compare "$env_file" "$export_file"
+    $project_flag >/dev/null; then
+    parse_and_compare "$env_file" "$export_file" "$key_filter_file" "$key_excludes"
   else
-    echo "    ⚠  Warning: failed to export path '${path}' — skipped" >&2
+    echo "    ⚠  Warning: failed to export path '${path}'${project_id:+ (project ${project_id})} — skipped" >&2
+    if [[ -n "$project_id" ]]; then
+      echo "       Check that you are logged in (infisical login) and have access to that project." >&2
+    fi
   fi
 
   rm -rf "$tmp_dir"

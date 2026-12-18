@@ -1,12 +1,14 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 import { nativeBrowserCompatibility } from '../../packages/learn-card-base/src/config/nativeBrowserCompatibility';
+import { NATIVE_BRIDGE_LOGGING } from '../../packages/learn-card-base/src/config/nativeBridgeLogging';
 
 const config: CapacitorConfig = {
     appId: 'org.scoutpass.app',
     appName: 'ScoutPass',
     webDir: 'build',
-    bundledWebRuntime: false,
     ...nativeBrowserCompatibility({ android: { adjustMarginsForEdgeToEdge: 'force' } }),
+    // Never let Capacitor log plugin payloads (SQLite rows include the private key).
+    ...NATIVE_BRIDGE_LOGGING,
     plugins: {
         SplashScreen: {
             launchShowDuration: 6000,
@@ -35,7 +37,7 @@ const config: CapacitorConfig = {
         CapacitorUpdater: {
             appId: 'org.scoutpass.app',
             autoUpdate: true,
-            defaultChannel: '1.0.8', // LC-2006: Tailwind 4 requires an iOS 16.4+ native build.
+            defaultChannel: '1.0.9', // LC-2006: Tailwind 4 requires an iOS 16.4+ native build.
         },
     },
 };

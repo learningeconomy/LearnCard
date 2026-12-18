@@ -4,8 +4,8 @@ import { materializePreview } from './spreadsheet/columnMapping';
 import type { IssueImportResult } from './import/issueImport';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { UnsignedVC } from '@learncard/types';
-import { useHistory, useLocation } from 'react-router-dom';
-import { useIonAlert } from '@ionic/react';
+import { useLocation, useNavigate } from 'react-router';
+import { useAppAlert } from 'learn-card-base/ui/overlays/useAppAlert';
 import { useQueryClient } from '@tanstack/react-query';
 
 import {
@@ -52,7 +52,8 @@ import type { CredentialCategoryEnum } from 'learn-card-base';
 
 import { type VariableScope } from './components/DynamicFieldsSection';
 import { applyVariableValues } from './components/variableSubstitution';
-import { attachmentsToEvidence } from './components/mediaEvidence';
+import { attachmentsToEvidence, getSharedEvidenceForReview } from './components/mediaEvidence';
+import { getLongTextVariables } from './spreadsheet/longText';
 import type { SimpleMediaAttachment } from './components/MediaAttachments';
 import { useCredentialIdentity } from './components/useCredentialIdentity';
 import { mergeSkillAlignments, type ResolvedSkill } from './components/skillAlignment';
@@ -141,18 +142,18 @@ const hasAchievementImage = (subject: unknown): boolean => {
 };
 
 const IssueCredentialPage: React.FC = () => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const { initWallet, addVCtoWallet } = useWallet();
     const queryClient = useQueryClient();
     const { presentToast } = useToast();
     const { currentLCNUser } = useGetCurrentLCNUser();
     const { getRegisteredSigningAuthority, getRegisteredSigningAuthorities } =
         useSigningAuthority();
-    const [presentAlert] = useIonAlert();
+    const [presentAlert] = useAppAlert();
     const { track } = useAnalytics();
     const { capture: captureProfileSnapshot, snapshotRef: profileSnapshotRef } =
         useProfileSnapshotCapture();
-    const location = useLocation<IssueCredentialLocationState | undefined>();
+    const location = useLocation();
     const issueEntryPoint = location.state?.entryPoint;
     const initialRecipient = location.state?.recipient;
 
@@ -223,6 +224,8 @@ const IssueCredentialPage: React.FC = () => {
         () => (template ? extractVariablesByType(template).dynamic : []),
         [template]
     );
+    const longTextVariables = useMemo(() => getLongTextVariables(template), [template]);
+    const sharedEvidenceForReview = useMemo(() => getSharedEvidenceForReview(template), [template]);
 
     const roster = useIssueRoster({
         issuer: currentLCNUser?.profileId ?? '',
@@ -717,7 +720,7 @@ const IssueCredentialPage: React.FC = () => {
                     throw new Error(m['issueFlow.saveFailed']());
                 }
 
-                await addVCtoWallet({ uri: result.credentialUri });
+                await addVCtoWallet({ uri: result.credentialUri, networkUri: result.networkUri });
 
                 await queryClient.invalidateQueries({
                     queryKey: ['useConsentedContracts'],
@@ -894,7 +897,7 @@ const IssueCredentialPage: React.FC = () => {
         reset();
     }, [claimLink, linkConsumed, presentAlert, reset]);
 
-    const handleBack = useCallback(() => history.goBack(), [history]);
+    const handleBack = useCallback(() => navigate(-1), [navigate]);
     const handleToggleJson = useCallback(() => setShowJson(v => !v), []);
     const handleDismissProvenance = useCallback(() => setProvenance(null), []);
     const handleLinkConsumed = useCallback(() => setLinkConsumed(true), []);
@@ -908,8 +911,8 @@ const IssueCredentialPage: React.FC = () => {
             recipientMode === 'self' && category
                 ? CATEGORY_TO_ROUTE[category as CredentialCategoryEnum]
                 : undefined;
-        history.push(route ?? '/wallet');
-    }, [previewCredential, recipientMode, history]);
+        navigate(route ?? '/wallet');
+    }, [previewCredential, recipientMode, navigate]);
 
     const spreadsheet: SpreadsheetView = {
         locked: roster.locked,
@@ -946,6 +949,8 @@ const IssueCredentialPage: React.FC = () => {
                 onAttachmentsChange={handleRecipientEvidenceChange}
                 recipients={recipients}
                 variables={dynamicVars}
+                longTextVariables={longTextVariables}
+                sharedEvidence={sharedEvidenceForReview}
                 dateVariables={[
                     template?.validFrom,
                     template?.validUntil,
@@ -1067,6 +1072,20 @@ const IssueCredentialPage: React.FC = () => {
                                 void roster.checkStatus();
                             }}
                             checking={roster.checking}
+                            onComplete={({ sent, failed, confirming, total }) => {
+                                // All-sent runs have a dedicated completion dialog.
+                                if (!failed && !confirming) return;
+                                presentToast(
+                                    m['issueFlow.sheet.reviewWorkspace.attentionToast']({
+                                        sent,
+                                        total,
+                                    }),
+                                    {
+                                        type: ToastTypeEnum.Error,
+                                        hasDismissButton: true,
+                                    }
+                                );
+                            }}
                         />
                     </div>
                 )}

@@ -5,26 +5,33 @@ import {
     useToast,
     useWallet,
     WalletSyncState,
-    CredentialCategory,
     contractCategoryNameToCategoryMetadata,
     syncProgressStore,
     walletStore,
+    switchedProfileStore,
 } from 'learn-card-base';
 import { getOrCreateSharedUriForWallet } from 'learn-card-base/hooks/useSharedUrisInTerms';
 import { loadContractAudience } from '../../hooks/consentAudience';
 import { CredentialMetadata } from 'learn-card-base/types/credential-records';
 import { BespokeLearnCard } from 'learn-card-base/types/learn-card';
 import { useAcceptCredentialMutation } from './mutations';
-import { ConsentFlowContractDetails, ConsentFlowTerms } from '@learncard/types';
-import { LEARNCARD_AI_PASSPORT_CONTRACT_URI } from 'learn-card-base/constants/aiPassport';
+import {
+    ConsentFlowContractDetails,
+    ConsentFlowTerms,
+    ConsentFlowTermsStatus,
+} from '@learncard/types';
+import { isLearnCardAiPassportContractUri } from 'learn-card-base/constants/aiPassport';
 import { queueAiInsightCredentialRefresh } from './ai-passport';
 import { getLogger } from '../../logging/logger';
 import { getAcceptLifecycleRejection, LifecycleRejection } from './consentFlowLifecycle';
+import { getProfileFieldGenerationForUri } from '../../hooks/profileFieldGeneration';
+import { getVerifiableDataIndexId } from '../../hooks/createVerifiableDataCredential';
 import {
     clearConsentFlowRecordMarker,
     getConsentFlowRecordMarker,
     setConsentFlowRecordMarker,
 } from './consentFlowRecordMarkers';
+import { invalidateCredentialIndexQueries } from '../queries/credentialIndexCache';
 
 const log = getLogger('sync-consent-flow');
 
@@ -43,7 +50,7 @@ export type ConsentedContract = {
     uri: string;
     expiresAt?: string;
     oneTime?: boolean;
-    status?: 'live' | 'stale' | 'withdrawn';
+    status?: ConsentFlowTermsStatus;
 };
 
 // Retained historical copies still belong to credentials in the personal index.
@@ -79,7 +86,9 @@ const pruneStaleSharedUris = (terms: ConsentFlowTerms, validSharedUris: Set<stri
     const nextTerms = JSON.parse(JSON.stringify(terms)) as ConsentFlowTerms;
     let removed = 0;
 
-    Object.values(nextTerms.read.credentials.categories).forEach(categoryInfo => {
+    Object.entries(nextTerms.read.credentials.categories).forEach(([category, categoryInfo]) => {
+        // The agreed field snapshot outlives replacement of the holder's current answer.
+        if (category.startsWith('VerifiableData:')) return;
         const previous = categoryInfo.shared ?? [];
         const pruned = previous.filter(uri => validSharedUris.has(uri));
         removed += previous.length - pruned.length;
@@ -100,9 +109,12 @@ const getCategoryInfoForTerms = (
     const exactMatch = terms.read.credentials.categories[category];
     if (exactMatch) return { categoryInfo: exactMatch };
 
+    // Consent to a profile field is exact. Legacy spelling aliases cannot authorize it.
+    if (category.startsWith('VerifiableData:')) return {};
     const normalizedCategory = normalizeCategoryKey(category);
     const fallbackEntry = Object.entries(terms.read.credentials.categories).find(
-        ([key]) => normalizeCategoryKey(key) === normalizedCategory
+        ([key]) =>
+            !key.startsWith('VerifiableData:') && normalizeCategoryKey(key) === normalizedCategory
     );
 
     if (!fallbackEntry) return {};
@@ -123,7 +135,7 @@ export const useSyncConsentContractsMutation = () => {
         void,
         Error,
         {
-            recordsByCategory: Partial<Record<CredentialCategory, string[]>>;
+            recordsByCategory: Record<string, string[]>;
             allContracts: ConsentedContract[];
         }
     >({
@@ -176,47 +188,67 @@ export const useSyncConsentContractsMutation = () => {
                     throw new Error(msg);
                 }
 
-                const categoryMap: Partial<Record<CredentialCategory, string[]>> = {};
+                const categoryMap: Record<string, string[]> = {};
+                const fieldGenerations: Record<string, string> = {};
+                // The all-wallet page can be a stale cache fill. Discover the current
+                // field independently, even when that page missed the category entirely.
+                const categories = { ...recordsByCategory };
+                for (const category of Object.keys(contractTerms.read.credentials.categories)) {
+                    if (category.startsWith('VerifiableData:')) categories[category] ??= [];
+                }
 
                 await Promise.all(
-                    (Object.entries(recordsByCategory) as [CredentialCategory, string[]][]).map(
-                        async ([category, credUris]) => {
-                            const { categoryInfo } = getCategoryInfoForTerms(
-                                contractTerms,
-                                category
+                    Object.entries(categories).map(async ([category, scannedUris]) => {
+                        const { categoryInfo } = getCategoryInfoForTerms(contractTerms, category);
+
+                        if (
+                            categoryInfo &&
+                            categoryInfo.shareAll &&
+                            categoryInfo.sharing &&
+                            (!categoryInfo.shareUntil ||
+                                categoryInfo.shareUntil > new Date().toISOString())
+                        ) {
+                            let credUris = scannedUris;
+                            if (category.startsWith('VerifiableData:')) {
+                                const records =
+                                    await learnCard.invoke.learnCloudGetIndexRecordForUpdate(
+                                        getVerifiableDataIndexId(category)
+                                    );
+                                if (records.length > 1)
+                                    throw new Error('Ambiguous profile field index record.');
+                                credUris = records
+                                    .filter(record => record.category === category)
+                                    .map(record => record.uri);
+                            }
+                            const sharedUris = await Promise.all(
+                                credUris.map(uri =>
+                                    getOrCreateSharedUriForWallet(
+                                        learnCard,
+                                        audience.recipients,
+                                        queryClient,
+                                        uri,
+                                        contractCategoryNameToCategoryMetadata(category)
+                                            ?.credentialType ?? category
+                                    )
+                                )
+                            );
+                            const validUris = sharedUris.filter(
+                                (uri): uri is string =>
+                                    Boolean(uri) && !categoryInfo.shared?.includes(uri as string)
                             );
 
-                            if (
-                                categoryInfo &&
-                                categoryInfo.shareAll &&
-                                categoryInfo.sharing &&
-                                (!categoryInfo.shareUntil ||
-                                    categoryInfo.shareUntil > new Date().toISOString())
-                            ) {
-                                const sharedUris = await Promise.all(
-                                    credUris.map(uri =>
-                                        getOrCreateSharedUriForWallet(
+                            if (validUris.length) {
+                                categoryMap[category] = validUris;
+                                if (category.startsWith('VerifiableData:') && credUris.length === 1)
+                                    fieldGenerations[category] =
+                                        await getProfileFieldGenerationForUri(
                                             learnCard,
-                                            audience.recipients,
-                                            queryClient,
-                                            uri,
-                                            contractCategoryNameToCategoryMetadata(category)
-                                                ?.credentialType ?? category
-                                        )
-                                    )
-                                );
-                                const validUris = sharedUris.filter(
-                                    (uri): uri is string =>
-                                        Boolean(uri) &&
-                                        !categoryInfo.shared?.includes(uri as string)
-                                );
-
-                                if (validUris.length) {
-                                    categoryMap[category] = validUris;
-                                }
+                                            credUris[0]!,
+                                            category
+                                        );
                             }
                         }
-                    )
+                    })
                 );
 
                 if (Object.keys(categoryMap).length) {
@@ -227,10 +259,14 @@ export const useSyncConsentContractsMutation = () => {
                     try {
                         await learnCard.invoke.syncCredentialsToContract(
                             termsUri,
-                            categoryMap as Record<string, string[]>,
-                            audience.audienceVersion
+                            categoryMap,
+                            audience.audienceVersion,
+                            true,
+                            ...(Object.keys(fieldGenerations).length
+                                ? ([fieldGenerations] as const)
+                                : ([] as const))
                         );
-                        if (contract.uri === LEARNCARD_AI_PASSPORT_CONTRACT_URI) {
+                        if (isLearnCardAiPassportContractUri(contract.uri)) {
                             await queueAiInsightCredentialRefresh({
                                 wallet: learnCard,
                                 queryClient,
@@ -259,6 +295,9 @@ export const useSyncConsentContractsMutation = () => {
                 } catch {}
             }
         },
+        // Sync may update terms before a later operation fails. Mark cached consent
+        // records stale on settlement so active and imperative consumers stay current.
+        onSettled: () => queryClient.invalidateQueries({ queryKey: ['useConsentedContracts'] }),
     });
 };
 
@@ -312,6 +351,7 @@ const rollBackIndexedRecord = async (
     await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['useGetCredentialList'] }),
         queryClient.invalidateQueries({ queryKey: ['useGetCredentialCount'] }),
+        invalidateCredentialIndexQueries(queryClient, switchedProfileStore.get.switchedDid()),
     ]);
 };
 
@@ -320,7 +360,7 @@ const rollBackIndexedRecord = async (
  */
 export const useAcceptAndStoreCredentialsMutation = () => {
     const acceptCredential = useAcceptCredentialMutation();
-    const { addVCtoWallet, initWallet } = useWallet();
+    const { addVCtoWallet, initWallet, recordAcceptedCredentialClaim } = useWallet();
     const queryClient = useQueryClient();
 
     return useMutation<
@@ -358,6 +398,7 @@ export const useAcceptAndStoreCredentialsMutation = () => {
                             uri,
                             contractUri: r.contractUri,
                             skipSync: true,
+                            deferClaim: true,
                         });
                     }
 
@@ -375,6 +416,7 @@ export const useAcceptAndStoreCredentialsMutation = () => {
                         throw new LifecycleRejectedError(rejection, Boolean(recordId));
                     }
                     clearConsentFlowRecordMarker(profileDid, uri);
+                    void recordAcceptedCredentialClaim(learnCard, uri);
                 })
             );
 

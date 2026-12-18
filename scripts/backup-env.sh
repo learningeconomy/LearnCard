@@ -18,6 +18,7 @@ ENV_FILES=(
   "services/learn-card-network/learn-cloud-service/.env"
   "apps/learn-card-app/.env"
   "services/learn-card-network/lca-api/.env"
+  "services/ai-passport-backend/.env"
 )
 
 echo "Backing up current .env files..."

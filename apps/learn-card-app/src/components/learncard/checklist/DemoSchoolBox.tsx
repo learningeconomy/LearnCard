@@ -90,7 +90,8 @@ const DemoSchoolBox: React.FC = () => {
                 consent =>
                     consent?.contract?.uri &&
                     demoContractUriSet.has(consent.contract.uri) &&
-                    consent.status !== 'withdrawn'
+                    consent.status !== 'withdrawn' &&
+                    consent.status !== 'consumed'
             ) ?? []
         );
     }, [consentedContracts, demoContractUris]);
@@ -122,7 +123,10 @@ const DemoSchoolBox: React.FC = () => {
 
         try {
             await consentToContract({
-                terms: getMinimumTermsForContract(contract?.contract, currentUser),
+                // Its auto-boosts must land in the wallet, not as suggestions (LC-2423).
+                terms: getMinimumTermsForContract(contract?.contract, currentUser, {
+                    writeMode: 'direct',
+                }),
                 expiresAt: '',
                 oneTime: false,
             });

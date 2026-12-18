@@ -24,6 +24,7 @@ import { getLogger } from '../logging/logger';
 const log = getLogger('auth-coordinator-provider');
 
 import type {
+    AuthCoordinatorConfig,
     AuthProvider,
     AuthProviderType,
     KeyDerivationCapabilities,
@@ -73,6 +74,9 @@ export interface AuthCoordinatorContextValue {
     /** Changes only after setup AND activation succeed; consumers refresh method counts. */
     recoverySetupRevision: number;
     setMigrationData: (data: Record<string, unknown>) => void;
+    handleMigrationKeyError: AuthCoordinator['handleMigrationKeyError'];
+    /** Leave a provisional re-derive for recovery (see AuthCoordinator.fallBackToRecovery). */
+    fallBackToRecovery: () => void;
     recover: (input: unknown) => Promise<void>;
     startEscrowRecovery: AuthCoordinator['startEscrowRecovery'];
     getEscrowRecoveryStatus: AuthCoordinator['getEscrowRecoveryStatus'];
@@ -83,6 +87,25 @@ export interface AuthCoordinatorContextValue {
     enableEscrowRecovery: AuthCoordinator['enableEscrowRecovery'];
     setEscrowPin: AuthCoordinator['setEscrowPin'];
     clearEscrowPin: AuthCoordinator['clearEscrowPin'];
+    acknowledgeEscrowPinAutoClear: AuthCoordinator['acknowledgeEscrowPinAutoClear'];
+    /** Dismiss the one-time review shown after a PIN sign-in. */
+    acknowledgePinSignIn: AuthCoordinator['acknowledgePinSignIn'];
+    /** Hide the "choose a new PIN" prompt (`ready.escrowPinChangeRequired`) for this session. */
+    dismissEscrowPinChange: AuthCoordinator['dismissEscrowPinChange'];
+    /** "Secure my account" / "Sign out of all other devices"; see AuthCoordinator. */
+    secureAccount: AuthCoordinator['secureAccount'];
+    /** LC-2409: pick up a sign-in email change before any escrow call; see AuthCoordinator. */
+    refreshAccountContact: AuthCoordinator['refreshAccountContact'];
+    /** LC-2409: re-seal the escrow contact by entering the current PIN. */
+    confirmEscrowPin: AuthCoordinator['confirmEscrowPin'];
+    /** LC-2409: re-seal the escrow contact of an account with no PIN. */
+    resealEscrowContact: AuthCoordinator['resealEscrowContact'];
+    /** LC-2409: remember an address the user typed or proved on this device. */
+    rememberConfirmedContact: AuthCoordinator['rememberConfirmedContact'];
+    /** LC-2409: the device-confirmed sign-in address for the ready account, if any. */
+    getConfirmedContact: AuthCoordinator['getConfirmedContact'];
+    /** LC-2409: a sign-in email change whose custom token this device has not applied. */
+    getPendingAccountContact: AuthCoordinator['getPendingAccountContact'];
     getEscrowEnrollmentState: AuthCoordinator['getEscrowEnrollmentState'];
     beginIdentityRecovery: () => void;
     sendIdentityRecoveryCode: (email: string) => Promise<void>;
@@ -176,6 +199,18 @@ export interface AuthCoordinatorProviderProps {
      * See AuthCoordinatorConfig.legacyAccountThresholdMs for details.
      */
     legacyAccountThresholdMs?: number;
+
+    /**
+     * Deadline for the server key-status fetch.
+     * See AuthCoordinatorConfig.serverStatusTimeoutMs for details.
+     */
+    serverStatusTimeoutMs?: number;
+
+    /**
+     * Confirms a legacy key belongs to the signed-in account before migration
+     * writes it. See AuthCoordinatorConfig.verifyMigrationIdentity.
+     */
+    verifyMigrationIdentity?: AuthCoordinatorConfig['verifyMigrationIdentity'];
 }
 
 /**
@@ -214,6 +249,8 @@ export const AuthCoordinatorProvider: React.FC<AuthCoordinatorProviderProps> = (
     onDebugEvent,
     enabled = true,
     legacyAccountThresholdMs,
+    serverStatusTimeoutMs,
+    verifyMigrationIdentity,
 }) => {
     // `idle` means storage/session restoration has finished without an account.
     // On the first render, even the no-op auth provider must await the native
@@ -223,6 +260,11 @@ export const AuthCoordinatorProvider: React.FC<AuthCoordinatorProviderProps> = (
         status: enabled ? 'authenticating' : 'idle',
     }));
     const coordinatorRef = useRef<AuthCoordinator | null>(null);
+    // Read through a ref so a new callback identity never recreates the coordinator.
+    const verifyMigrationIdentityRef = useRef(verifyMigrationIdentity);
+    useEffect(() => {
+        verifyMigrationIdentityRef.current = verifyMigrationIdentity;
+    }, [verifyMigrationIdentity]);
     // Cold cached-key startup is deliberate. Once this mounted tab has seen a
     // live account, losing the provider must instead end that account session.
     const observedAuthSessionRef = useRef(false);
@@ -391,6 +433,10 @@ export const AuthCoordinatorProvider: React.FC<AuthCoordinatorProviderProps> = (
             onLogout,
             clearPendingEscrowRecovery,
             legacyAccountThresholdMs,
+            serverStatusTimeoutMs,
+            verifyMigrationIdentity: verifyMigrationIdentityRef.current
+                ? check => verifyMigrationIdentityRef.current?.(check) ?? Promise.resolve('unknown')
+                : undefined,
             isEscrowEnrollmentAllowed: userKey =>
                 isEscrowRolloutEnabledFor({ tenantId: getAuthConfig().tenantId, userKey }),
         });
@@ -479,6 +525,17 @@ export const AuthCoordinatorProvider: React.FC<AuthCoordinatorProviderProps> = (
         coordinatorRef.current.setMigrationData(data);
     }, []);
 
+    const fallBackToRecovery = useCallback(() => {
+        coordinatorRef.current?.fallBackToRecovery();
+    }, []);
+
+    const handleMigrationKeyError = useCallback<AuthCoordinator['handleMigrationKeyError']>(
+        (error, archivedKey) => {
+            coordinatorRef.current?.handleMigrationKeyError(error, archivedKey);
+        },
+        []
+    );
+
     const recover = useCallback(async (input: unknown) => {
         if (!coordinatorRef.current) {
             throw new Error('Coordinator not initialized');
@@ -530,14 +587,64 @@ export const AuthCoordinatorProvider: React.FC<AuthCoordinatorProviderProps> = (
         if (!coordinatorRef.current) throw new Error('Auth coordinator is not initialized');
         return coordinatorRef.current.enableEscrowRecovery();
     }, []);
-    const setEscrowPin = useCallback(async (pin: string) => {
-        if (!coordinatorRef.current) throw new Error('Auth coordinator is not initialized');
-        return coordinatorRef.current.setEscrowPin(pin);
-    }, []);
+    const setEscrowPin = useCallback(
+        async (pin: string, contact?: Parameters<AuthCoordinator['setEscrowPin']>[1]) => {
+            if (!coordinatorRef.current) throw new Error('Auth coordinator is not initialized');
+            return contact
+                ? coordinatorRef.current.setEscrowPin(pin, contact)
+                : coordinatorRef.current.setEscrowPin(pin);
+        },
+        []
+    );
     const clearEscrowPin = useCallback(async () => {
         if (!coordinatorRef.current) throw new Error('Auth coordinator is not initialized');
         return coordinatorRef.current.clearEscrowPin();
     }, []);
+    const acknowledgeEscrowPinAutoClear = useCallback(() => {
+        coordinatorRef.current?.acknowledgeEscrowPinAutoClear();
+    }, []);
+    const acknowledgePinSignIn = useCallback(() => {
+        coordinatorRef.current?.acknowledgePinSignIn();
+    }, []);
+    const dismissEscrowPinChange = useCallback(() => {
+        coordinatorRef.current?.dismissEscrowPinChange();
+    }, []);
+    const secureAccount = useCallback(async (params: { pin: string | null }) => {
+        if (!coordinatorRef.current) throw new Error('Auth coordinator is not initialized');
+        return coordinatorRef.current.secureAccount(params);
+    }, []);
+    const refreshAccountContact = useCallback(
+        async (params: Parameters<AuthCoordinator['refreshAccountContact']>[0]) => {
+            if (!coordinatorRef.current) throw new Error('Auth coordinator is not initialized');
+            return coordinatorRef.current.refreshAccountContact(params);
+        },
+        []
+    );
+    const confirmEscrowPin = useCallback(
+        async (params: Parameters<AuthCoordinator['confirmEscrowPin']>[0]) => {
+            if (!coordinatorRef.current) throw new Error('Auth coordinator is not initialized');
+            return coordinatorRef.current.confirmEscrowPin(params);
+        },
+        []
+    );
+    const resealEscrowContact = useCallback(
+        async (params: Parameters<AuthCoordinator['resealEscrowContact']>[0]) => {
+            if (!coordinatorRef.current) throw new Error('Auth coordinator is not initialized');
+            return coordinatorRef.current.resealEscrowContact(params);
+        },
+        []
+    );
+    const rememberConfirmedContact = useCallback((email: string, did?: string) => {
+        coordinatorRef.current?.rememberConfirmedContact(email, did);
+    }, []);
+    const getConfirmedContact = useCallback(
+        (did?: string) => coordinatorRef.current?.getConfirmedContact(did),
+        []
+    );
+    const getPendingAccountContact = useCallback(
+        () => coordinatorRef.current?.getPendingAccountContact(),
+        []
+    );
     const getEscrowEnrollmentState = useCallback(async () => {
         if (!coordinatorRef.current) throw new Error('Auth coordinator is not initialized');
         return coordinatorRef.current.getEscrowEnrollmentState();
@@ -683,6 +790,8 @@ export const AuthCoordinatorProvider: React.FC<AuthCoordinatorProviderProps> = (
             resetRecoverySetup,
             recoverySetupRevision,
             setMigrationData,
+            handleMigrationKeyError,
+            fallBackToRecovery,
             recover,
             startEscrowRecovery,
             getEscrowRecoveryStatus,
@@ -693,6 +802,16 @@ export const AuthCoordinatorProvider: React.FC<AuthCoordinatorProviderProps> = (
             enableEscrowRecovery,
             setEscrowPin,
             clearEscrowPin,
+            acknowledgeEscrowPinAutoClear,
+            acknowledgePinSignIn,
+            dismissEscrowPinChange,
+            secureAccount,
+            refreshAccountContact,
+            confirmEscrowPin,
+            resealEscrowContact,
+            rememberConfirmedContact,
+            getConfirmedContact,
+            getPendingAccountContact,
             getEscrowEnrollmentState,
             beginIdentityRecovery,
             sendIdentityRecoveryCode,
@@ -730,6 +849,8 @@ export const AuthCoordinatorProvider: React.FC<AuthCoordinatorProviderProps> = (
             resetRecoverySetup,
             recoverySetupRevision,
             setMigrationData,
+            handleMigrationKeyError,
+            fallBackToRecovery,
             recover,
             startEscrowRecovery,
             getEscrowRecoveryStatus,
@@ -740,6 +861,16 @@ export const AuthCoordinatorProvider: React.FC<AuthCoordinatorProviderProps> = (
             enableEscrowRecovery,
             setEscrowPin,
             clearEscrowPin,
+            acknowledgeEscrowPinAutoClear,
+            acknowledgePinSignIn,
+            dismissEscrowPinChange,
+            secureAccount,
+            refreshAccountContact,
+            confirmEscrowPin,
+            resealEscrowContact,
+            rememberConfirmedContact,
+            getConfirmedContact,
+            getPendingAccountContact,
             getEscrowEnrollmentState,
             beginIdentityRecovery,
             sendIdentityRecoveryCode,

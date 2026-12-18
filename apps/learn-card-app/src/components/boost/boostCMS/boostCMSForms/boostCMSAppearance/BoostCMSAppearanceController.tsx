@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 
-import { useIonModal } from '@ionic/react';
+import { useAppOverlayModal } from 'learn-card-base/ui/overlays/useAppOverlayModal';
 import {
     BoostUserTypeEnum,
     CATEGORY_TO_SUBCATEGORY_LIST,
@@ -33,7 +33,9 @@ type BoostCMSAppearanceControllerProps = {
     state: BoostCMSState;
     setState?: React.Dispatch<React.SetStateAction<BoostCMSState>>;
     boostUserType?: BoostUserTypeEnum;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     customTypes?: any;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     setCustomTypes?: React.Dispatch<any>;
     disabled?: boolean;
     handleCategoryAndTypeChange?: (
@@ -72,6 +74,7 @@ const BoostCMSAppearanceController: React.FC<BoostCMSAppearanceControllerProps> 
 
     const defaultThumbnail = boostCategoryMetadata[categoryType]?.CategoryImage;
 
+    // eslint-disable-next-line no-useless-assignment -- existing dead initial value; removing it touches control flow, out of scope here
     let badgeCircleText = '';
 
     if (isCustomBoostType(state?.basicInfo?.achievementType)) {
@@ -84,19 +87,22 @@ const BoostCMSAppearanceController: React.FC<BoostCMSAppearanceControllerProps> 
                 options => options?.type === state?.basicInfo?.achievementType
             )?.title ?? '';
     }
-    const [presentCenterModal, dismissCenterModal] = useIonModal(BoostCMSAppearanceFormModal, {
-        state: state,
-        setState: setState,
-        handleCloseModal: () => dismissCenterModal(),
-        boostUserType: boostUserType,
-        customTypes: customTypes,
-        setCustomTypes: setCustomTypes,
-        showCloseButton: true,
-        disabled: disabled,
-        handleCategoryAndTypeChange: handleCategoryAndTypeChange,
-    });
+    const [presentCenterModal, dismissCenterModal] = useAppOverlayModal(
+        BoostCMSAppearanceFormModal,
+        {
+            state: state,
+            setState: setState,
+            handleCloseModal: () => dismissCenterModal(),
+            boostUserType: boostUserType,
+            customTypes: customTypes,
+            setCustomTypes: setCustomTypes,
+            showCloseButton: true,
+            disabled: disabled,
+            handleCategoryAndTypeChange: handleCategoryAndTypeChange,
+        }
+    );
 
-    const [presentSheetModal, dismissSheetModal] = useIonModal(BoostCMSAppearanceFormModal, {
+    const [presentSheetModal, dismissSheetModal] = useAppOverlayModal(BoostCMSAppearanceFormModal, {
         state: state,
         setState: setState,
         handleCloseModal: () => dismissSheetModal(),

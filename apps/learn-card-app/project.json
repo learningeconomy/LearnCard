@@ -21,6 +21,10 @@
                 "script": "build"
             }
         },
+        "build-dependencies": {
+            "executor": "nx:noop",
+            "dependsOn": ["^build"]
+        },
         "docker-build": {
             "executor": "nx:run-script",
             "inputs": ["source"],
@@ -40,7 +44,7 @@
         },
         "test": {
             "executor": "nx:run-script",
-            "inputs": ["source", "tests"],
+            "inputs": ["source", "tests", "ciTestConfig"],
             "options": {
                 "script": "test"
             }

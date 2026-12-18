@@ -1,6 +1,5 @@
 import { getLogger } from 'learn-card-base';
 const log = getLogger('use-sync-data-source');
-// import { useIonToast } from '@ionic/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
     RegistryEntry,
@@ -71,6 +70,7 @@ export const useSyncDataSource = (id: string) => {
             } catch (error) {
                 walletStore.set.setIsSyncing(WalletSyncState.NotSyncing);
                 log.info('fetch::error', error);
+                // eslint-disable-next-line preserve-caught-error -- adding { cause } changes the shape of the thrown error
                 throw new Error('There was an error fetching your credentials.');
             }
 
@@ -135,6 +135,7 @@ export const useSyncDataSource = (id: string) => {
             } catch (error) {
                 walletStore.set.setIsSyncing(WalletSyncState.NotSyncing);
                 log.info('fetch2::error', error);
+                // eslint-disable-next-line preserve-caught-error -- adding { cause } changes the shape of the thrown error
                 throw new Error('There was an error fetching your credentials.');
             }
 

@@ -5,7 +5,11 @@ import {
 } from '@learncard/types';
 import cloneDeep from 'lodash/cloneDeep';
 
-export const areTermsValid = (terms: ConsentFlowTermsInput, contract: ConsentFlowContractInput) => {
+export const areTermsValid = (
+    terms: ConsentFlowTermsInput,
+    contractSnapshot: ConsentFlowContractInput
+) => {
+    const contract = contractSnapshot;
     const contractPersonalReadKeys = Object.keys(contract.read?.personal ?? {});
     const contractPersonalWriteKeys = Object.keys(contract.write?.personal ?? {});
     const contractCategoryReadKeys = Object.keys(contract.read?.credentials?.categories ?? {});
@@ -20,6 +24,10 @@ export const areTermsValid = (terms: ConsentFlowTermsInput, contract: ConsentFlo
     if (termsPersonalWriteKeys.some(key => !contractPersonalWriteKeys.includes(key))) return false;
     if (termsCategoryReadKeys.some(key => !contractCategoryReadKeys.includes(key))) return false;
     if (termsCategoryWriteKeys.some(key => !contractCategoryWriteKeys.includes(key))) return false;
+
+    // LC-2421: the person's HCP choice is a subset of what the contract's HCP section offers.
+    const offeredHcp = contract.hcp?.categories ?? [];
+    if (terms.hcp?.categories?.some(category => !offeredHcp.includes(category))) return false;
 
     const requiredPersonalReadKeys = contractPersonalReadKeys.filter(
         key => contract.read?.personal?.[key]?.required

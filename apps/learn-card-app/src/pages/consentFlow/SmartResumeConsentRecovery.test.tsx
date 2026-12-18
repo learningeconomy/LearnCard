@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
 }));
 const contract = {
     uri: 'lc:smart-resume',
+    version: 1,
     name: 'SmartResume',
     createdAt: '2026-10-02T00:00:00.000Z',
     updatedAt: '2026-10-02T00:00:00.000Z',
@@ -92,7 +93,8 @@ vi.mock('learn-card-base', async () => ({
     ModalTypes: { Right: 'right', FullScreen: 'fullscreen' },
     ToastTypeEnum: { Error: 'error', Success: 'success' },
 }));
-vi.mock('learn-card-base/config/TenantConfigProvider', () => ({
+vi.mock('learn-card-base/config/TenantConfigProvider', async importOriginal => ({
+    ...(await importOriginal<typeof import('learn-card-base/config/TenantConfigProvider')>()),
     useBrandingConfig: () => ({ name: 'LearnCard' }),
 }));
 vi.mock('learn-card-base/components/modals/useModal', () => ({
@@ -101,10 +103,13 @@ vi.mock('learn-card-base/components/modals/useModal', () => ({
 vi.mock('launchdarkly-react-client-sdk', () => ({
     useFlags: () => ({ enableContractRequests: state.enabled }),
 }));
-vi.mock('react-router-dom', () => ({
-    useHistory: () => ({}),
-    useLocation: () => ({ search: '?recipientToken=synthetic-token' }),
-}));
+vi.mock('react-router', async () => {
+    const { navigateFromHistory } = await import('learn-card-base/test-utils/navigateFromHistory');
+    return {
+        useNavigate: () => navigateFromHistory({}),
+        useLocation: () => ({ search: '?recipientToken=synthetic-token' }),
+    };
+});
 vi.mock('@analytics', () => ({ AnalyticsEvents: {}, useAnalytics: () => ({ track: vi.fn() }) }));
 vi.mock('../../components/network-prompts/hooks/useLCNGatedAction', () => ({
     default: () => ({ gate: async () => ({ prompted: false }) }),

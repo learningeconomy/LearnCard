@@ -1,9 +1,14 @@
 import type {} from 'zod-openapi';
 import { z } from 'zod/v4';
 
+import { ReadableDeliveryDisclosureVersionValidator } from './readable-delivery';
 import { PaginationResponseValidator } from './mongo';
-import { StringQuery } from './queries';
+import { BaseStringQuery, StringQuery } from './queries';
 import { UnsignedVCValidator, VCValidator, VPValidator } from './vc';
+import {
+    BitstringStatusListEntryValidator,
+    BitstringStatusPurposeValidator,
+} from './bitstring-status-list';
 import {
     ManagedCredentialRefreshReceiptValidator,
     InboxCredentialRefreshReceiptValidator,
@@ -55,6 +60,11 @@ export const LCNProfileValidator = z.object({
     email: z.string().optional().describe('Contact email address for the profile. (deprecated)'),
     image: z.string().optional().describe('Profile image URL for the profile.'),
     heroImage: z.string().optional().describe('Hero image URL for the profile.'),
+    linkedInOrganizationId: z
+        .string()
+        .regex(/^\d+$/)
+        .optional()
+        .describe('Numeric LinkedIn organization ID.'),
     websiteLink: z.string().optional().describe('Website link for the profile.'),
     isServiceProfile: z
         .boolean()
@@ -101,6 +111,7 @@ export const LCNPublicProfileValidator = LCNProfileValidator.pick({
     shortBio: true,
     image: true,
     heroImage: true,
+    linkedInOrganizationId: true,
     type: true,
     isServiceProfile: true,
     display: true,
@@ -390,6 +401,13 @@ export const BoostQueryValidator = z.union([
 ]);
 export type BoostQuery = z.infer<typeof BoostQueryValidator>;
 
+/** A paginated boost is omitted if its name or category matches an exclusion. */
+export const BoostExclusionValidator = z.object({
+    name: BaseStringQuery.optional(),
+    category: BaseStringQuery.optional(),
+});
+export type BoostExclusion = z.infer<typeof BoostExclusionValidator>;
+
 export const PaginatedBoostsValidator = PaginationResponseValidator.extend({
     records: BoostValidator.array(),
 });
@@ -441,6 +459,19 @@ export const LCNBoostClaimLinkOptionsValidator = z.object({
 });
 export type LCNBoostClaimLinkOptionsType = z.infer<typeof LCNBoostClaimLinkOptionsValidator>;
 
+/** Confirmed terminal claim-link conditions; missing historical metadata is unavailable, not expired. */
+export const ClaimLinkTerminalReasonValidator = z.enum(['expired', 'exhausted', 'unavailable']);
+export type ClaimLinkTerminalReason = z.infer<typeof ClaimLinkTerminalReasonValidator>;
+
+/** Reconciliation always precedes repeating an interrupted claim mutation. */
+export const ClaimLinkRequestStatusValidator = z.discriminatedUnion('status', [
+    z.object({ status: z.literal('absent') }),
+    z.object({ status: z.literal('pending') }),
+    z.object({ status: z.literal('complete'), credentialUri: z.string() }),
+    z.object({ status: z.literal('terminal'), reason: ClaimLinkTerminalReasonValidator }),
+]);
+export type ClaimLinkRequestStatus = z.infer<typeof ClaimLinkRequestStatusValidator>;
+
 export const LCNSigningAuthorityValidator = z.object({
     endpoint: z.string(),
 });
@@ -470,6 +501,19 @@ export const AutoBoostConfigValidator = z.object({
     }),
 });
 export type AutoBoostConfig = z.infer<typeof AutoBoostConfigValidator>;
+
+/** Public metadata: never include private credential claims in these fields. */
+export const CredentialDisplayValidator = z.object({
+    name: z.string().trim().min(1).max(280).optional(),
+    category: z.string().max(280).optional(),
+    image: z
+        .string()
+        .max(2048)
+        .url()
+        .refine(url => url.startsWith('https://'), { message: 'Image URL must use https' })
+        .optional(),
+});
+export type CredentialDisplay = z.infer<typeof CredentialDisplayValidator>;
 
 export const SendBoostTemplateValidator = BoostValidator.partial()
     .omit({ uri: true, claimPermissions: true })
@@ -503,6 +547,24 @@ export const GuardianStatusValidator = z.enum([
     'GUARDIAN_REJECTED',
 ]);
 export type GuardianStatus = z.infer<typeof GuardianStatusValidator>;
+
+export const GuardianApprovalEmailStatusValidator = z
+    .enum(['not_requested', 'sending', 'accepted', 'failed', 'unknown'])
+    .describe(
+        'Outcome of the latest account-level guardian approval email. "accepted" means the email provider accepted the message; it does not confirm delivery.'
+    );
+export type GuardianApprovalEmailStatus = z.infer<typeof GuardianApprovalEmailStatusValidator>;
+
+export const GuardianApprovalRequestStatusValidator = z.object({
+    pendingApproval: z.boolean(),
+    status: GuardianApprovalEmailStatusValidator,
+    guardianEmail: z.string().optional(),
+    updatedAt: z.string().optional(),
+    linkExpiresAt: z.string().optional(),
+    resendAvailableAt: z.string().optional(),
+    attemptsRemaining: z.number().int().nonnegative(),
+});
+export type GuardianApprovalRequestStatus = z.infer<typeof GuardianApprovalRequestStatusValidator>;
 
 // Options for send method (applies when recipient is email/phone, routes to Universal Inbox)
 export const SendOptionsValidator = z.object({
@@ -538,6 +600,10 @@ export const SendBoostInputValidator = z
         templateUri: z.string().optional(),
         template: SendBoostTemplateValidator.optional(),
         signedCredential: VCValidator.optional(),
+        display: CredentialDisplayValidator.optional().describe(
+            "Public display metadata for managed and signed-only sends. Nothing is inferred from credential content; omitted names use generic copy. The exception is category: when display.category is omitted for an inline template, the template's category is copied, since consent-flow write authorization is keyed on it."
+        ),
+        statusPurposes: z.array(BitstringStatusPurposeValidator).optional(),
         options: SendOptionsValidator.optional().describe(
             'Options for email/phone recipients (Universal Inbox)'
         ),
@@ -592,7 +658,13 @@ export const SendInboxResponseValidator = z.object({
 });
 export type SendInboxResponse = z.infer<typeof SendInboxResponseValidator>;
 
+/** Where public status is controlled; not part of the holder's signed refresh receipt. */
+export const StatusManagementValidator = z.enum(['network', 'external', 'mixed', 'none']);
+export type StatusManagement = z.infer<typeof StatusManagementValidator>;
+
 export const SendBoostResponseValidator = z.object({
+    /** Public status providers for a managed send; external entries require provider-side updates. */
+    statusManagement: StatusManagementValidator.optional(),
     type: z.literal('boost'),
     credentialUri: z.string(),
     uri: z.string(),
@@ -608,22 +680,36 @@ export type SendBoostResponse = z.infer<typeof SendBoostResponseValidator>;
 
 export const PrepareRefreshableSendInputValidator = z
     .object({
+        /** Opt in to signing the server-bound statusEntries; omission preserves client allocation. */
+        statusBinding: z.literal('server').optional(),
+        statusPurposes: z.array(BitstringStatusPurposeValidator).optional(),
         recipient: z.string(),
         templateUri: z.string().optional(),
         template: SendBoostTemplateValidator.optional(),
+        display: CredentialDisplayValidator.optional().describe('Public display metadata only'),
         contractUri: z.string().optional(),
         templateData: z.record(z.string(), z.unknown()).optional(),
         integrationId: z.string().optional(),
         /** Credential ID to allocate for; generated server-side when omitted. */
         credentialId: z.string().min(1).optional(),
         idempotencyKey: z.string().min(1).max(200).optional(),
+        /**
+         * `'holder'` requests student-only encryption (LC-2345): the SDK signs and
+         * encrypts locally and the server never receives plaintext. Requires a
+         * profile or DID recipient; rejected for signedCredential-only sends and for
+         * inbox (email/phone) recipients. Defaults to `'network'`.
+         */
+        encryption: z.enum(['network', 'holder']).optional(),
     })
-    .refine(data => Boolean(data.templateUri) !== Boolean(data.template), {
-        message: 'Provide exactly one of templateUri or template.',
+    .refine(data => !(data.templateUri && data.template), {
+        message: 'Provide at most one of templateUri or template.',
     });
 export type PrepareRefreshableSendInput = z.infer<typeof PrepareRefreshableSendInputValidator>;
 
 export const PrepareRefreshableSendResultValidator = z.object({
+    /** Public status providers known at preparation; final send reports the signed entries. */
+    statusManagement: StatusManagementValidator.optional(),
+    statusEntries: z.array(BitstringStatusListEntryValidator).optional(),
     boostUri: z.string(),
     credentialId: z.string(),
     refreshId: z.string(),
@@ -632,6 +718,14 @@ export const PrepareRefreshableSendResultValidator = z.object({
     holderDid: z.string(),
     /** Present when this idempotencyKey already completed: return it without signing. */
     completed: SendBoostResponseValidator.optional(),
+    /**
+     * Present only when `encryption: 'holder'` was requested: the exact
+     * key-agreement verification-method ids (holder + current managers) the SDK
+     * must encrypt to. Recomputed on every call, so a later manager change can
+     * make a previously-prepared set stale (see `credentialRefresh.sendHolderEncryptedRefreshable`
+     * and `credentialRefresh.getEncryptionRecipients`).
+     */
+    recipientKeyIds: z.array(z.string()).optional(),
 });
 export type PrepareRefreshableSendResult = z.infer<typeof PrepareRefreshableSendResultValidator>;
 
@@ -642,10 +736,195 @@ export type SendInput = z.infer<typeof SendInputValidator>;
 export const SendResponseValidator = z.discriminatedUnion('type', [SendBoostResponseValidator]);
 export type SendResponse = z.infer<typeof SendResponseValidator>;
 
-export const ConsentFlowTermsStatusValidator = z.enum(['live', 'stale', 'withdrawn']);
+export const ConsentFlowTermsStatusValidator = z.enum([
+    'live',
+    'consumed',
+    'withdrawn',
+    'needs_reconsent',
+    'suspended',
+]);
 export type ConsentFlowTermsStatus = z.infer<typeof ConsentFlowTermsStatusValidator>;
 
+/** Stable machine-readable reason for an explicit contract-update approval handoff. */
+export const CONTRACT_APPROVAL_REQUIRED = 'CONTRACT_APPROVAL_REQUIRED';
+
+export const ConsentFlowContractChangeKindValidator = z.enum([
+    'relaxed',
+    'expanded_optional',
+    'requires_consent',
+]);
+export type ConsentFlowContractChangeKind = z.infer<typeof ConsentFlowContractChangeKindValidator>;
+
+export const ConsentFlowContractScopeValidator = z.object({
+    area: z.enum(['read', 'write']),
+    type: z.enum(['credential', 'personal']),
+    key: z.string(),
+    required: z.boolean(),
+    reason: z.string().optional(),
+    /** Write credential categories only: false means the app may only suggest (LC-2423). */
+    canWrite: z.boolean().optional(),
+});
+export type ConsentFlowContractScope = z.infer<typeof ConsentFlowContractScopeValidator>;
+
+const ConsentFlowContractDetailValueValidator = z.union([
+    z.string(),
+    z.boolean(),
+    z.string().array(),
+]);
+
+export const ConsentFlowContractDetailChangeValidator = z.object({
+    field: z.enum([
+        'name',
+        'subtitle',
+        'description',
+        'reasonForAccessing',
+        'image',
+        'needsGuardianConsent',
+        'redirectUrl',
+        'frontDoorBoostUri',
+        'expiresAt',
+        'writers',
+        'autoboosts',
+    ]),
+    before: ConsentFlowContractDetailValueValidator.optional(),
+    after: ConsentFlowContractDetailValueValidator.optional(),
+});
+export type ConsentFlowContractDetailChange = z.infer<
+    typeof ConsentFlowContractDetailChangeValidator
+>;
+
+export const ConsentFlowContractDiffValidator = z.object({
+    added: ConsentFlowContractScopeValidator.array(),
+    removed: ConsentFlowContractScopeValidator.array(),
+    changed: ConsentFlowContractScopeValidator.array(),
+    details: ConsentFlowContractDetailChangeValidator.array().optional(),
+});
+export type ConsentFlowContractDiff = z.infer<typeof ConsentFlowContractDiffValidator>;
+
+export const ConsentFlowContractUpdatePreviewValidator = z.object({
+    headline: z.string(),
+    subhead: z.string(),
+    rows: z.array(
+        z.object({
+            scope: ConsentFlowContractScopeValidator,
+            change: z.enum(['added', 'removed', 'changed']),
+            label: z.string(),
+            subtitle: z.string(),
+        })
+    ),
+    primaryLabel: z.string(),
+});
+export type ConsentFlowContractUpdatePreview = z.infer<
+    typeof ConsentFlowContractUpdatePreviewValidator
+>;
+
+export const ConsentFlowContractStatusValidator = z.enum(['active', 'retired']);
+export type ConsentFlowContractStatus = z.infer<typeof ConsentFlowContractStatusValidator>;
+
+export const ConsentFlowContractVersionValidator = z.object({
+    version: z.number().int().positive(),
+    createdAt: z.string(),
+    reason: z.string().optional(),
+    kind: ConsentFlowContractChangeKindValidator.optional(),
+});
+export type ConsentFlowContractVersion = z.infer<typeof ConsentFlowContractVersionValidator>;
+
+export const ConsentFlowContractUpdateResultValidator = z.object({
+    version: z.number().int().positive(),
+    kind: ConsentFlowContractChangeKindValidator,
+    affectedUsers: z.number().int().nonnegative(),
+    preview: ConsentFlowContractUpdatePreviewValidator,
+});
+export type ConsentFlowContractUpdateResult = z.infer<
+    typeof ConsentFlowContractUpdateResultValidator
+>;
+
+export const ConsentFlowConsentStatusValidator = z.object({
+    status: ConsentFlowTermsStatusValidator.or(z.literal('not_consented')),
+    consentedVersion: z.number().int().positive().optional(),
+    currentVersion: z.number().int().positive(),
+    needsReconsent: z.boolean(),
+    reviewUrl: z.string().optional(),
+});
+export type ConsentFlowConsentStatus = z.infer<typeof ConsentFlowConsentStatusValidator>;
+
+export const ConsentFlowContractNotificationDataValidator = z.object({
+    contractUri: z.string(),
+    contractName: z.string().optional(),
+    fromVersion: z.number().int().positive(),
+    toVersion: z.number().int().positive(),
+    kind: ConsentFlowContractChangeKindValidator,
+    reason: z.string().optional(),
+    diff: ConsentFlowContractDiffValidator,
+    reconsentDeadline: z.string().optional(),
+    reviewUrl: z.string(),
+    preview: ConsentFlowContractUpdatePreviewValidator.optional(),
+});
+export type ConsentFlowContractNotificationData = z.infer<
+    typeof ConsentFlowContractNotificationDataValidator
+>;
+
+/**
+ * Optional HCP (Human Context Protocol) section of a ConsentFlow contract (LC-2421).
+ * The contract owner names the agent DIDs that may act under it and the HCP access a
+ * person can grant when they allow it. The person's own choice among `categories` lives
+ * in their ConsentFlow terms (`terms.hcp`), which the HCP grant follows. Changing this
+ * section never moves terms holders to another version on its own.
+ */
+export const ConsentFlowContractHcpValidator = z.object({
+    /** DIDs of the agents (Context Clients) allowed to act under this contract. */
+    agents: z.array(z.string().min(1).max(2048)).min(1).max(50),
+    /** HCP categories: registered ids or custom absolute URIs. */
+    categories: z.array(z.string().min(1).max(2048)).min(1).max(20),
+    /**
+     * `read`, and `write` to suggest additions: an entry from a client with `write` lands
+     * as a suggestion until the person accepts it (LC-2423). It never writes directly.
+     */
+    actions: z.array(z.enum(['read', 'write'])).min(1),
+    /**
+     * Actions per category, for a section whose categories are not all offered the same
+     * actions. A category not listed here gets `actions`.
+     */
+    categoryActions: z.record(z.string(), z.array(z.enum(['read', 'write'])).min(1)).optional(),
+    purposes: z
+        .array(
+            z.object({
+                code: z.string().min(1).max(2048),
+                description: z.string().min(1).max(1000),
+            })
+        )
+        .min(1)
+        .max(50),
+    /** How long a grant lasts: 1h/4h/24h temporary, or ongoing (persistent). */
+    duration: z.enum(['1h', '4h', '24h', 'ongoing']),
+});
+export type ConsentFlowContractHcp = z.infer<typeof ConsentFlowContractHcpValidator>;
+
+/**
+ * A write credential category. `canWrite: false` lets the app only suggest credentials
+ * in this category; missing means true so existing contracts keep direct write (LC-2423).
+ */
+export const ConsentFlowContractWriteCategoryValidator = z.object({
+    required: z.boolean(),
+    defaultEnabled: z.boolean().optional(),
+    reason: z.string().optional(),
+    canWrite: z.boolean().optional(),
+});
+export type ConsentFlowContractWriteCategory = z.infer<
+    typeof ConsentFlowContractWriteCategoryValidator
+>;
+
 export const ConsentFlowContractValidator = z.object({
+    /** Additional outcome issuers accepted by the contract owner. */
+    expectedIssuers: z
+        .array(
+            z
+                .string()
+                .regex(/^did:[a-z0-9]+:[^\s]+$/)
+                .max(2048)
+        )
+        .max(50)
+        .optional(),
     read: z
         .object({
             anonymize: z.boolean().optional(),
@@ -657,6 +936,7 @@ export const ConsentFlowContractValidator = z.object({
                             z.object({
                                 required: z.boolean(),
                                 defaultEnabled: z.boolean().optional(),
+                                reason: z.string().optional(),
                             })
                         )
                         .default({}),
@@ -665,7 +945,11 @@ export const ConsentFlowContractValidator = z.object({
             personal: z
                 .record(
                     z.string(),
-                    z.object({ required: z.boolean(), defaultEnabled: z.boolean().optional() })
+                    z.object({
+                        required: z.boolean(),
+                        defaultEnabled: z.boolean().optional(),
+                        reason: z.string().optional(),
+                    })
                 )
                 .default({}),
         })
@@ -675,29 +959,135 @@ export const ConsentFlowContractValidator = z.object({
             credentials: z
                 .object({
                     categories: z
-                        .record(
-                            z.string(),
-                            z.object({
-                                required: z.boolean(),
-                                defaultEnabled: z.boolean().optional(),
-                            })
-                        )
+                        .record(z.string(), ConsentFlowContractWriteCategoryValidator)
                         .default({}),
                 })
                 .prefault({ categories: {} }),
             personal: z
                 .record(
                     z.string(),
-                    z.object({ required: z.boolean(), defaultEnabled: z.boolean().optional() })
+                    z.object({
+                        required: z.boolean(),
+                        defaultEnabled: z.boolean().optional(),
+                        reason: z.string().optional(),
+                    })
                 )
                 .default({}),
         })
         .prefault({ credentials: { categories: {} }, personal: {} }),
+    hcp: ConsentFlowContractHcpValidator.optional(),
 });
 export type ConsentFlowContract = z.infer<typeof ConsentFlowContractValidator>;
 export type ConsentFlowContractInput = z.input<typeof ConsentFlowContractValidator>;
+const ConsentFlowContractScopePatchValidator = z
+    .object({
+        required: z.boolean(),
+        defaultEnabled: z.boolean().optional(),
+        reason: z.string().optional(),
+    })
+    .nullable();
+const ConsentFlowContractWriteCategoryPatchValidator =
+    ConsentFlowContractWriteCategoryValidator.nullable();
+
+export const ConsentFlowContractChangesValidator = z.object({
+    contract: z
+        .object({
+            expectedIssuers: z
+                .array(
+                    z
+                        .string()
+                        .regex(/^did:[a-z0-9]+:[^\s]+$/)
+                        .max(2048)
+                )
+                .max(50)
+                .optional(),
+            read: z
+                .object({
+                    anonymize: z.boolean().optional(),
+                    credentials: z
+                        .object({
+                            categories: z
+                                .record(z.string(), ConsentFlowContractScopePatchValidator)
+                                .optional(),
+                        })
+                        .optional(),
+                    personal: z
+                        .record(z.string(), ConsentFlowContractScopePatchValidator)
+                        .optional(),
+                })
+                .optional(),
+            write: z
+                .object({
+                    credentials: z
+                        .object({
+                            categories: z
+                                .record(z.string(), ConsentFlowContractWriteCategoryPatchValidator)
+                                .optional(),
+                        })
+                        .optional(),
+                    personal: z
+                        .record(z.string(), ConsentFlowContractScopePatchValidator)
+                        .optional(),
+                })
+                .optional(),
+            /** Replaces the whole HCP section; null removes it. */
+            hcp: ConsentFlowContractHcpValidator.nullable().optional(),
+        })
+        .optional(),
+    name: z.string().optional(),
+    subtitle: z.string().optional(),
+    description: z.string().optional(),
+    reasonForAccessing: z.string().optional(),
+    image: z.string().optional(),
+    needsGuardianConsent: z.boolean().optional(),
+    redirectUrl: z.string().optional(),
+    frontDoorBoostUri: z.string().optional(),
+    expiresAt: z.string().nullable().optional(),
+    autoboosts: AutoBoostConfigValidator.array().optional(),
+    writers: z.string().array().optional(),
+    recipients: z.string().array().optional(),
+});
+export type ConsentFlowContractChanges = z.input<typeof ConsentFlowContractChangesValidator>;
+
+/** Owner-only inspection or atomic replacement of a referral's pre-consent audience. */
+export const ReferralAudienceInputValidator = z.object({
+    contractUri: z.string(),
+    recipients: z.array(z.string().min(1)).max(50),
+    dryRun: z.boolean().default(true),
+    // Guard membership rather than disclosure-version changes to the same recipients.
+    expectedRecipients: z.array(z.string().min(1)).optional(),
+});
+export type ReferralAudienceInput = z.input<typeof ReferralAudienceInputValidator>;
+// The versioned update may also replace an unchanged, pre-consent referral audience.
+export const ReferralAudienceContractUpdateValidator = ReferralAudienceInputValidator.pick({
+    recipients: true,
+}).extend({
+    expectedRecipients: z.array(z.string().min(1)),
+    allowReconsent: z.boolean().default(false),
+});
+export type ReferralAudienceContractUpdate = z.input<
+    typeof ReferralAudienceContractUpdateValidator
+>;
+export const ReferralAudienceResultValidator = z.object({
+    changed: z.boolean(),
+    frozen: z.boolean(),
+    writers: z.array(z.string()),
+});
+export type ReferralAudienceResult = z.infer<typeof ReferralAudienceResultValidator>;
 
 export const ConsentFlowContractDetailsValidator = z.object({
+    readableDeliveryRecipients: z
+        .array(
+            z.object({
+                profileId: z.string(),
+                displayName: z.string(),
+                agentDid: z.string(),
+                enabled: z.boolean(),
+                disclosureVersion: ReadableDeliveryDisclosureVersionValidator,
+            })
+        )
+        .optional(),
+    referralProgram: z.string().optional(),
     contract: ConsentFlowContractValidator,
     owner: LCNProfileValidator,
     name: z.string(),
@@ -716,13 +1106,35 @@ export const ConsentFlowContractDetailsValidator = z.object({
     writers: z.array(LCNProfileValidator).optional(),
     recipients: z.array(LCNPublicProfileValidator.extend({ did: z.string() })).optional(),
     audienceVersion: z.number().int().nonnegative().optional(),
+    version: z.number().int().positive(),
+    status: ConsentFlowContractStatusValidator.optional(),
+    latestUpdate: z
+        .object({
+            fromVersion: z.number().int().positive(),
+            toVersion: z.number().int().positive(),
+            kind: ConsentFlowContractChangeKindValidator,
+            reason: z.string().optional(),
+            diff: ConsentFlowContractDiffValidator,
+            reconsentDeadline: z.string().optional(),
+            createdAt: z.string(),
+            preview: ConsentFlowContractUpdatePreviewValidator,
+        })
+        .optional(),
 });
 export type ConsentFlowContractDetails = z.infer<typeof ConsentFlowContractDetailsValidator>;
 export type ConsentFlowContractDetailsInput = z.input<typeof ConsentFlowContractDetailsValidator>;
 
-export const ConsentFlowContractRequestStatusValidator = z
-    .enum(['pending', 'accepted', 'denied', 'cancelled'])
-    .nullable();
+export const ContractRequestStatusValueValidator = z.enum([
+    'pending',
+    'accepted',
+    'denied',
+    'cancelled',
+    'expired',
+]);
+export type ContractRequestStatusValue = z.infer<typeof ContractRequestStatusValueValidator>;
+
+export const ConsentFlowContractRequestStatusValidator =
+    ContractRequestStatusValueValidator.nullable();
 export type ConsentFlowContractRequestStatus = z.infer<
     typeof ConsentFlowContractRequestStatusValidator
 >;
@@ -746,12 +1158,18 @@ export const ContractRequestFieldsValidator = ConsentFlowReferralValidator.parti
 });
 export type ContractRequestFields = z.infer<typeof ContractRequestFieldsValidator>;
 
-export const SendContractRequestValidator = z.object({
-    contractUri: z.string(),
-    targetProfileId: z.string(),
-    externalReferenceId: z.string().trim().min(1).max(256).optional(),
-    message: z.string().trim().max(500).optional(),
-});
+/** Send to a profile (`targetProfileId`, a profile ID or DID) or to an email (`targetEmail`). */
+export const SendContractRequestValidator = z
+    .object({
+        contractUri: z.string(),
+        targetProfileId: z.string().optional(),
+        targetEmail: z.string().trim().email().max(320).optional(),
+        externalReferenceId: z.string().trim().min(1).max(256).optional(),
+        message: z.string().trim().max(500).optional(),
+    })
+    .refine(value => Boolean(value.targetProfileId) !== Boolean(value.targetEmail), {
+        message: 'Provide exactly one of targetProfileId or targetEmail',
+    });
 export type SendContractRequest = z.infer<typeof SendContractRequestValidator>;
 
 export const ConsentFlowWebhookMetadataValidator = z.object({
@@ -777,6 +1195,7 @@ export const ConsentFlowWebhookMetadataValidator = z.object({
 export type ConsentFlowWebhookMetadata = z.infer<typeof ConsentFlowWebhookMetadataValidator>;
 
 export const ConsentFlowContractRequestForProfileValidator = ContractRequestFieldsValidator.extend({
+    referralOnly: z.boolean().optional(),
     profile: LCNProfileValidator,
     status: ConsentFlowContractRequestStatusValidator,
     readStatus: ConsentFlowContractRequestReadStatusValidator.optional(),
@@ -792,13 +1211,60 @@ export type ConsentFlowContractRequestForProfileList = z.infer<
     typeof ConsentFlowContractRequestForProfileListValidator
 >;
 
+/** Result of `sendContractRequest`. Email-addressed sends always answer `pending`. */
+export const SendContractRequestResultValidator = z.object({
+    requestId: z.string(),
+    status: ContractRequestStatusValueValidator,
+});
+export type SendContractRequestResult = z.infer<typeof SendContractRequestResultValidator>;
+
+/** Who a request is addressed to. An email-addressed request shows only the email until accepted. */
+export const ContractRequestTargetValidator = z.union([
+    z.object({ email: z.string() }),
+    z.object({ profile: LCNProfileValidator }),
+]);
+export type ContractRequestTarget = z.infer<typeof ContractRequestTargetValidator>;
+
+/** One request read by its request ID. */
+export const ContractRequestValidator = z.object({
+    requestId: z.string(),
+    status: ContractRequestStatusValueValidator,
+    externalReferenceId: z.string().optional(),
+    requestedAt: z.string().optional(),
+    expiresAt: z.string().optional(),
+    target: ContractRequestTargetValidator,
+});
+export type ContractRequest = z.infer<typeof ContractRequestValidator>;
+
+/** A row of `getContractSentRequests`. `profile` is absent for email-addressed requests until accepted. */
+export const ContractSentRequestValidator = ContractRequestFieldsValidator.extend({
+    profile: LCNProfileValidator.optional(),
+    target: ContractRequestTargetValidator.optional(),
+    expiresAt: z.string().optional(),
+    status: ConsentFlowContractRequestStatusValidator,
+    readStatus: ConsentFlowContractRequestReadStatusValidator.optional(),
+});
+export type ContractSentRequest = z.infer<typeof ContractSentRequestValidator>;
+
+export const PaginatedContractSentRequestsValidator = PaginationResponseValidator.extend({
+    records: ContractSentRequestValidator.array(),
+});
+export type PaginatedContractSentRequests = z.infer<typeof PaginatedContractSentRequestsValidator>;
+
 export const PaginatedConsentFlowContractsValidator = PaginationResponseValidator.extend({
     records: ConsentFlowContractDetailsValidator.omit({ owner: true }).array(),
 });
 export type PaginatedConsentFlowContracts = z.infer<typeof PaginatedConsentFlowContractsValidator>;
 
 export const ConsentFlowContractDataValidator = z.object({
-    credentials: z.object({ categories: z.record(z.string(), z.string().array()).default({}) }),
+    credentials: z.object({
+        categories: z.record(z.string(), z.string().array()).default({}),
+        /** Individually attached referral outcomes, independent of category grants. */
+        selected: z
+            .object({ category: z.literal('Outcome'), uri: z.string() })
+            .array()
+            .optional(),
+    }),
     personal: z.record(z.string(), z.string()).default({}),
     date: z.string(),
 });
@@ -809,15 +1275,68 @@ export const PaginatedConsentFlowDataValidator = PaginationResponseValidator.ext
 });
 export type PaginatedConsentFlowData = z.infer<typeof PaginatedConsentFlowDataValidator>;
 
+/**
+ * Clock-independent, fixed-width server revision and opaque source digest.
+ * Legacy ISO generations sort below every reserved revision and remain readable.
+ */
+export const ProfileFieldGenerationValidator = z.string().refine(value => {
+    if (/^r:\d{16}:[0-9a-f]{64}$/.test(value)) {
+        const revision = Number(value.slice(2, 18));
+        return Number.isSafeInteger(revision) && revision > 0;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z:[0-9a-f]{64}$/.test(value)) return false;
+    const timestamp = value.slice(0, 24);
+    const date = new Date(timestamp);
+    return Number.isFinite(date.getTime()) && date.toISOString() === timestamp;
+}, 'Invalid profile field generation');
+
 export const ConsentFlowTermValidator = z.object({
     sharing: z.boolean().optional(),
     shared: z.string().array().optional(),
     shareAll: z.boolean().optional(),
     shareUntil: z.string().optional(),
+    fieldGeneration: ProfileFieldGenerationValidator.optional(),
 });
 export type ConsentFlowTerm = z.infer<typeof ConsentFlowTermValidator>;
 
+/** Opaque external consent reference; it never grants additional network permissions. */
+export const ConsentFlowExternalGrantValidator = z.strictObject({
+    issuer: z.string().min(1).max(2048).regex(/^\S+$/),
+    ref: z.string().min(1).max(2048).regex(/^\S+$/),
+    revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    hash: z.string().min(1).max(512).regex(/^\S+$/),
+});
+export type ConsentFlowExternalGrant = z.infer<typeof ConsentFlowExternalGrantValidator>;
+
+export const ConsentFlowExternalGrantExpectationValidator = ConsentFlowExternalGrantValidator.pick({
+    revision: true,
+    hash: true,
+});
+export type ConsentFlowExternalGrantExpectation = z.infer<
+    typeof ConsentFlowExternalGrantExpectationValidator
+>;
+
+/** Bind a staged referral test suggestion to the accepted request and reviewed terms. */
+export const ReferralSelfTestIssuanceValidator = z.strictObject({
+    requestId: z.string().min(1).max(200),
+    termsUri: z.string().min(1).max(2048),
+    contractVersion: z.number().int().positive(),
+    audienceVersion: z.number().int().nonnegative(),
+});
+export type ReferralSelfTestIssuance = z.infer<typeof ReferralSelfTestIssuanceValidator>;
+
+/**
+ * The person's choice among a contract's `hcp.categories` (LC-2421). Missing means the
+ * terms say nothing about HCP; an empty list means the person chose none.
+ */
+export const ConsentFlowTermsHcpValidator = z.object({
+    categories: z.array(z.string().min(1).max(2048)).max(20),
+});
+export type ConsentFlowTermsHcp = z.infer<typeof ConsentFlowTermsHcpValidator>;
+
 export const ConsentFlowTermsValidator = z.object({
+    externalGrant: ConsentFlowExternalGrantValidator.optional(),
+    outcomes: z.string().array().optional(),
     read: z
         .object({
             anonymize: z.boolean().optional(),
@@ -834,12 +1353,22 @@ export const ConsentFlowTermsValidator = z.object({
     write: z
         .object({
             credentials: z
-                .object({ categories: z.record(z.string(), z.boolean()).default({}) })
+                .object({
+                    /** On means the app may at least suggest credentials in this category. */
+                    categories: z.record(z.string(), z.boolean()).default({}),
+                    /**
+                     * Per category: false keeps the app to suggestions; missing means true.
+                     * Direct write also needs the contract category's canWrite (LC-2423).
+                     */
+                    canWrite: z.record(z.string(), z.boolean()).optional(),
+                })
                 .prefault({ categories: {} }),
             personal: z.record(z.string(), z.boolean()).default({}),
         })
         .prefault({ credentials: { categories: {} }, personal: {} }),
     deniedWriters: z.array(z.string()).optional(),
+    /** The HCP categories the person allows under the contract's `hcp` section. */
+    hcp: ConsentFlowTermsHcpValidator.optional(),
 });
 export type ConsentFlowTerms = z.infer<typeof ConsentFlowTermsValidator>;
 export type ConsentFlowTermsInput = z.input<typeof ConsentFlowTermsValidator>;
@@ -854,6 +1383,11 @@ export const PaginatedConsentFlowTermsValidator = PaginationResponseValidator.ex
             uri: z.string(),
             consenter: LCNProfileValidator,
             status: ConsentFlowTermsStatusValidator,
+            consentedVersion: z.number().int().positive(),
+            lastReviewedVersion: z.number().int().positive().optional(),
+            reconsentDeadline: z.string().optional(),
+            newOptionsUntil: z.string().optional(),
+            cumulativeUpdate: ConsentFlowContractDetailsValidator.shape.latestUpdate,
         })
         .array(),
 });
@@ -979,6 +1513,10 @@ export const ConsentFlowTransactionActionValidator = z.enum([
     'sync',
     'withdraw',
     'write',
+    'reconsent',
+    'suggest',
+    'dismiss',
+    'referral',
 ]);
 export type ConsentFlowTransactionAction = z.infer<typeof ConsentFlowTransactionActionValidator>;
 
@@ -1004,16 +1542,23 @@ export type ConsentFlowTransactionsQueryInput = z.input<
     typeof ConsentFlowTransactionsQueryValidator
 >;
 
+export const MAX_REFERRAL_OUTCOMES = 100;
+
 export const ConsentFlowTransactionValidator = z.object({
     expiresAt: z.string().optional(),
     oneTime: z.boolean().optional(),
     terms: ConsentFlowTermsValidator.optional(),
+    outcomeChange: z.object({ uri: z.string(), remove: z.boolean() }).optional(),
     guardianApproval: ConsentFlowGuardianApprovalValidator.optional(),
     referral: ConsentFlowReferralValidator.optional(),
     id: z.string(),
     action: ConsentFlowTransactionActionValidator,
+    kind: ConsentFlowContractChangeKindValidator.optional(),
     date: z.string(),
     uris: z.string().array().optional(),
+    consentedVersion: z.number().int().positive().optional(),
+    reconsentDeadline: z.string().optional(),
+    newOptionsUntil: z.string().optional(),
 });
 export type ConsentFlowTransaction = z.infer<typeof ConsentFlowTransactionValidator>;
 
@@ -1023,9 +1568,12 @@ export const HolderExportConsentRecordValidator = z.object({
     contract: ConsentFlowContractDetailsValidator,
     terms: ConsentFlowTermsValidator,
     referral: ConsentFlowReferralValidator.optional(),
+    consentedVersion: z.number().int().positive(),
+    reconsentDeadline: z.string().optional(),
+    newOptionsUntil: z.string().optional(),
+    cumulativeUpdate: ConsentFlowContractDetailsValidator.shape.latestUpdate,
     transactions: ConsentFlowTransactionValidator.array(),
 });
-export type HolderExportConsentRecord = z.infer<typeof HolderExportConsentRecordValidator>;
 
 export const HolderExportMetadataValidator = z.object({
     consentRecords: HolderExportConsentRecordValidator.array(),
@@ -1073,6 +1621,8 @@ export const ContractCredentialValidator = z.object({
     boostUri: z.string(),
     category: z.string().optional(),
     date: z.string(),
+    /** 'suggest' records wait for the holder to accept; missing means 'write'. */
+    action: z.enum(['write', 'suggest']).optional(),
 });
 export type ContractCredential = z.infer<typeof ContractCredentialValidator>;
 
@@ -1105,10 +1655,16 @@ export const LCNNotificationTypeEnumValidator = z.enum([
     'GUARDIAN_APPROVED',
     'GUARDIAN_REJECTED',
     'APP_NOTIFICATION',
+    'ANNOUNCEMENT',
     'CREDENTIAL_REVOKED',
     'CREDENTIAL_SUSPENDED',
     'CREDENTIAL_UNSUSPENDED',
     'CREDENTIAL_REFRESHED',
+    'CONSENT_FLOW_CONTRACT_UPDATED',
+    'CREDENTIAL_SUGGESTED',
+    'RECOGNITION_REVIEW_PENDING',
+    'RECOGNITION_AUTOMATIC_APPROVALS',
+    'RECOGNITION_CLAIM_READY',
 ]);
 
 export type LCNNotificationTypeEnum = z.infer<typeof LCNNotificationTypeEnumValidator>;
@@ -1148,9 +1704,23 @@ export const LCNNotificationInboxValidator = z.object({
 
 export type LCNNotificationInbox = z.infer<typeof LCNNotificationInboxValidator>;
 
+export const CONTRACT_REFERRAL_UPDATED_NOTIFICATION = 'contract-referral-updated';
+
 export const LCNNotificationMetadataValidator = z
     .object({
         connectionPrompt: LCNConnectionPromptMetadataValidator.optional(),
+        campaignId: z
+            .string()
+            .regex(/^[a-z0-9-]{3,64}$/)
+            .optional(),
+        campaignCreatedAt: z.iso.datetime().optional(),
+        campaignHasInApp: z.boolean().optional(),
+        campaignTestId: z.uuid().optional(),
+        recognitionBatchId: z
+            .string()
+            .regex(/^[0-9a-f]{64}$/)
+            .optional(),
+        recognitionDraftId: z.uuid().optional(),
     })
     .catchall(z.unknown());
 export type LCNNotificationMetadata = z.infer<typeof LCNNotificationMetadataValidator>;
@@ -1160,6 +1730,16 @@ export const LCNNotificationDataValidator = z
         vcUris: z.array(z.string()).optional(),
         vpUris: z.array(z.string()).optional(),
         transaction: ConsentFlowTransactionValidator.optional(),
+        contractUri: z.string().optional(),
+        contractName: z.string().optional(),
+        fromVersion: z.number().int().positive().optional(),
+        toVersion: z.number().int().positive().optional(),
+        kind: ConsentFlowContractChangeKindValidator.optional(),
+        reason: z.string().optional(),
+        diff: ConsentFlowContractDiffValidator.optional(),
+        reconsentDeadline: z.string().optional(),
+        reviewUrl: z.string().optional(),
+        preview: ConsentFlowContractUpdatePreviewValidator.optional(),
         inbox: LCNNotificationInboxValidator.optional(),
         metadata: LCNNotificationMetadataValidator.optional(),
     })
@@ -1178,8 +1758,399 @@ export const LCNNotificationValidator = z.object({
 
 export type LCNNotification = z.infer<typeof LCNNotificationValidator>;
 
+export const isReferralUpdateNotification = (notification: LCNNotification): boolean =>
+    notification.type === 'CONSENT_FLOW_TRANSACTION' &&
+    notification.data?.metadata?.type === CONTRACT_REFERRAL_UPDATED_NOTIFICATION;
+
 export const AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX = 'auth-grant:';
 export const ACT_AS_HEADER = 'X-LearnCard-Act-As';
+export const RECOGNITION_DRAFT_GRANT_HEADER = 'x-learncard-recognition-draft-grant-id';
+export const RECOGNITION_FRIDAY_RUN_HEADER = 'x-learncard-recognition-friday-run';
+export const RecognitionFridayRunSecretValidator = z.string().regex(/^[0-9a-f]{64}$/);
+export const RECOGNITION_AUTHOR_GRANT_HEADER = 'x-learncard-recognition-author-grant-id';
+export const RECOGNITION_SESSION_DESIGN_GRANT_HEADER =
+    'x-learncard-recognition-session-design-grant-id';
+
+export const ACHIEVEMENT_TEMPLATE_REFERENCE_PATTERN = /^(https?:\/\/|urn:)/i;
+export const ACHIEVEMENT_TEMPLATE_CTID_PATTERN =
+    /^ce-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const RecognitionTemplateText = z.string().trim().min(1);
+const RecognitionTemplateCriteria = z.strictObject({
+    narrative: RecognitionTemplateText,
+    id: z.url().optional(),
+});
+const RecognitionTemplateAlignment = z.strictObject({
+    targetName: RecognitionTemplateText,
+    targetUrl: z.url(),
+    targetFramework: RecognitionTemplateText.optional(),
+    targetCode: RecognitionTemplateText.optional(),
+});
+
+export const RecognitionTemplatePreviewInputValidator = z.strictObject({
+    name: z.string().trim(),
+    description: RecognitionTemplateText,
+    criteria: RecognitionTemplateCriteria,
+    image: z.url({ protocol: /^https?$/ }).optional(),
+    alignment: z.array(RecognitionTemplateAlignment).optional(),
+    ctid: RecognitionTemplateText.optional(),
+});
+export type RecognitionTemplatePreviewInput = z.infer<
+    typeof RecognitionTemplatePreviewInputValidator
+>;
+
+const RecognitionTemplateReference = z
+    .url()
+    .pipe(z.string().regex(ACHIEVEMENT_TEMPLATE_REFERENCE_PATTERN));
+export const RecognitionTemplatePreviewValidator = RecognitionTemplatePreviewInputValidator.extend({
+    name: RecognitionTemplateText,
+    criteria: RecognitionTemplateCriteria.extend({ id: RecognitionTemplateReference.optional() }),
+    alignment: z
+        .array(RecognitionTemplateAlignment.extend({ targetUrl: RecognitionTemplateReference }))
+        .optional(),
+    ctid: RecognitionTemplateText.pipe(
+        z.string().regex(ACHIEVEMENT_TEMPLATE_CTID_PATTERN)
+    ).optional(),
+});
+
+export const RecognitionTemplatePreviewResultValidator = z.discriminatedUnion('valid', [
+    z.object({
+        valid: z.literal(true),
+        preview: RecognitionTemplatePreviewValidator,
+    }),
+    z.object({
+        valid: z.literal(false),
+        errors: z
+            .array(
+                z.object({
+                    path: z.string(),
+                    code: z.enum(['invalid_field', 'name_required', 'invalid_url', 'invalid_ctid']),
+                    message: z.string(),
+                })
+            )
+            .min(1),
+    }),
+]);
+export type RecognitionTemplatePreviewResult = z.infer<
+    typeof RecognitionTemplatePreviewResultValidator
+>;
+
+export const RecognitionAuthorTemplateInputValidator = z.strictObject({
+    template: RecognitionTemplatePreviewInputValidator,
+});
+export type RecognitionAuthorTemplateInput = z.infer<
+    typeof RecognitionAuthorTemplateInputValidator
+>;
+
+export const RecognitionAuthorTemplateIdValidator = z.strictObject({ boostId: z.uuid() });
+export type RecognitionAuthorTemplateId = z.infer<typeof RecognitionAuthorTemplateIdValidator>;
+
+export const RecognitionPublishTemplateInputValidator = RecognitionAuthorTemplateIdValidator.extend(
+    {
+        lock: z.boolean().optional(),
+    }
+);
+export type RecognitionPublishTemplateInput = z.infer<
+    typeof RecognitionPublishTemplateInputValidator
+>;
+
+export const RecognitionAuthorTemplateReceiptValidator = z.object({
+    boostId: z.uuid(),
+    boostUri: z.string(),
+    name: z.string(),
+    status: LCNBoostStatus,
+});
+export type RecognitionAuthorTemplateReceipt = z.infer<
+    typeof RecognitionAuthorTemplateReceiptValidator
+>;
+
+export const RecognitionAutonomousBadgeInputValidator = z.strictObject({
+    assessmentId: z.uuid().toLowerCase(),
+    assessmentEvidence: RecognitionTemplateText.max(500),
+    template: z.strictObject({
+        name: RecognitionTemplateText.max(80),
+        description: RecognitionTemplateText.max(400),
+        criteria: z.strictObject({ narrative: RecognitionTemplateText.max(500) }),
+    }),
+});
+export type RecognitionAutonomousBadgeInput = z.infer<
+    typeof RecognitionAutonomousBadgeInputValidator
+>;
+
+export const RecognitionAutonomousBadgeReceiptValidator = z.strictObject({
+    draftId: z.uuid(),
+    badgeName: RecognitionTemplateText.max(80),
+    expiresAt: z.iso.datetime(),
+});
+export type RecognitionAutonomousBadgeReceipt = z.infer<
+    typeof RecognitionAutonomousBadgeReceiptValidator
+>;
+
+export const RecognitionDraftInputValidator = z.strictObject({
+    boostId: z.uuid(),
+    recipientProfileId: LCNProfileValidator.shape.profileId,
+    idempotencyKey: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .optional(),
+    evidenceRefs: z.array(z.string().min(1).max(2048)).max(20),
+});
+export type RecognitionDraftInput = z.infer<typeof RecognitionDraftInputValidator>;
+
+export const RecognitionPersonalProfileIdValidator = z
+    .string()
+    .regex(/^(?!sample-)[a-z0-9_-]{3,40}$/u);
+
+export const RecognitionPersonalWalletDidValidator = z
+    .string()
+    .regex(/^did:key:z[1-9A-HJ-NP-Za-km-z]+$/u);
+
+const RecognitionPersonalBadgeProposalBaseValidator = z.strictObject({
+    proposalId: z.uuid(),
+    senderProfileId: RecognitionPersonalProfileIdValidator,
+    name: z.string().trim().min(1).max(80),
+    description: z.string().trim().min(1).max(400),
+    expiresAt: z.int().positive(),
+});
+
+export const RecognitionPersonalArtworkOriginValidator = z
+    .url({ protocol: /^https$/u })
+    .refine(value => {
+        const url = URL.parse(value);
+        return Boolean(url && (value === url.origin || value === url.origin + '/'));
+    }, 'Use a public HTTPS origin without a path, query, or credentials.')
+    .transform(value => new URL(value).origin);
+
+export const RecognitionPersonalTemplateValidator = z.strictObject({
+    name: RecognitionPersonalBadgeProposalBaseValidator.shape.name,
+    description: RecognitionPersonalBadgeProposalBaseValidator.shape.description,
+    criteria: RecognitionTemplateText.max(500),
+    image: z
+        .url({ protocol: /^https$/u })
+        .max(2048)
+        .refine(value => {
+            if (!URL.canParse(value)) return false;
+            const { username, password } = new URL(value);
+            return !username && !password;
+        }, 'Use an HTTPS artwork URL without credentials.')
+        .optional(),
+});
+
+export const RecognitionPersonalTemplateReceiptValidator = z.strictObject({
+    templateId: z.uuid(),
+    template: RecognitionPersonalTemplateValidator,
+});
+
+export const RecognitionPersonalEmailRecipientValidator = z
+    .string()
+    .trim()
+    .max(254)
+    .pipe(z.email());
+
+export const RecognitionPersonalBadgeProposalValidator =
+    RecognitionPersonalBadgeProposalBaseValidator.extend({
+        senderFingerprint: z.string().regex(/^[0-9a-f]{64}$/u),
+        recipientProfileId: RecognitionPersonalProfileIdValidator,
+    });
+export type RecognitionPersonalBadgeProposal = z.infer<
+    typeof RecognitionPersonalBadgeProposalValidator
+>;
+
+export const RecognitionPersonalEmailBadgeProposalValidator =
+    RecognitionPersonalBadgeProposalBaseValidator.extend({
+        recipientEmail: RecognitionPersonalEmailRecipientValidator,
+    });
+export type RecognitionPersonalEmailBadgeProposal = z.infer<
+    typeof RecognitionPersonalEmailBadgeProposalValidator
+>;
+
+export const RecognitionPersonalEmailBadgeEnvelopeValidator =
+    RecognitionPersonalEmailBadgeProposalValidator.extend({
+        senderDid: RecognitionPersonalWalletDidValidator,
+    });
+
+export const RecognitionDraftReceiptValidator = z.object({
+    draftId: z.uuid(),
+    expiresAt: z.iso.datetime(),
+});
+export type RecognitionDraftReceipt = z.infer<typeof RecognitionDraftReceiptValidator>;
+
+export const RECOGNITION_BATCH_LIMIT = 20;
+
+export const RecognitionBatchInputValidator = z.strictObject({
+    draftIds: z.array(z.uuid()).min(1).max(RECOGNITION_BATCH_LIMIT),
+});
+export type RecognitionBatchInput = z.infer<typeof RecognitionBatchInputValidator>;
+
+export const RecognitionBatchIdValidator = z.strictObject({
+    batchId: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type RecognitionBatchId = z.infer<typeof RecognitionBatchIdValidator>;
+
+const recognitionApprovalHash = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const RECOGNITION_AUTOMATIC_WEEKLY_LIMIT = 50;
+
+export const RecognitionScheduleApprovalPolicyValidator = z.discriminatedUnion('mode', [
+    z.strictObject({ mode: z.literal('manual') }),
+    z.strictObject({
+        mode: z.literal('automatic'),
+        templateUris: z
+            .array(z.string().min(1).max(512))
+            .min(1)
+            .max(RECOGNITION_AUTOMATIC_WEEKLY_LIMIT)
+            .refine(uris => new Set(uris).size === uris.length),
+        recipientProfileIds: z
+            .array(LCNProfileValidator.shape.profileId)
+            .min(1)
+            .max(RECOGNITION_AUTOMATIC_WEEKLY_LIMIT)
+            .refine(ids => new Set(ids).size === ids.length),
+        weeklyLimit: z.number().int().min(1).max(RECOGNITION_AUTOMATIC_WEEKLY_LIMIT),
+    }),
+]);
+export type RecognitionScheduleApprovalPolicy = z.infer<
+    typeof RecognitionScheduleApprovalPolicyValidator
+>;
+
+const recognitionApprovalSource = z.literal('session').optional();
+
+export const RecognitionScheduleApprovalSettingsInputValidator =
+    RecognitionBatchIdValidator.partial().extend({
+        source: recognitionApprovalSource,
+        templateCursor: z.uuid().optional(),
+    });
+export type RecognitionScheduleApprovalSettingsInput = z.infer<
+    typeof RecognitionScheduleApprovalSettingsInputValidator
+>;
+
+export const RecognitionSetScheduleApprovalPolicyInputValidator =
+    RecognitionBatchIdValidator.partial().extend({
+        source: recognitionApprovalSource,
+        policy: RecognitionScheduleApprovalPolicyValidator,
+        expectedRevision: z.uuid().nullable(),
+        templateReviews: z
+            .array(
+                z.strictObject({
+                    uri: z.string().min(1).max(512),
+                    reviewDigest: recognitionApprovalHash,
+                })
+            )
+            .max(RECOGNITION_AUTOMATIC_WEEKLY_LIMIT)
+            .refine(reviews => new Set(reviews.map(review => review.uri)).size === reviews.length)
+            .optional(),
+        recipientReviews: z
+            .array(
+                z.strictObject({
+                    profileId: LCNProfileValidator.shape.profileId,
+                    reviewDigest: recognitionApprovalHash,
+                })
+            )
+            .max(RECOGNITION_AUTOMATIC_WEEKLY_LIMIT)
+            .refine(
+                reviews => new Set(reviews.map(review => review.profileId)).size === reviews.length
+            )
+            .optional(),
+    });
+export type RecognitionSetScheduleApprovalPolicyInput = z.infer<
+    typeof RecognitionSetScheduleApprovalPolicyInputValidator
+>;
+
+export const RecognitionScheduleApprovalSettingsValidator = z.strictObject({
+    source: recognitionApprovalSource,
+    canManage: z.boolean(),
+    policy: RecognitionScheduleApprovalPolicyValidator.nullable(),
+    revision: z.uuid().nullable(),
+    eligibleTemplates: z
+        .strictObject({
+            uri: z.string().min(1).max(512),
+            name: z.string().optional(),
+            description: z.string().optional(),
+            criteria: z.string().optional(),
+            reviewDigest: recognitionApprovalHash,
+            needsReview: z.boolean(),
+        })
+        .array(),
+    nextTemplateCursor: z.uuid().nullable(),
+    eligibleRecipients: z
+        .strictObject({
+            profileId: LCNProfileValidator.shape.profileId,
+            displayName: z.string(),
+            reviewDigest: recognitionApprovalHash.nullable(),
+            needsReview: z.boolean(),
+        })
+        .array(),
+});
+export type RecognitionScheduleApprovalSettings = z.infer<
+    typeof RecognitionScheduleApprovalSettingsValidator
+>;
+
+export const RecognitionScheduleApprovalPolicyResultValidator = z.strictObject({
+    policy: RecognitionScheduleApprovalPolicyValidator,
+    revision: z.uuid(),
+});
+export type RecognitionScheduleApprovalPolicyResult = z.infer<
+    typeof RecognitionScheduleApprovalPolicyResultValidator
+>;
+
+export const RecognitionBatchSelectionValidator = z
+    .array(z.strictObject({ draftId: z.uuid(), reviewDigest: recognitionApprovalHash }))
+    .min(1)
+    .max(RECOGNITION_BATCH_LIMIT)
+    .refine(selected => new Set(selected.map(item => item.draftId)).size === selected.length);
+
+export const RecognitionAuthorizeCardApprovalInputValidator = RecognitionBatchIdValidator.extend({
+    challenge: recognitionApprovalHash,
+    selected: RecognitionBatchSelectionValidator,
+});
+
+export const RecognitionCardApprovalInputValidator = RecognitionBatchIdValidator.extend({
+    verifier: recognitionApprovalHash,
+    selectedDraftIds: RecognitionBatchInputValidator.shape.draftIds.refine(
+        ids => new Set(ids).size === ids.length
+    ),
+});
+export type RecognitionCardApprovalInput = z.infer<typeof RecognitionCardApprovalInputValidator>;
+
+export const RecognitionBatchStatusValidator = RecognitionBatchIdValidator.extend({
+    expiresAt: z.iso.datetime(),
+    draftCount: z.number().int().positive().max(RECOGNITION_BATCH_LIMIT),
+    nominations: z.array(
+        z.object({
+            draftId: z.uuid(),
+            recipientProfileId: LCNProfileValidator.shape.profileId,
+            badgeName: z.string().optional(),
+            status: z.enum(['pending', 'approved']),
+            approvalSource: recognitionApprovalSource,
+        })
+    ),
+});
+export type RecognitionBatchStatus = z.infer<typeof RecognitionBatchStatusValidator>;
+
+export const RecognitionBatchCardValidator = RecognitionBatchStatusValidator.extend({
+    reviewUrl: z.url({ protocol: /^https?$/ }),
+    claimUrl: z.url({ protocol: /^https?$/ }).optional(),
+});
+
+export const RecognitionTemplateValidator = z.object({
+    boostId: z.uuid(),
+    name: z.string().optional(),
+    status: LCNBoostStatus.exclude(['DRAFT']),
+});
+export type RecognitionTemplate = z.infer<typeof RecognitionTemplateValidator>;
+
+export const RecognitionTemplateListInputValidator = z
+    .strictObject({
+        cursor: z.number().int().nonnegative().optional(),
+        limit: z.number().int().min(1).max(50).default(20),
+    })
+    .default({ limit: 20 });
+export type RecognitionTemplateListInput = z.input<typeof RecognitionTemplateListInputValidator>;
+
+export const RecognitionTemplateListValidator = z.object({
+    records: RecognitionTemplateValidator.array(),
+    nextCursor: z.number().int().positive().optional(),
+});
+export type RecognitionTemplateList = z.infer<typeof RecognitionTemplateListValidator>;
 
 export const AuthGrantValidator = z.object({
     id: z.string(),
@@ -1411,7 +2382,14 @@ export const IssueInboxCredentialValidator = z
             .describe(
                 'Allocate managed refresh before signing. Requires unsigned content and a registered signing authority; binds the holder on claim.'
             ),
-        idempotencyKey: z.string().min(1).max(200).optional(),
+        idempotencyKey: z
+            .string()
+            .min(1)
+            .max(200)
+            .optional()
+            .describe(
+                'Issuer-scoped replay key. Ordinary issuance uses the durable inbox queue: confirmed results replay for 24 hours; uncertain outcomes remain blocked for reconciliation. Managed refresh retains its existing lifecycle.'
+            ),
         // === OPTIONAL FEATURES ===
         // Add major, distinct features at the top level.
         //consentRequest: ConsentRequestValidator.optional(),
@@ -1532,9 +2510,6 @@ export const IssueInboxCredentialValidator = z
             .describe(
                 'Configuration for the credential issuance. If not provided, the default configuration will be used.'
             ),
-    })
-    .refine(data => !data.idempotencyKey || data.refresh === true, {
-        message: 'idempotencyKey requires refresh: true.',
     })
     .refine(data => data.credential || data.templateUri, {
         message: 'Either credential or templateUri must be provided.',
@@ -1778,6 +2753,11 @@ export const LCNIntegrationValidator = z.object({
     publishableKey: z.string(),
     whitelistedDomains: z.array(LCNDomainOrOriginValidator).default([]),
 
+    // Contract event webhook and change feed (LC-2370). Encrypted secrets are never exposed.
+    webhookUrl: z.string().optional(),
+    hasWebhookSecret: z.boolean().optional(),
+    contractEventsEnabledAt: z.string().optional(),
+
     // Setup/onboarding status
     status: LCNIntegrationStatusEnum.default('setup'),
     guideType: z.string().optional(),
@@ -1799,11 +2779,38 @@ export const LCNIntegrationCreateValidator = z.object({
 
 export type LCNIntegrationCreateType = z.infer<typeof LCNIntegrationCreateValidator>;
 
+/**
+ * URL of an Integration's contract-event webhook: an absolute URL whose scheme is exactly
+ * `http` or `https`, at most 2048 characters, without a username or password (the delivery
+ * transport refuses those, so they would be stored and then never delivered).
+ */
+export const IntegrationWebhookUrlValidator = z
+    .url({ protocol: /^https?$/ })
+    .max(2048)
+    .refine(
+        value => {
+            try {
+                const url = new URL(value);
+
+                return url.username === '' && url.password === '';
+            } catch {
+                return false;
+            }
+        },
+        { message: 'Webhook URL must not contain a username or password' }
+    );
+
 export const LCNIntegrationUpdateValidator = z.object({
     name: z.string().optional(),
     description: z.string().optional(),
     whitelistedDomains: z.array(LCNDomainOrOriginValidator).optional(),
     rotatePublishableKey: z.boolean().optional(),
+
+    // Contract event change feed (LC-2370). The webhook URL is set with setIntegrationWebhook.
+    contractEventsEnabled: z
+        .boolean()
+        .optional()
+        .describe('true enables the contract event feed without a webhook; false disables it.'),
 
     // Setup/onboarding updates
     status: LCNIntegrationStatusEnum.optional(),
@@ -1830,6 +2837,187 @@ export const PaginatedLCNIntegrationsValidator = PaginationResponseValidator.ext
 });
 
 export type PaginatedLCNIntegrationsType = z.infer<typeof PaginatedLCNIntegrationsValidator>;
+
+// Integration change feed and signed webhooks (LC-2370)
+export const IntegrationEventTypeValidator = z.enum([
+    'request_sent',
+    'request_accepted',
+    'request_denied',
+    'request_cancelled',
+    'request_expired',
+    'referral_attached',
+    'consent_created',
+    'consent_updated',
+    'consent_withdrawn',
+    'credentials_synced',
+    'contract_retired',
+    'consent_paused',
+    'consent_suspended',
+    'consent_expired',
+    'integration.test',
+]);
+export type IntegrationEventType = z.infer<typeof IntegrationEventTypeValidator>;
+
+export const IntegrationEventRoleValidator = z.enum(['owner', 'writer', 'recipient', 'requester']);
+export type IntegrationEventRole = z.infer<typeof IntegrationEventRoleValidator>;
+
+export const IntegrationEventSubjectValidator = z.object({
+    profileId: z.string(),
+    did: z.string(),
+    didKey: z.string(),
+});
+export type IntegrationEventSubject = z.infer<typeof IntegrationEventSubjectValidator>;
+
+/**
+ * One record in an integration's change feed. The same object is the exact body of the signed
+ * webhook. It carries identifiers only: no shared credentials and no personal fields.
+ */
+export const IntegrationEventValidator = z.object({
+    eventId: z.string(),
+    deliveryKey: z.string(),
+    sequence: z.number().int().nonnegative(),
+    type: IntegrationEventTypeValidator,
+    contractUri: z.string(),
+    termsUri: z.string().optional(),
+    subject: IntegrationEventSubjectValidator.optional(),
+    requestId: z.string().optional(),
+    externalReferenceId: z.string().optional(),
+    reason: z.string().optional(),
+    /** Credential category the event is about. Set for `reason: "share_until_passed"`. */
+    category: z.string().optional(),
+    role: IntegrationEventRoleValidator,
+    occurredAt: z.string(),
+});
+export type IntegrationEvent = z.infer<typeof IntegrationEventValidator>;
+
+export const IntegrationEventsResponseValidator = z.object({
+    records: IntegrationEventValidator.array(),
+    cursor: z.string().optional(),
+    latestCursor: z.string(),
+    hasMore: z.boolean(),
+});
+export type IntegrationEventsResponse = z.infer<typeof IntegrationEventsResponseValidator>;
+
+/** Webhook delivery state and correlation identifiers for one retained Integration event. */
+export const IntegrationEventDeliveryValidator = IntegrationEventValidator.pick({
+    deliveryKey: true,
+    type: true,
+    contractUri: true,
+    termsUri: true,
+    requestId: true,
+}).extend({
+    state: z.enum(['none', 'pending', 'delivered', 'rejected', 'failed']),
+});
+export type IntegrationEventDelivery = z.infer<typeof IntegrationEventDeliveryValidator>;
+
+/** Compare the reviewed configuration atomically before changing the URL or signing secret. */
+export const IntegrationWebhookExpectedConfigValidator = z.strictObject({
+    webhookUrl: z.string().max(2048).nullable(),
+    secretVersion: z.number().int().nonnegative(),
+    contractEventsEnabledAt: z.string().nullable().optional(),
+});
+export type IntegrationWebhookExpectedConfig = z.infer<
+    typeof IntegrationWebhookExpectedConfigValidator
+>;
+
+/**
+ * Result of setting, replacing or removing an Integration's webhook URL. `secret` is the
+ * plaintext signing secret and is only present when this call created the Integration's first
+ * secret; it is never returned again.
+ */
+export const IntegrationWebhookRegistrationValidator = z.object({
+    webhookUrl: z.string().nullable(),
+    secret: z.string().optional(),
+    contractEventsEnabledAt: z.string().optional(),
+});
+export type IntegrationWebhookRegistration = z.infer<
+    typeof IntegrationWebhookRegistrationValidator
+>;
+
+export const IntegrationWebhookStateValidator = z.enum(['active', 'failing', 'disabled']);
+export type IntegrationWebhookState = z.infer<typeof IntegrationWebhookStateValidator>;
+
+/**
+ * Configuration and delivery health of an Integration's webhook. Never contains a secret.
+ *
+ * `state` is `disabled` when there is no webhook URL or contract events are disabled,
+ * `failing` when the most recent delivery attempt failed, and `active` otherwise.
+ * `lastFailureReason` is a short fixed code such as `http_500`, `timeout`, `network_error` or
+ * `redirect` (the endpoint answered with a redirect, which is not followed) or
+ * `invalid_webhook` (the address was refused before any request); it never contains a URL or a
+ * response body.
+ */
+export const IntegrationWebhookStatusValidator = z.object({
+    webhookUrl: z.string().nullable(),
+    state: IntegrationWebhookStateValidator,
+    contractEventsEnabledAt: z.string().optional(),
+    hasSecret: z.boolean(),
+    secretVersion: z
+        .number()
+        .int()
+        .describe('0 without a secret, 1 for the first secret, plus 1 for every rotation.'),
+    previousSecretExpiresAt: z.string().optional(),
+    lastSuccessAt: z.string().optional(),
+    lastFailureAt: z.string().optional(),
+    lastFailureReason: z.string().optional(),
+    pendingDeliveries: z
+        .number()
+        .int()
+        .describe('Feed records waiting for their first delivery attempt.'),
+    retryingDeliveries: z
+        .number()
+        .int()
+        .describe('Feed records that were attempted at least once and will be tried again.'),
+});
+export type IntegrationWebhookStatus = z.infer<typeof IntegrationWebhookStatusValidator>;
+
+export const IntegrationWebhookSecretRotationValidator = z.object({
+    secret: z.string(),
+    previousSecretExpiresAt: z.string().optional(),
+});
+export type IntegrationWebhookSecretRotation = z.infer<
+    typeof IntegrationWebhookSecretRotationValidator
+>;
+
+/**
+ * Result of one synchronous test ping. `httpStatus` is present when the receiver answered,
+ * `latencyMs` when a request was made (not for `invalid_webhook` or `no_webhook`), and `error` is a
+ * short fixed code (`http_<status>`, `timeout`, `network_error`, `redirect`, `invalid_webhook`,
+ * `no_webhook`) when it was not delivered. `redirect` means the endpoint answered with a
+ * redirect, which is never followed: `httpStatus` is its 3xx code. `invalid_webhook` means the
+ * address was refused before any request was sent.
+ */
+export const IntegrationTestEventResultValidator = z.object({
+    delivered: z.boolean(),
+    httpStatus: z.number().optional(),
+    latencyMs: z.number().optional(),
+    error: z.string().optional(),
+});
+export type IntegrationTestEventResult = z.infer<typeof IntegrationTestEventResultValidator>;
+
+export const ContractConnectionStatusValidator = z.enum(['live', 'needs_reconsent', 'suspended']);
+export type ContractConnectionStatus = z.infer<typeof ContractConnectionStatusValidator>;
+
+/**
+ * One current connection (consenter) of a contract, as returned by the connections snapshot.
+ * Identifiers only, the same as an integration event: no shared credentials or personal fields.
+ */
+export const ContractConnectionValidator = z.object({
+    profileId: z.string(),
+    did: z.string(),
+    didKey: z.string(),
+    termsUri: z.string(),
+    status: ContractConnectionStatusValidator,
+    requestId: z.string().optional(),
+    externalReferenceId: z.string().optional(),
+    updatedAt: z.string(),
+});
+export type ContractConnection = z.infer<typeof ContractConnectionValidator>;
+
+export const PaginatedContractConnectionsValidator = PaginationResponseValidator.extend({
+    records: ContractConnectionValidator.array(),
+});
+export type PaginatedContractConnections = z.infer<typeof PaginatedContractConnectionsValidator>;
 
 export const ClaimTokenValidator = z.object({
     token: z.string(),

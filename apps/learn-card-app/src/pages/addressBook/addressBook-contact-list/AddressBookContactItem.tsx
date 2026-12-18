@@ -1,14 +1,16 @@
 import React from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { switchedProfileStore } from 'learn-card-base/stores/walletStore';
 import { useJoinLCNetworkModal } from '../../../components/network-prompts/hooks/useJoinLCNetworkModal';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('address-book-contact-item');
 
-import { IonItem, useIonAlert } from '@ionic/react';
+import { useAppAlert } from 'learn-card-base/ui/overlays/useAppAlert';
+import { AppItem } from 'learn-card-base/ui/list';
 
 import Plus from 'learn-card-base/svgs/Plus';
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
 // @ts-ignore
 import BoostIcon from '../../../assets/images/Learncard-new-boost-icon.png';
 import SlimCaretRight from 'apps/learn-card-app/src/components/svgs/SlimCaretRight';
@@ -82,7 +84,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
     refetchRequestContacts,
 }) => {
     const queryClient = useQueryClient();
-    const history = useHistory();
+    const navigate = useNavigate();
     const { gate } = useLCNGatedAction();
     const { newModal } = useModal({
         desktop: ModalTypes.Center,
@@ -90,7 +92,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
     });
 
     const { presentToast } = useToast();
-    const [presentAlert, dismissAlert] = useIonAlert();
+    const [presentAlert, dismissAlert] = useAppAlert();
 
     const { colors } = useTheme();
     const primaryColor = colors?.defaults?.primaryColor;
@@ -145,6 +147,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                     },
                     onError(error, variables, context) {
                         presentToast(
+                            // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
                             // @ts-ignore
                             error?.message ||
                                 'An error occurred, unable to send connection request',
@@ -159,6 +162,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
         } catch (err) {
             log.info('connectionReq::error', err);
             presentToast(
+                // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
                 // @ts-ignore
                 err?.message || 'An error occurred, unable to send connection request',
                 {
@@ -204,6 +208,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                 onError(error, variables, context) {
                     refetch();
                     presentToast(
+                        // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
                         // @ts-ignore
                         error?.message || 'An error occurred, unable to cancel request',
                         {
@@ -214,10 +219,12 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                 },
             }
         );
+        // eslint-disable-next-line no-empty -- existing intentionally empty block
         try {
         } catch (err) {
             log.info('canceledConnectionReq::error', err);
             presentToast(
+                // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
                 // @ts-ignore
                 err?.message || 'An error occurred, unable to cancel request',
                 {
@@ -281,6 +288,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                     onError(error, variables, context) {
                         refetch();
                         presentToast(
+                            // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
                             // @ts-ignore
                             error?.message || 'An error occurred, unable to accept request',
                             {
@@ -293,6 +301,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
             );
         } catch (err) {
             presentToast(
+                // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
                 // @ts-ignore
                 err?.message || 'An error occurred, unable to accept request',
                 {
@@ -348,6 +357,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                     },
                     onError(error, variables, context) {
                         presentToast(
+                            // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
                             // @ts-ignore
                             error?.message || 'An error occurred, unable to unblock user',
                             {
@@ -361,6 +371,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
         } catch (err) {
             log.info('unBlockProfile::error', err);
             presentToast(
+                // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
                 // @ts-ignore
                 err?.message || 'An error occurred, unable to unblock user',
                 {
@@ -374,6 +385,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
     let actionButton = null;
 
     if (showRequestButton) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
         if (LCNProfileConnectionStatusEnum.enum.CONNECTED === (contact as any)?.connectionStatus) {
             actionButton = (
                 <button className="text-emerald-600 font-bold text-sm">
@@ -381,6 +393,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                 </button>
             );
         } else if (
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
             LCNProfileConnectionStatusEnum.enum.NOT_CONNECTED === (contact as any)?.connectionStatus
         ) {
             actionButton = (
@@ -416,6 +429,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
             );
         } else if (
             LCNProfileConnectionStatusEnum.enum.PENDING_REQUEST_SENT ===
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
             (contact as any)?.connectionStatus
         ) {
             actionButton = (
@@ -452,6 +466,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
             );
         } else if (
             LCNProfileConnectionStatusEnum.enum.PENDING_REQUEST_RECEIVED ===
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
             (contact as any)?.connectionStatus
         ) {
             actionButton = (
@@ -649,7 +664,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                             handleBlockUser={handleBlockUser}
                             showUnblockButton={showUnblockButton}
                             handleUnblockUser={handleUnblockUser}
-                            history={history}
+                            history={navigate}
                         />,
                         contactModalOptions
                     );
@@ -664,14 +679,16 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                             const { prompted } = await gate();
                             if (prompted) return;
 
-                            history.push('/issue', {
-                                entryPoint: 'contact-list',
-                                recipient: {
-                                    kind: 'profile',
-                                    profileId: contact.profileId,
-                                    displayName: contact.displayName || contact.profileId,
-                                    image: contact.image,
-                                    did: contact.did,
+                            navigate('/issue', {
+                                state: {
+                                    entryPoint: 'contact-list',
+                                    recipient: {
+                                        kind: 'profile',
+                                        profileId: contact.profileId,
+                                        displayName: contact.displayName || contact.profileId,
+                                        image: contact.image,
+                                        did: contact.did,
+                                    },
                                 },
                             });
                         }}
@@ -715,7 +732,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                                     handleBlockUser={handleBlockUser}
                                     showUnblockButton={showUnblockButton}
                                     handleUnblockUser={handleUnblockUser}
-                                    history={history}
+                                    history={navigate}
                                 />,
                                 contactModalOptions
                             );
@@ -728,12 +745,12 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
         </>
     );
     return (
-        <IonItem
+        <AppItem
             lines="none"
             className="w-[95%] max-w-3xl ion-no-border px-[12px] py-[10px] flex items-center justify-between notificaion-list-item cursor-pointer last:border-b-0"
         >
             {contactItemDetails}
-        </IonItem>
+        </AppItem>
     );
 };
 

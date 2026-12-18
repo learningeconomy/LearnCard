@@ -10,7 +10,10 @@
 
 import { describe, it, expect, vi } from 'vitest';
 
-import { createFirebaseAuthProvider } from '../createFirebaseAuthProvider';
+import {
+    createFirebaseAuthProvider,
+    RECOVERY_CONTACT_CLAIM_TIMEOUT_MS,
+} from '../createFirebaseAuthProvider';
 import { AuthSessionError } from '../../auth-coordinator/types';
 
 import type { FirebaseAuthConfig } from '../createFirebaseAuthProvider';
@@ -116,6 +119,173 @@ describe('createFirebaseAuthProvider', () => {
             const user = await provider.getCurrentUser();
 
             expect(user).toBeNull();
+        });
+
+        it('exposes a synthetic ClassLink placeholder email as no email', async () => {
+            const provider = createFirebaseAuthProvider(
+                createConfig({
+                    getAuth: () => ({
+                        currentUser: createMockCurrentUser({
+                            email: 'user-1@users.classlink.invalid',
+                        }),
+                    }),
+                })
+            );
+
+            const user = await provider.getCurrentUser();
+
+            expect(user?.id).toBe('user-1');
+            expect(user?.email).toBeUndefined();
+        });
+
+        it('reads the escrow-only recovery contact claim when there is no sign-in email', async () => {
+            const getIdTokenResult = vi.fn().mockResolvedValue({
+                claims: { recoveryContactEmail: ' Student@Example.EDU ' },
+            });
+            const provider = createFirebaseAuthProvider(
+                createConfig({
+                    getAuth: () => ({
+                        currentUser: createMockCurrentUser({
+                            email: 'user-1@users.classlink.invalid',
+                            getIdTokenResult,
+                        }),
+                    }),
+                })
+            );
+
+            const user = await provider.getCurrentUser();
+
+            expect(user?.email).toBeUndefined();
+            expect(user?.recoveryContactEmail).toBe('student@example.edu');
+        });
+
+        it('returns the user without the claim when the token read is slow', async () => {
+            vi.useFakeTimers();
+            try {
+                const getIdTokenResult = vi.fn(() => new Promise(() => undefined));
+                const provider = createFirebaseAuthProvider(
+                    createConfig({
+                        getAuth: () => ({
+                            currentUser: createMockCurrentUser({ email: null, getIdTokenResult }),
+                        }),
+                    })
+                );
+                const pending = provider.getCurrentUser();
+                await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_CLAIM_TIMEOUT_MS);
+                const user = await pending;
+                expect(user?.id).toBe('user-1');
+                expect(user).not.toHaveProperty('recoveryContactEmail');
+                expect(user?.recoveryClaimsUnread).toBe(true);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it('reports a school contact that is now shared with another account', async () => {
+            const getIdTokenResult = vi
+                .fn()
+                .mockResolvedValue({ claims: { recoveryContactShared: true } });
+            const provider = createFirebaseAuthProvider(
+                createConfig({
+                    getAuth: () => ({
+                        currentUser: createMockCurrentUser({ email: null, getIdTokenResult }),
+                    }),
+                })
+            );
+            const user = await provider.getCurrentUser();
+            expect(user?.recoveryContactShared).toBe(true);
+            expect(user).not.toHaveProperty('recoveryContactEmail');
+        });
+
+        it('does not let a hung read block a fresh read for the same user', async () => {
+            vi.useFakeTimers();
+            try {
+                const getIdTokenResult = vi
+                    .fn()
+                    .mockImplementationOnce(() => new Promise(() => undefined))
+                    .mockResolvedValue({
+                        claims: { recoveryContactEmail: 'student@school.example' },
+                    });
+                const provider = createFirebaseAuthProvider(
+                    createConfig({
+                        getAuth: () => ({
+                            currentUser: createMockCurrentUser({ email: null, getIdTokenResult }),
+                        }),
+                    })
+                );
+                const first = provider.getCurrentUser();
+                await vi.advanceTimersByTimeAsync(RECOVERY_CONTACT_CLAIM_TIMEOUT_MS);
+                expect(await first).not.toHaveProperty('recoveryContactEmail');
+                expect((await provider.getCurrentUser())?.recoveryContactEmail).toBe(
+                    'student@school.example'
+                );
+                expect(getIdTokenResult).toHaveBeenCalledTimes(2);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it('ignores the contact claim when the account has a sign-in email', async () => {
+            const getIdTokenResult = vi.fn().mockResolvedValue({
+                claims: { recoveryContactEmail: 'other@example.edu' },
+            });
+            const provider = createFirebaseAuthProvider(
+                createConfig({
+                    getAuth: () => ({ currentUser: createMockCurrentUser({ getIdTokenResult }) }),
+                })
+            );
+
+            const user = await provider.getCurrentUser();
+
+            expect(user?.email).toBe('test@example.com');
+            expect(user).not.toHaveProperty('recoveryContactEmail');
+        });
+
+        it('reads the shared-contact warning even when the account has a sign-in email', async () => {
+            const getIdTokenResult = vi.fn().mockResolvedValue({
+                claims: {
+                    recoveryContactEmail: 'student@school.example',
+                    recoveryContactShared: true,
+                },
+            });
+            const provider = createFirebaseAuthProvider(
+                createConfig({
+                    getAuth: () => ({ currentUser: createMockCurrentUser({ getIdTokenResult }) }),
+                })
+            );
+
+            const user = await provider.getCurrentUser();
+
+            expect(user?.email).toBe('test@example.com');
+            expect(user?.recoveryContactShared).toBe(true);
+            expect(user).not.toHaveProperty('recoveryContactEmail');
+        });
+
+        it.each([
+            ['a failed token read', vi.fn().mockRejectedValue(new Error('offline'))],
+            [
+                'a synthetic address',
+                vi.fn().mockResolvedValue({
+                    claims: { recoveryContactEmail: 'x@users.classlink.invalid' },
+                }),
+            ],
+            [
+                'a non-string claim',
+                vi.fn().mockResolvedValue({ claims: { recoveryContactEmail: 42 } }),
+            ],
+        ])('treats %s as no contact', async (_label, getIdTokenResult) => {
+            const provider = createFirebaseAuthProvider(
+                createConfig({
+                    getAuth: () => ({
+                        currentUser: createMockCurrentUser({ email: null, getIdTokenResult }),
+                    }),
+                })
+            );
+
+            const user = await provider.getCurrentUser();
+
+            expect(user?.id).toBe('user-1');
+            expect(user).not.toHaveProperty('recoveryContactEmail');
         });
 
         it('omits email and phone when not present', async () => {

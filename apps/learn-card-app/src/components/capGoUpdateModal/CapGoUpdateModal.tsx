@@ -4,12 +4,13 @@ import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('cap-go-update-modal');
 
-import { IonRow } from '@ionic/react';
+import { AppRow } from 'learn-card-base/ui/layout';
 import { useTenantBrandingAssets } from '../../config/brandingAssets';
 
 export const CapGoUpdateModal: React.FC<{
     closeModal: () => void;
     updateVersion: string;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     bundle: any;
 }> = ({ closeModal, updateVersion, bundle }) => {
     const brandingConfig = useBrandingConfig();
@@ -37,7 +38,7 @@ export const CapGoUpdateModal: React.FC<{
     };
 
     return (
-        <IonRow className="flex flex-col pb-4 w-full">
+        <AppRow className="flex flex-col pb-4 w-full">
             <div className="w-full flex flex-col items-center justify-center pt-2">
                 <img
                     src={appIcon}
@@ -58,7 +59,7 @@ export const CapGoUpdateModal: React.FC<{
                     Update to {updateVersion}
                 </button>
             </div>
-        </IonRow>
+        </AppRow>
     );
 };
 

@@ -1,13 +1,20 @@
 import { describe, it, expect } from 'vitest';
+import { ESCROW_AUTHORITY_TENANT_PATTERN } from '@learncard/sss-key-manager';
 
 import {
     tenantConfigSchema,
     tenantAuthConfigSchema,
     parseTenantConfig,
+    ESCROW_AUTHORITY_TENANT_LABEL,
 } from '../tenantConfigSchema';
 import { DEFAULT_LEARNCARD_TENANT_CONFIG } from '../tenantDefaults';
 
 describe('tenantConfigSchema', () => {
+    it('validates escrowAuthorityTenant exactly like the SDK', () => {
+        expect(ESCROW_AUTHORITY_TENANT_LABEL.source).toBe(ESCROW_AUTHORITY_TENANT_PATTERN.source);
+        expect(ESCROW_AUTHORITY_TENANT_LABEL.flags).toBe(ESCROW_AUTHORITY_TENANT_PATTERN.flags);
+    });
+
     it('accepts Keycloak with default scopes', () => {
         const auth = tenantAuthConfigSchema.parse({
             provider: 'keycloak',
@@ -111,7 +118,6 @@ describe('tenantConfigSchema', () => {
             features: {},
             observability: {
                 launchDarklyClientId: 'test-ld-id',
-                userflowToken: 'test-uf-token',
             },
             links: {},
             native: {
@@ -324,6 +330,29 @@ describe('tenantConfigSchema', () => {
         expect(result.branding.desktopLoginBgUrl).toBeUndefined();
         expect(result.branding.desktopLoginBgAltUrl).toBeUndefined();
     });
+
+    it.each([{}, { userflowToken: 'retired-test-token' }])(
+        'accepts observability configuration with retired properties: %j',
+        legacyProperties => {
+            const result = tenantConfigSchema.parse({
+                ...DEFAULT_LEARNCARD_TENANT_CONFIG,
+                features: { ...DEFAULT_LEARNCARD_TENANT_CONFIG.features, analytics: false },
+                observability: {
+                    ...DEFAULT_LEARNCARD_TENANT_CONFIG.observability,
+                    ...legacyProperties,
+                    analyticsProvider: 'firebase',
+                },
+            });
+
+            expect(result.features.analytics).toBe(false);
+            expect(result.observability.analyticsProvider).toBe('firebase');
+            expect(result.observability).toEqual({
+                ...DEFAULT_LEARNCARD_TENANT_CONFIG.observability,
+                ...legacyProperties,
+                analyticsProvider: 'firebase',
+            });
+        }
+    );
 
     it('preserves extra fields via .passthrough()', () => {
         const withExtra = {

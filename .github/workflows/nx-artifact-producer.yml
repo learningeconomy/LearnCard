@@ -1,0 +1,56 @@
+name: Nx main artifact producer
+
+# Refresh on changes to audited inputs, and periodically before artifacts expire.
+# Manual dispatch is retained for recovery and live verification.
+on:
+    workflow_dispatch:
+    schedule:
+        - cron: '23 5 * * *'
+    push:
+        branches: [main]
+        paths:
+            - 'packages/learn-card-core/**'
+            - 'packages/learn-card-helpers/**'
+            - 'packages/learn-card-types/**'
+            - 'tools/executors/workspace/run-command/**'
+            - 'scripts/nx-artifact-cache/**'
+            - '.github/actions/setup/**'
+            - '.github/workflows/nx-artifact-producer.yml'
+            - 'package.json'
+            - 'bun.lock'
+            - 'bunfig.toml'
+            - 'nx.json'
+            - 'tsconfig*.json'
+            - '.nvmrc'
+
+permissions:
+    contents: read
+
+concurrency:
+    group: nx-main-artifact-producer
+    cancel-in-progress: false
+
+jobs:
+    producer:
+        if: github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+            - uses: ./.github/actions/setup
+            - name: Build audited SDK targets and publish native task payloads
+              run: node scripts/nx-artifact-cache/run.mjs produce
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: nx-main-build-payloads
+                  path: ${{ runner.temp }}/nx-pilot-payloads
+                  if-no-files-found: error
+                  retention-days: 7
+            - uses: actions/upload-artifact@v7
+              if: always()
+              with:
+                  name: nx-pilot-producer-evidence
+                  path: ${{ runner.temp }}/nx-pilot/result.json
+                  retention-days: 7

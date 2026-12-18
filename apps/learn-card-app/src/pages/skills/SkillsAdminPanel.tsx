@@ -6,7 +6,7 @@ import BrowseFrameworkPage from '../SkillFrameworks/BrowseFrameworkPage';
 import CreateFrameworkModal from '../SkillFrameworks/CreateFrameworkModal';
 import SkillsAdminPanelFramework from './SkillsAdminPanelFramework';
 import SelectFrameworkToManageModal from '../SkillFrameworks/SelectFrameworkToManageModal';
-import { IonSpinner } from '@ionic/react';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 import {
     useModal,
@@ -17,6 +17,7 @@ import {
 import type { ApiFrameworkInfo } from '../../helpers/skillFramework.helpers';
 import * as m from '../../paraglide/messages.js';
 
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- existing empty props type; replacing it changes the accepted props type
 type SkillsAdminPanelProps = {};
 
 const SkillsAdminPanel: React.FC<SkillsAdminPanelProps> = () => {
@@ -51,7 +52,7 @@ const SkillsAdminPanel: React.FC<SkillsAdminPanelProps> = () => {
         <section className="flex flex-col gap-[15px] w-full pb-[222px]">
             {isLoadingFrameworks && (
                 <div className="flex items-center justify-center pt-[111px]">
-                    <IonSpinner />
+                    <AppSpinner />
                 </div>
             )}
             {!isLoadingFrameworks && (

@@ -2,7 +2,7 @@ import { ShareCredentialPicker } from './ShareCredentialPicker';
 import { downloadSharePdf } from './sharePdf';
 import { ShareCredentialsIllustration } from './ShareCredentialsIllustration';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { IonIcon } from '@ionic/react';
+import { AppIcon } from 'learn-card-base/ui/icon';
 import {
     arrowBackOutline,
     arrowForwardOutline,
@@ -14,12 +14,16 @@ import {
     eyeOutline,
     lockClosedOutline,
     notificationsOutline,
-} from 'ionicons/icons';
+} from 'learn-card-base/icons/ionicons';
 import type { ShareLink, ShareRecoveryPlaintext, VC } from '@learncard/types';
 import { QRCodeSVG } from 'qrcode.react';
 import { Clipboard } from '@capacitor/clipboard';
-import { useWallet } from 'learn-card-base';
-import { getDefaultCategoryForCredential } from 'learn-card-base/helpers/credentialHelpers';
+import { useWallet, useGetSelfAssignedSkillsBoost } from 'learn-card-base';
+import {
+    getDefaultCategoryForCredential,
+    SELF_ASSIGNED_SKILLS_BOOST_NAME,
+} from 'learn-card-base/helpers/credentialHelpers';
+import { isHiddenActivity } from '../../pages/wallet/activity-feed/activityFeed.helpers';
 import { isShareLinkError } from 'learn-card-base/helpers/share-links';
 import { environment } from '../../config/environment';
 import { getAppBaseUrl } from '../../config/bootstrapTenantConfig';
@@ -89,6 +93,9 @@ export const ShareLinkCreate = ({
     initialSelectedUri,
 }: ShareLinkCreateProps) => {
     const { initWallet } = useWallet();
+    const { data: selfAssignedSkillsBoost } = useGetSelfAssignedSkillsBoost();
+    const selfAssignedSkillsUriRef = useRef<string | undefined>(selfAssignedSkillsBoost?.uri);
+    selfAssignedSkillsUriRef.current = selfAssignedSkillsBoost?.uri;
     const assetEdit = Boolean(editShare?.attachmentId);
     if (assetEdit) enterSharePrivacy();
     const qrExport = useRef<HTMLDivElement>(null);
@@ -150,9 +157,10 @@ export const ShareLinkCreate = ({
     const [notifyOnView, setNotifyOnView] = useState(editShare?.notifyOnView ?? false);
     const [copied, setCopied] = useState(false);
     const [publicationStarted, setPublicationStarted] = useState(false);
-    const prepared = useRef<PreparedShare | PreparedShareUpdate>();
-    const editRecovery = useRef<ShareRecoveryPlaintext>();
-    const operation = useRef<{ id: string; operationId: string }>();
+    const [retryingEndorsements, setRetryingEndorsements] = useState(false);
+    const prepared = useRef<PreparedShare | PreparedShareUpdate>(undefined);
+    const editRecovery = useRef<ShareRecoveryPlaintext>(undefined);
+    const operation = useRef<{ id: string; operationId: string }>(undefined);
     const busy = useRef(false);
     const alive = useRef(true);
     const passcodeIsInvalid =
@@ -217,7 +225,18 @@ export const ShareLinkCreate = ({
                 if (!page || (page.hasMore && (!page.cursor || seenCursors.has(page.cursor))))
                     throw new Error('page');
                 records.push(
-                    ...page.records.filter(record => !record.id?.startsWith('__verifiable_data_'))
+                    ...page.records.filter(record => {
+                        if (initialSelectedUri && record.uri === initialSelectedUri) return true;
+                        if (record.id?.startsWith('__verifiable_data_')) return false;
+                        if (isHiddenActivity(record.category)) return false;
+                        if (
+                            selfAssignedSkillsUriRef.current &&
+                            record.uri === selfAssignedSkillsUriRef.current
+                        )
+                            return false;
+                        if (record.title?.trim() === SELF_ASSIGNED_SKILLS_BOOST_NAME) return false;
+                        return true;
+                    })
                 );
                 if (!page.hasMore) break;
                 pageCursor = page.cursor;
@@ -324,6 +343,10 @@ export const ShareLinkCreate = ({
         try {
             if (!guardBase()) return;
             const wallet = shareWallet(await walletRef.current());
+            // Preserve missing snapshots as null so recipients can infer categories for legacy credentials.
+            const credentialCategories = selected.map(
+                uri => choices.find(choice => choice.uri === uri)?.category || null
+            );
             prepared.current =
                 editShare && assetEdit
                     ? await prepareShareMetadataUpdate(
@@ -356,6 +379,7 @@ export const ShareLinkCreate = ({
                                         : {}
                                     : { passcode: null }),
                                 notifyOnView,
+                                credentialCategories,
                             }
                         )
                       : await prepareShare(
@@ -367,6 +391,7 @@ export const ShareLinkCreate = ({
                             {
                                 ...(passcodeEnabled ? { passcode } : {}),
                                 notifyOnView,
+                                credentialCategories,
                             }
                         );
             if (!alive.current) return;
@@ -383,6 +408,24 @@ export const ShareLinkCreate = ({
         } finally {
             busy.current = false;
             if (alive.current) setLoading(false);
+        }
+    };
+
+    const retryEndorsements = async () => {
+        const draft = prepared.current;
+        if (busy.current || publicationStarted || !draft?.retryEndorsements) return;
+        busy.current = true;
+        setRetryingEndorsements(true);
+        try {
+            const wallet = shareWallet(await walletRef.current());
+            if (!alive.current || wallet.id.did() !== draft.ownerDid) return;
+            await draft.retryEndorsements(wallet);
+            draft.retryEndorsements = undefined;
+        } catch {
+            // Keep the warning and the same preview available for another attempt.
+        } finally {
+            busy.current = false;
+            if (alive.current) setRetryingEndorsements(false);
         }
     };
 
@@ -567,7 +610,7 @@ export const ShareLinkCreate = ({
                     aria-label={m['shareLinks.close']()}
                     onClick={onDismiss}
                 >
-                    <IonIcon icon={closeOutline} className="w-6 h-6" />
+                    <AppIcon icon={closeOutline} className="w-6 h-6" />
                 </button>
             </header>
             <div className="flex-1 overflow-y-auto px-6 py-8 md:py-12">
@@ -713,7 +756,7 @@ export const ShareLinkCreate = ({
                             </div>
                             <section className="rounded-[20px] border border-grayscale-200 p-5 space-y-v3-4">
                                 <div className="flex gap-3">
-                                    <IonIcon
+                                    <AppIcon
                                         icon={lockClosedOutline}
                                         className="mt-0.5 text-grayscale-600 shrink-0"
                                     />
@@ -779,7 +822,7 @@ export const ShareLinkCreate = ({
                                                 onClick={() => setShowPasscode(shown => !shown)}
                                                 className="absolute inset-y-0 inset-e-1 my-auto inline-flex h-10 w-10 items-center justify-center rounded-full text-lg text-grayscale-600 transition-colors hover:bg-grayscale-100 hover:text-grayscale-900 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-40"
                                             >
-                                                <IonIcon
+                                                <AppIcon
                                                     aria-hidden="true"
                                                     icon={showPasscode ? eyeOffOutline : eyeOutline}
                                                 />
@@ -793,7 +836,7 @@ export const ShareLinkCreate = ({
                                     </label>
                                 )}
                                 <div className="border-t border-grayscale-100 pt-4 flex gap-3">
-                                    <IonIcon
+                                    <AppIcon
                                         icon={notificationsOutline}
                                         className="mt-0.5 text-grayscale-600 shrink-0"
                                     />
@@ -918,6 +961,30 @@ export const ShareLinkCreate = ({
                     )}
                     {step === 'preview' && prepared.current && (
                         <div className="space-y-v3-5">
+                            {prepared.current.retryEndorsements && (
+                                <div
+                                    role="alert"
+                                    className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-900"
+                                >
+                                    <p>{m['shareLinks.endorsementsUnavailable']()}</p>
+                                    {!publicationStarted && (
+                                        <button
+                                            type="button"
+                                            className={`${secondary} mt-3 bg-white`}
+                                            disabled={retryingEndorsements || loading}
+                                            onClick={() => void retryEndorsements()}
+                                        >
+                                            {retryingEndorsements ? (
+                                                <Busy>
+                                                    {m['shareLinks.retryingEndorsements']()}
+                                                </Busy>
+                                            ) : (
+                                                m['shareLinks.retry']()
+                                            )}
+                                        </button>
+                                    )}
+                                </div>
+                            )}
                             <ShareLinkPreview
                                 heading={m['shareLinks.previewHeading']()}
                                 title={prepared.current.input.title ?? editShare?.title ?? title}
@@ -990,7 +1057,7 @@ export const ShareLinkCreate = ({
                                         <Busy>{m['shareLinks.preparingPdf']()}</Busy>
                                     ) : (
                                         <>
-                                            <IonIcon icon={downloadOutline} />
+                                            <AppIcon icon={downloadOutline} />
                                             {m['shareLinks.downloadQrPdf']()}
                                         </>
                                     )}
@@ -1023,7 +1090,7 @@ export const ShareLinkCreate = ({
                                     <Busy>{m['shareLinks.copying']()}</Busy>
                                 ) : (
                                     <span className="flex items-center gap-2">
-                                        <IonIcon icon={copied ? checkmarkOutline : copyOutline} />
+                                        <AppIcon icon={copied ? checkmarkOutline : copyOutline} />
                                         {copied ? m['shareLinks.copied']() : m['shareLinks.copy']()}
                                     </span>
                                 )}
@@ -1045,7 +1112,7 @@ export const ShareLinkCreate = ({
                                 setUnsupportedBase(false);
                             }}
                         >
-                            <IonIcon
+                            <AppIcon
                                 aria-hidden="true"
                                 icon={arrowBackOutline}
                                 className="h-4 w-4 shrink-0"
@@ -1054,7 +1121,7 @@ export const ShareLinkCreate = ({
                         </button>
                     ) : step === 'preview' ? (
                         <button
-                            disabled={loading || publicationStarted}
+                            disabled={loading || publicationStarted || retryingEndorsements}
                             className={`${secondary} inline-flex items-center justify-center gap-2`}
                             onClick={() => {
                                 prepared.current = undefined;
@@ -1065,7 +1132,7 @@ export const ShareLinkCreate = ({
                                 setResumeOnly(false);
                             }}
                         >
-                            <IonIcon
+                            <AppIcon
                                 aria-hidden="true"
                                 icon={arrowBackOutline}
                                 className="h-4 w-4 shrink-0"
@@ -1086,7 +1153,7 @@ export const ShareLinkCreate = ({
                             }}
                         >
                             {m['shareLinks.continue']()}{' '}
-                            <IonIcon
+                            <AppIcon
                                 aria-hidden="true"
                                 icon={arrowForwardOutline}
                                 className="h-4 w-4 shrink-0"
@@ -1104,7 +1171,7 @@ export const ShareLinkCreate = ({
                             ) : (
                                 <>
                                     {m['shareLinks.preview']()}{' '}
-                                    <IonIcon
+                                    <AppIcon
                                         aria-hidden="true"
                                         icon={arrowForwardOutline}
                                         className="h-4 w-4 shrink-0"
@@ -1116,7 +1183,12 @@ export const ShareLinkCreate = ({
                     {step === 'preview' && (
                         <button
                             className={primary}
-                            disabled={loading || !prepared.current || passcodeIsInvalid}
+                            disabled={
+                                loading ||
+                                retryingEndorsements ||
+                                !prepared.current ||
+                                passcodeIsInvalid
+                            }
                             onClick={() => void publish()}
                         >
                             {loading ? (

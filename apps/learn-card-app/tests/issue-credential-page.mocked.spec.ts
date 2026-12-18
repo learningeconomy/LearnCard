@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures/mocked-test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { RegExpValidator } from '@learncard/types';
 import type { IssueInboxCredentialBatch, InboxBatchStatus } from '@learncard/types';
 import type { TrpcMock, BrainOutputs } from './mocks/trpc';
 import { installNetwork } from './mocks/network';
@@ -7,6 +8,8 @@ import { waitForAuthenticatedState } from './test.helpers';
 import { TEST_USER_PROFILE_ID } from './constants';
 import { resolve } from 'path';
 import { zipSync } from 'fflate';
+import en from '../public/locales/en/translation.json';
+import ar from '../public/locales/ar/translation.json';
 
 const NAME_PLACEHOLDER = 'e.g. Web Development Fundamentals';
 
@@ -19,6 +22,23 @@ const selectBadgeType = async (page: Page) => {
 };
 
 const fillName = (page: Page, name: string) => page.getByPlaceholder(NAME_PLACEHOLDER).fill(name);
+
+const expectPickerLayout = async (page: Page, picker: Locator, mobile: boolean) => {
+    const { width, height } = page.viewportSize()!;
+    await picker.evaluate(async section => {
+        await Promise.all(section.getAnimations().map(animation => animation.finished));
+    });
+    await expect
+        .poll(async () => {
+            const box = await picker.boundingBox();
+            if (!box) return false;
+            if (mobile) {
+                return box.x === 0 && box.y === 0 && box.width === width && box.height === height;
+            }
+            return box.y > 0 && Math.abs(2 * box.y + box.height - height) < 2;
+        })
+        .toBe(true);
+};
 
 const waitForIssueReady = async (page: Page): Promise<void> => {
     // A route change can finish while the account's key is still being restored.
@@ -117,6 +137,7 @@ test.describe('Issue Credential Page (/issue) @mocked', () => {
         );
         await waitForAuthenticatedState(page, {
             path: '/issue',
+            nextPath: '/issue',
             profileId: TEST_USER_PROFILE_ID,
             waitUntil: 'domcontentloaded',
         });
@@ -153,6 +174,176 @@ test.describe('Issue Credential Page (/issue) @mocked', () => {
         await selectBadgeType(page);
         await page.getByRole('button', { name: 'JSON', exact: true }).click({ timeout: 30_000 });
         await expect(page.locator('textarea.font-mono')).toBeVisible({ timeout: 30_000 });
+    });
+
+    test('left-aligns the import label on a narrow mobile viewport', async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 700 });
+        const importOption = page.getByRole('button', {
+            name: 'Import a credential or spreadsheet',
+        });
+        await expect(importOption).toBeVisible();
+        await expect(importOption).toHaveCSS('text-align', 'start');
+    });
+
+    for (const viewport of [
+        { name: 'desktop', width: 1280, height: 800, mobile: false },
+        { name: 'mobile', width: 390, height: 844, mobile: true },
+    ]) {
+        test(`keeps the credential type picker stable while searching on ${viewport.name}`, async ({
+            page,
+        }) => {
+            await page.setViewportSize(viewport);
+            await page.getByRole('button', { name: 'Browse all types' }).click();
+            const picker = page
+                .getByRole('heading', { name: 'Choose a credential type' })
+                .locator('xpath=ancestor::section[parent::aside]');
+            await expectPickerLayout(page, picker, viewport.mobile);
+            const initialBox = await picker.boundingBox();
+
+            const search = picker.getByPlaceholder('Search types…');
+            await search.fill('zzzz');
+            await expect(picker.getByText(/zzzz/)).toBeVisible();
+            expect(await picker.boundingBox()).toEqual(initialBox);
+            await search.fill('badge');
+            await picker.getByRole('button', { name: /^Badge A digital badge/ }).click();
+            await expect(page.getByPlaceholder(NAME_PLACEHOLDER)).toBeVisible();
+        });
+
+        test(`excludes AI Passport before pagination and keeps the reuse picker stable on ${viewport.name}`, async ({
+            page,
+        }) => {
+            await page.setViewportSize(viewport);
+            const boosts = [
+                ...Array.from({ length: 18 }, (_, index) => ({
+                    uri: `boost:ai-${index}`,
+                    name: ' AI Passport credential ',
+                    category: 'Achievement',
+                })),
+                { uri: 'boost:topic', name: 'Personalized Session', category: 'aI-\u00a0To-pic' },
+                { uri: 'boost:first-aid', name: 'First Aid Badge' },
+                { uri: 'boost:untitled', category: 'Achievement' },
+                ...Array.from({ length: 16 }, (_, index) => ({
+                    uri: `boost:badge-${index}`,
+                    name: `Training Badge ${index + 1}`,
+                    category: 'Social Badge',
+                })),
+                { uri: 'boost:custom', name: 'Custom Credential', category: 'Community Award' },
+            ].map((boost, index) => ({
+                ...boost,
+                created: new Date(Date.UTC(2026, 10, 18, 12, 0, 0, 100 - index)).toISOString(),
+            }));
+            const pageSize = 18;
+            const cursors: (string | undefined)[] = [];
+
+            network.on('boost.getPaginatedBoosts', input => {
+                const { cursor, limit, query, exclude } = (input ?? {}) as {
+                    cursor?: string;
+                    limit?: number;
+                    query?: unknown;
+                    exclude?: { name?: { $regex: string }; category?: { $regex: string } };
+                };
+                const name = RegExpValidator.safeParse(exclude?.name?.$regex).data;
+                const category = RegExpValidator.safeParse(exclude?.category?.$regex).data;
+                // Record only the reuse picker's unsearched request with both exclusions.
+                if (
+                    limit !== pageSize ||
+                    query !== undefined ||
+                    !name ||
+                    !category ||
+                    Object.keys(exclude ?? {}).length !== 2
+                ) {
+                    return {
+                        hasMore: false,
+                        records: [],
+                    } satisfies BrainOutputs['boost']['getPaginatedBoosts'];
+                }
+
+                const eligible = boosts.filter(
+                    boost =>
+                        (!cursor || boost.created < cursor) &&
+                        !(boost.name && name.test(boost.name)) &&
+                        !(boost.category && category.test(boost.category))
+                );
+                const records = eligible.slice(0, pageSize);
+                cursors.push(cursor);
+                return {
+                    hasMore: eligible.length > pageSize,
+                    cursor: records.at(-1)?.created,
+                    records,
+                } satisfies BrainOutputs['boost']['getPaginatedBoosts'];
+            });
+
+            await page.getByRole('button', { name: "Send one you've made" }).click();
+            const picker = page
+                .getByRole('heading', { name: "Reuse one you've made" })
+                .locator('xpath=ancestor::section[parent::aside]');
+            await expectPickerLayout(page, picker, viewport.mobile);
+            const initialBox = await picker.boundingBox();
+            const showMore = picker.getByRole('button', { name: 'Show more' });
+
+            await expect(picker.getByRole('button', { name: 'First Aid Badge' })).toBeVisible();
+            await expect(picker.getByRole('button', { name: 'Untitled credential' })).toBeVisible();
+            await expect(showMore).toBeVisible();
+            await expect(picker.getByText('AI Passport credential', { exact: true })).toHaveCount(
+                0
+            );
+            await expect(picker.getByText('Personalized Session', { exact: true })).toHaveCount(0);
+            await expect(picker.getByRole('button', { name: 'Custom Credential' })).toHaveCount(0);
+            // A visibility refresh can reread page one before pagination.
+            const beforePaging = cursors.length;
+            expect(beforePaging).toBeGreaterThan(0);
+            expect(cursors).toEqual(Array(beforePaging).fill(undefined));
+            await showMore.click();
+            await expect(picker.getByRole('button', { name: 'Custom Credential' })).toBeVisible();
+            await expect(showMore).toHaveCount(0);
+            // Only one request, using the last eligible record from page one.
+            expect(cursors.slice(beforePaging)).toEqual([boosts.at(-2)?.created]);
+
+            await picker.getByPlaceholder('Search your credentials…').fill('AI Passport');
+            await expect(picker.getByText(/Nothing matches/)).toBeVisible();
+            expect(await picker.boundingBox()).toEqual(initialBox);
+        });
+    }
+
+    test('keeps AI Passport out of the reuse picker when Brain ignores exclusions', async ({
+        page,
+    }) => {
+        network.on('boost.getPaginatedBoosts', input => {
+            const cursor = (input as { cursor?: string } | undefined)?.cursor;
+            return {
+                hasMore: !cursor,
+                cursor: '2026-11-18T12:00:00.000Z',
+                records: cursor
+                    ? [{ uri: 'boost:badge', name: 'First Aid Badge' }]
+                    : [
+                          {
+                              uri: 'boost:ai',
+                              name: ' AI Passport credential ',
+                              category: 'Achievement',
+                          },
+                          {
+                              uri: 'boost:topic',
+                              name: 'Personalized Session',
+                              category: 'aI-\u00a0To-pic',
+                          },
+                      ],
+            } satisfies BrainOutputs['boost']['getPaginatedBoosts'];
+        });
+
+        await page.getByRole('button', { name: "Send one you've made" }).click();
+        const picker = page
+            .getByRole('heading', { name: "Reuse one you've made" })
+            .locator('xpath=ancestor::section[parent::aside]');
+        const moreHint = picker.getByText(
+            'Select “Show more” to look for older credentials to send.'
+        );
+
+        await expect(moreHint).toBeVisible();
+        await expect(picker.getByText('AI Passport credential', { exact: true })).toHaveCount(0);
+        await expect(picker.getByText('Personalized Session', { exact: true })).toHaveCount(0);
+        await picker.getByRole('button', { name: 'Show more' }).click();
+        await expect(picker.getByRole('button', { name: 'First Aid Badge' })).toBeVisible();
+        await expect(moreHint).toHaveCount(0);
     });
 
     test('rejects an excessive XLSX archive and then imports a real Google Sheets export through the browser worker', async ({
@@ -482,8 +673,11 @@ test.describe('Issue Credential Page (/issue) @mocked', () => {
             });
             await page.getByRole('button', { name: 'Done', exact: true }).click();
             await expect(
-                page.getByRole('heading', { name: '249 sent · 1 failed', exact: true })
+                card.getByRole('heading', { name: 'Delivery needs attention', exact: true })
             ).toBeVisible({ timeout: 30000 });
+            await expect(
+                card.getByText('249 of 250 sent successfully.', { exact: true })
+            ).toBeVisible();
             expect(submissions.map(body => body.items.length)).toEqual([100, 100, 50]);
             expect(templateCount).toBe(1);
             await page
@@ -511,6 +705,7 @@ test.describe('Issue Credential Page (/issue) @mocked', () => {
             // The HAR seed login keeps its private key in memory; reauthenticate after reload.
             await waitForAuthenticatedState(page, {
                 path: '/issue',
+                nextPath: '/issue',
                 profileId: TEST_USER_PROFILE_ID,
                 waitUntil: 'domcontentloaded',
             });
@@ -519,9 +714,24 @@ test.describe('Issue Credential Page (/issue) @mocked', () => {
                 .getByRole('button', { name: 'Restore Saved Run', exact: true })
                 .click({ timeout: 30000 });
             await page.getByRole('button', { name: 'Retry Failed', exact: true }).click();
+            const completion = page.locator('#center-modal.issue-spreadsheet-completion');
             await expect(
-                page.getByRole('heading', { name: '250 sent · 0 failed', exact: true })
+                completion.getByRole('heading', { name: 'All credentials sent', exact: true })
             ).toBeVisible({ timeout: 30000 });
+            await expect(
+                completion.getByText('250 of 250 sent successfully.', { exact: true })
+            ).toBeVisible();
+            await completion.getByRole('button', { name: 'Done', exact: true }).click();
+            await expect(completion).toBeHidden();
+            await expect(
+                card.getByRole('heading', { name: 'All credentials sent', exact: true })
+            ).toBeVisible({ timeout: 30000 });
+            await expect(
+                card.getByText('250 of 250 sent successfully.', { exact: true })
+            ).toBeVisible();
+            await expect(
+                card.getByRole('button', { name: 'Retry Failed', exact: true })
+            ).toHaveCount(0);
             expect(submissions[3].items).toHaveLength(1);
             expect(submissions[3].items[0].idempotencyKey).toBe(
                 submissions[0].items[7].idempotencyKey
@@ -537,6 +747,47 @@ test.describe('Issue Credential Page (/issue) @mocked', () => {
         { width: 1440, height: 1000 },
         { width: 390, height: 844 },
     ]) {
+        test(`edits imported description columns as multiline text at ${viewport.width}px`, async ({
+            page,
+        }) => {
+            await page.setViewportSize(viewport);
+            const description = 'First paragraph.\nSecond paragraph.';
+            await selectBadgeType(page);
+            await fillName(page, 'Description review');
+            await page
+                .getByRole('button', {
+                    name: viewport.width <= 991 ? /^People$/ : /specific people/i,
+                })
+                .click();
+            await page.getByTestId('issue-spreadsheet-file').setInputFiles({
+                name: 'descriptions.csv',
+                mimeType: 'text/csv',
+                buffer: Buffer.from(
+                    `Email,Name,Description\nada@example.test,Ada,"${description}"`
+                ),
+            });
+            await page.getByRole('button', { name: 'Add People', exact: true }).click();
+            await page.getByRole('button', { name: 'Map columns', exact: true }).click();
+            await page.getByRole('button', { name: 'Include Description', exact: true }).click();
+            await page.getByRole('button', { name: 'Done', exact: true }).click();
+            await page.getByRole('button', { name: 'Review people', exact: true }).click();
+            const field = page.getByRole('textbox', { name: 'Ada Description', exact: true });
+            await expect(field).toHaveJSProperty('tagName', 'TEXTAREA');
+            await expect(field).toHaveValue(description);
+            await expect(field).toHaveAccessibleDescription(
+                `${description.length} / 2,000 characters`
+            );
+            await page.getByRole('button', { name: 'Expand Ada Description', exact: true }).click();
+            await expect(field).toHaveAttribute('rows', '7');
+            await field.fill('x'.repeat(2001));
+            await expect(field).toHaveValue('x'.repeat(2001));
+            await expect(field).toHaveAttribute('aria-invalid', 'true');
+            await expect(field).toHaveAccessibleDescription(/Use at most 2,000 characters/);
+            await field.fill('Corrected\ntext');
+            await expect(field).toHaveAttribute('aria-invalid', 'false');
+            await page.getByRole('button', { name: 'Done', exact: true }).click();
+            await expect(issueButton(page)).toBeEnabled();
+        });
         test(`highlights invalid mapped fields and clears them after correction at ${viewport.width}px`, async ({
             page,
         }, testInfo) => {
@@ -740,7 +991,7 @@ test.describe('Issue Credential Page (/issue) @mocked', () => {
             test.setTimeout(180000);
             await page
                 .getByRole('button', {
-                    name: 'Start from a link, file, or spreadsheet',
+                    name: 'Import a credential or spreadsheet',
                     exact: true,
                 })
                 .click();
@@ -756,6 +1007,8 @@ test.describe('Issue Credential Page (/issue) @mocked', () => {
                 path: testInfo.outputPath('import-review.png'),
             });
             await page.getByRole('button', { name: 'Add People', exact: true }).click();
+            // Autosaving the imported roster inserts the progress card above these controls.
+            await expect(page.getByTestId('issuance-progress')).toBeVisible();
             await page.getByRole('button', { name: 'Map columns', exact: true }).click();
             await expect(
                 page.getByRole('button', { name: 'Include Quiz Score', exact: true })
@@ -893,18 +1146,96 @@ test.describe('Issue Credential Page (/issue) @mocked', () => {
         });
     }
 
+    for (const { width, locale, catalog } of [
+        { width: 1440, locale: 'en', catalog: en },
+        { width: 390, locale: 'en', catalog: en },
+        { width: 390, locale: 'ar', catalog: ar },
+    ]) {
+        test(`presents separate file and paste import choices at ${width}px (${locale})`, async ({
+            page,
+        }, testInfo) => {
+            test.setTimeout(180_000);
+            await page.setViewportSize({ width, height: 900 });
+            if (locale !== 'en') {
+                await page.evaluate(lang => localStorage.setItem('i18n.language', lang), locale);
+                await page.reload();
+            }
+            const copy = catalog.issueFlow;
+            await page.getByRole('button', { name: copy.startFromLink, exact: true }).click();
+            const entry = page.locator('.issue-import-dialog');
+            const upload = page.getByRole('region', { name: copy.importOptions.uploadTitle });
+            const paste = page.getByRole('region', { name: copy.importOptions.pasteTitle });
+            await expect(upload.getByRole('button', { name: copy.uploadFile })).toBeVisible();
+            await expect(paste.getByLabel(copy.importOptions.contentLabel)).toBeVisible();
+            await expect(paste.getByRole('button', { name: copy.bringItIn })).toBeDisabled();
+            await expect(page.locator('html')).toHaveAttribute(
+                'dir',
+                locale === 'ar' ? 'rtl' : 'ltr'
+            );
+            const entryBox = await entry.boundingBox();
+            expect(entryBox!.width).toBeLessThanOrEqual(width === 1440 ? 840 : width);
+            if (width === 1440) expect(entryBox!.height).toBeLessThan(800);
+            await page.screenshot({
+                path: testInfo.outputPath('import-choices.png'),
+                animations: 'disabled',
+            });
+            await paste.getByText(copy.importOptions.examplesTitle, { exact: true }).click();
+            await expect(
+                paste.getByText(copy.importOptions.exampleRowsBody, { exact: true })
+            ).toBeVisible();
+            await paste.getByRole('button', { name: copy.bringItIn }).scrollIntoViewIfNeeded();
+            await page.screenshot({
+                path: testInfo.outputPath('paste-guidance.png'),
+                animations: 'disabled',
+            });
+            const fileInput = page.getByTestId('issue-import-file');
+            // The actual file input is independent of pasted content. Invalid JSON
+            // is contained in the upload card; selecting a CSV afterward recovers.
+            await fileInput.setInputFiles({
+                name: 'invalid.json',
+                mimeType: 'application/json',
+                buffer: Buffer.from('{invalid'),
+            });
+            await expect(upload.getByRole('alert')).toBeVisible();
+            await expect(paste.getByLabel(copy.importOptions.contentLabel)).toHaveAttribute(
+                'aria-invalid',
+                'false'
+            );
+            await fileInput.setInputFiles({
+                name: 'people.csv',
+                mimeType: 'text/csv',
+                buffer: Buffer.from('Email,Name\nada@example.test,Ada\nbao@example.test,Bao'),
+            });
+            await expect(
+                page.getByRole('heading', { name: copy.sheet.review, exact: true })
+            ).toBeVisible();
+            if (width === 1440) {
+                const review = await page
+                    .locator('#center-modal.issue-spreadsheet-dialog > section')
+                    .boundingBox();
+                expect(review!.width).toBeGreaterThan(entryBox!.width);
+            }
+            await page.screenshot({
+                path: testInfo.outputPath('spreadsheet-review.png'),
+                animations: 'disabled',
+            });
+            await page.getByRole('button', { name: copy.sheet.addPeople, exact: true }).click();
+            await expect(entry).toHaveCount(0);
+        });
+    }
+
     test('imports URL-first pasted rows through the import modal without treating them as a link', async ({
         page,
     }) => {
         await page
-            .getByRole('button', { name: 'Start from a link, file, or spreadsheet', exact: true })
+            .getByRole('button', { name: 'Import a credential or spreadsheet', exact: true })
             .click();
         await page
             .locator('textarea')
             .fill(
                 'https://proof.test/ada\tada@test.com\tAda\nhttps://proof.test/bob\tbob@test.com\tBob'
             );
-        await page.getByRole('button', { name: /Bring it in/i }).click();
+        await page.getByRole('button', { name: /Review content/i }).click();
         await expect(page.getByRole('heading', { name: 'Review spreadsheet' })).toBeVisible();
         await page.getByRole('button', { name: 'Add People', exact: true }).click();
         await page.getByRole('button', { name: 'Review people', exact: true }).click();

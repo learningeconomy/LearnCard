@@ -132,9 +132,11 @@ const main = async () => {
     log.info(dim('   Which visual theme should this tenant use?\n'));
 
     const existingThemes = existsSync(THEME_SCHEMAS_DIR)
-        ? (require('fs')
+        ? // eslint-disable-next-line @typescript-eslint/no-require-imports -- CommonJS require kept; converting it changes module loading
+          (require('fs')
               .readdirSync(THEME_SCHEMAS_DIR)
               .filter((d: string) =>
+                  // eslint-disable-next-line @typescript-eslint/no-require-imports -- CommonJS require kept; converting it changes module loading
                   require('fs').statSync(join(THEME_SCHEMAS_DIR, d)).isDirectory()
               ) as string[])
         : [];
@@ -227,7 +229,6 @@ const main = async () => {
 
         observability: {
             launchDarklyClientId: 'TODO_LAUNCHDARKLY_CLIENT_ID',
-            userflowToken: 'TODO_USERFLOW_TOKEN',
         },
 
         links: {},
@@ -399,6 +400,7 @@ const main = async () => {
         const formalAssetsDir = join(THEME_SCHEMAS_DIR, 'formal', 'assets');
 
         if (existsSync(formalAssetsDir)) {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports -- CommonJS require kept; converting it changes module loading
             for (const file of require('fs').readdirSync(formalAssetsDir) as string[]) {
                 const src = join(formalAssetsDir, file);
                 const dest = join(themeAssetsDir, file);
@@ -425,9 +427,7 @@ const main = async () => {
     log.info('');
     log.info(`  1. ${bold('Fill in TODO values')} in config.json:`);
     log.info(`     ${dim(configPath)}`);
-    log.info(
-        `     Look for ${yellow('TODO_*')} placeholders (Firebase keys, LaunchDarkly, Userflow)`
-    );
+    log.info(`     Look for ${yellow('TODO_*')} placeholders (Firebase keys, LaunchDarkly)`);
     log.info('');
     log.info(`  2. ${bold('Add branding assets')} to the assets/branding/ directory:`);
     log.info(`     ${dim('• app-icon.png       — App icon (1024×1024)')}`);

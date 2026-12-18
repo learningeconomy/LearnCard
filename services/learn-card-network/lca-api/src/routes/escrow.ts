@@ -5,10 +5,21 @@ import {
     AuthorityHoldReceiptValidator,
     AuthorityStateResponseValidator,
     SignedEnrollmentIntentValidator,
+    type AuthorityMutationResult,
+    type AuthorityStateResponse,
 } from '../services/escrow-enclave/authorityContract';
+import {
+    escrowBlobIdentity,
+    type EscrowEnvelopeFields,
+} from '../services/escrow-enclave/blobIdentity';
+import {
+    isDefiniteAuthorityRefusal,
+    settleEscrowEnrollmentLease,
+} from '../services/escrow-enclave/enrollmentLease';
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { ESCROW_PIN_MAX_ATTEMPTS } from '@learncard/sss-key-manager';
+import { ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE } from '@learncard/types';
 import {
     ESCROW_PIN_LOCKED_MESSAGE,
     ESCROW_PIN_UNAVAILABLE_MESSAGE,
@@ -19,6 +30,19 @@ import { environment, isEscrowReleaseKillSwitchEnabled } from '@environment';
 import { t, openRoute, didAndChallengeRoute, type Context } from '@routes';
 import { createRecoverySession } from '@cache/recoverySessions';
 import { decryptAuthShare } from '@helpers/shareEncryption.helpers';
+import { contactDigest } from '@helpers/escrowContactDigest';
+import {
+    ESCROW_CONFIRM_HOURLY_LIMIT,
+    ESCROW_CONFIRM_LIFETIME_LIMIT,
+    ESCROW_CONFIRM_MAX_UNCOMMITTED_VERSIONS,
+    ESCROW_CONFIRM_TTL_SECONDS,
+    escrowConfirmKeys,
+} from '@helpers/escrowConfirmLimits';
+import {
+    getSchoolNoticeRecipients,
+    isSealedSchoolContactShared,
+} from '@helpers/classlinkPrimaryEmail.helpers';
+import { getDeliveryService, getFrom } from '../services/delivery';
 import {
     generateEscrowCancelToken,
     hashEscrowCancelToken,
@@ -29,7 +53,13 @@ import {
     EscrowBlobValidator,
     EscrowPinSaltValidator,
     reserveEscrowPinAttempt,
+    releaseEscrowPinCompare,
     refundEscrowPinAttempt,
+    claimEscrowEnrollmentLease,
+    commitEscrowEnrollmentLease,
+    releaseEscrowEnrollmentLease,
+    ESCROW_ENROLLMENT_LEASE_TTL_MS,
+    type EscrowEnrollmentLease,
     recordEscrowPinFailure,
     disableEscrowPin,
     markClaimedEscrowHoldFailed,
@@ -42,7 +72,7 @@ import {
     clearEscrowByAuthProvider,
     setEscrowOptInByAuthProvider,
     createEscrowHold,
-    createEscrowHoldsIndexes,
+    ensureEscrowHoldsIndexes,
     findPendingEscrowHoldByAuthProvider,
     findEscrowHoldById,
     cancelEscrowHold,
@@ -61,6 +91,7 @@ import {
     type EscrowHold,
     type MongoUserKeyType,
     type AuthProviderMapping,
+    getSecurityEpoch,
 } from '@models';
 import {
     AuthInputValidator,
@@ -69,13 +100,16 @@ import {
     verifyAndGetContactMethod,
     requireUserKey,
     assertDidOwner,
-    requireRecoverySession,
+    requireRecoverySessionRecord,
+    assertRecoverProof,
+    getRecoverySessionEpoch,
 } from './keys';
 import {
     getEscrowEnclave,
     getEscrowHoldDurationMs,
     getEscrowHoldRestartMinAgeMs,
     isEscrowRemoteMode,
+    getEscrowAuthorityTenant,
     activeEscrowClientMode,
     getEnclaveAttestationIdentity,
     notifyEscrowHoldEvent,
@@ -87,12 +121,18 @@ import {
 } from '../services/escrow-enclave';
 
 import { cancelHoldInEnclave } from '../services/escrow-enclave/cancellation';
+/** Shown when a waiting-period reset is refused for a shared school address (LC-2485). */
+export const SHARED_SCHOOL_CONTACT_MESSAGE = ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE;
+
 const unavailableMessage = 'Automatic recovery is not available for this account.';
 const killSwitchMessage = 'Automatic recovery is temporarily unavailable. Please try again later.';
 const invalidMessage = 'This recovery request is no longer valid.';
 const staleEscrowMessage = 'Automatic recovery needs to be set up again on a signed-in device.';
 // Keep throttling distinct: clients reserve the locked message for lifetime PIN exhaustion.
 const pinThrottledMessage = 'Please wait before trying again.';
+// A PIN-operation lease is held (TOO_MANY_REQUESTS: clients treat it as "try again").
+const escrowBusyMessage = 'Automatic recovery is being updated. Please try again in a moment.';
+const escrowChangedMessage = 'Automatic recovery changed; please refresh.';
 
 // Follow qr-login's Redis INCR/EXPIRE per-IP limiter. keys.ts has only OTP-specific limits.
 const limitPinCompletion = async (
@@ -122,6 +162,205 @@ const limitCancelLinkAttempts = async (clientIp: string | undefined): Promise<vo
             code: 'TOO_MANY_REQUESTS',
             message: pinThrottledMessage,
         });
+};
+
+/**
+ * LC-2409 confirm-current-PIN re-seal (`replace` + `pinAction:'keep'`, no `pinSalt`, on an
+ * account with a PIN; limits in `@helpers/escrowConfirmLimits`). The enclave enforces the PIN match (`same_pin`) but does not charge
+ * its attempt budget for it, so lca-api bounds the guesses: 5 per hour, 10 failed or
+ * unresolved per PIN generation (then a new PIN is required), and at most 2 share versions
+ * spent on uncommitted confirms since the last commit (keeps passkey and phrase methods
+ * inside MAX_PREVIOUS_AUTH_SHARES). A successful confirm, or a new PIN generation, resets the
+ * hourly and per-version counters (a successful confirm also refunds its own lifetime charge);
+ * an automatic carry rotation does not. The caps are checked here, after the client already
+ * rotated its auth share; `getAccountContinuity` (`pinChangeRequired`) reports them earlier so
+ * the client does not rotate for a confirm that would be refused. Bounded by lca-api only (no
+ * enclave change).
+ */
+export {
+    ESCROW_CONFIRM_HOURLY_LIMIT,
+    ESCROW_CONFIRM_LIFETIME_LIMIT,
+    ESCROW_CONFIRM_MAX_UNCOMMITTED_VERSIONS,
+};
+/** Clients match this message (cause `reason: 'pin_change_required'`): offer "choose a new PIN". */
+export const ESCROW_PIN_CHANGE_REQUIRED_MESSAGE = 'Choose a new PIN to continue.';
+/**
+ * Mapped from the authority's policy refusal of a confirm that passed
+ * `assertConfirmMatchesAuthority` (a wrong PIN, or a target the client sealed wrongly).
+ */
+export const ESCROW_CONFIRM_WRONG_PIN_MESSAGE = 'Incorrect PIN.';
+
+const pinChangeRequired = (): TRPCError =>
+    new TRPCError({
+        code: 'PRECONDITION_FAILED',
+        message: ESCROW_PIN_CHANGE_REQUIRED_MESSAGE,
+        cause: { reason: 'pin_change_required' },
+    });
+
+/** `escrowBlobIdentity`, or null for a missing or malformed envelope. */
+const identityOrNull = (envelope: EscrowEnvelopeFields | null | undefined): string | null => {
+    if (!envelope) return null;
+    try {
+        return escrowBlobIdentity(envelope);
+    } catch {
+        return null;
+    }
+};
+
+/**
+ * A confirm's checks that lca-api can make itself, run before the confirm is charged.
+ *
+ * The authority answers every refusal of `apply_enrollment_intent` with the same `policy`
+ * code (services/escrow-enclave-app/src/policy/authority.rs): a wrong PIN (`same_pin`) looks
+ * exactly like a stale source copy, a target that does not match the intent, or a wrong epoch
+ * or share version. So every refusal lca-api can predict from the authority state it just read
+ * is answered here, uncharged (no PIN comparison was made), and only the refusals it cannot
+ * see (the PIN, and the sealed fields of the client's own target: DID, share version, contact,
+ * attempts floor; and the intent signature) reach the authority. Those still count as a wrong
+ * PIN: lca-api cannot tell them apart, and not counting them would leave PIN guesses
+ * unbounded. A precise count needs the enclave to report `pinMismatch` for `same_pin`.
+ */
+const assertConfirmMatchesAuthority = (
+    intent: z.infer<typeof SignedEnrollmentIntentValidator>['intent'],
+    state: AuthorityStateResponse['state'],
+    sourceEnvelope: EscrowEnvelopeFields | null,
+    targetEnvelope: EscrowEnvelopeFields
+): void => {
+    if (identityOrNull(targetEnvelope) !== intent.targetBlobIdentity)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: invalidMessage });
+    const current = identityOrNull(state.envelope);
+    if (
+        state.status !== 'active' ||
+        current === null ||
+        current !== intent.sourceBlobIdentity ||
+        identityOrNull(sourceEnvelope) !== current ||
+        intent.enrollmentEpoch !== state.enrollmentEpoch + 1 ||
+        state.shareVersion === null ||
+        intent.shareVersion < state.shareVersion
+    )
+        throw new TRPCError({
+            code: 'CONFLICT',
+            message: 'Automatic recovery changed; please refresh.',
+        });
+};
+
+/** Charge one confirm attempt before the authority is called; throws when over a limit. */
+const reserveEscrowConfirm = async (
+    did: string,
+    pinGeneration: number,
+    shareVersion: number
+): Promise<void> => {
+    const redis = cache.redis ?? cache.node;
+    const keys = escrowConfirmKeys(did, pinGeneration);
+    // Remembered per account so `getAccountContinuity` reports it before the next rotation.
+    const refuse = async (): Promise<never> => {
+        await redis.set(keys.blocked, '1', 'EX', ESCROW_CONFIRM_TTL_SECONDS).catch(() => null);
+        throw pinChangeRequired();
+    };
+    if (Number((await redis.get(keys.lifetime)) ?? 0) >= ESCROW_CONFIRM_LIFETIME_LIMIT)
+        return refuse();
+    const versionSpent = (await redis.sismember(keys.versions, String(shareVersion))) === 1;
+    if (
+        !versionSpent &&
+        (await redis.scard(keys.versions)) >= ESCROW_CONFIRM_MAX_UNCOMMITTED_VERSIONS
+    )
+        return refuse();
+    const hourly = await redis.incr(keys.hourly);
+    if (hourly === 1) await redis.expire(keys.hourly, 60 * 60);
+    if (hourly > ESCROW_CONFIRM_HOURLY_LIMIT)
+        throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: pinThrottledMessage });
+    const lifetime = await redis.incr(keys.lifetime);
+    await redis.expire(keys.lifetime, ESCROW_CONFIRM_TTL_SECONDS);
+    if (lifetime > ESCROW_CONFIRM_LIFETIME_LIMIT) {
+        await redis.decr(keys.lifetime);
+        return refuse();
+    }
+    await redis.sadd(keys.versions, String(shareVersion));
+    await redis.expire(keys.versions, ESCROW_CONFIRM_TTL_SECONDS);
+};
+
+/**
+ * Settle a confirm's charge. Success refunds its lifetime charge and resets the hourly and
+ * per-version counters. A wrong PIN (the authority's policy refusal) keeps it. Any other
+ * failure is refunded too: it never reached a PIN comparison the caller could learn from.
+ */
+const settleEscrowConfirm = async (
+    did: string,
+    pinGeneration: number,
+    outcome: 'committed' | 'wrong-pin' | 'other'
+): Promise<void> => {
+    const redis = cache.redis ?? cache.node;
+    const keys = escrowConfirmKeys(did, pinGeneration);
+    if (outcome === 'wrong-pin') {
+        // The last allowed guess on this PIN: report it before the client rotates again.
+        if (Number((await redis.get(keys.lifetime)) ?? 0) >= ESCROW_CONFIRM_LIFETIME_LIMIT)
+            await redis.set(keys.blocked, '1', 'EX', ESCROW_CONFIRM_TTL_SECONDS);
+        return;
+    }
+    await redis.decr(keys.lifetime);
+    if (outcome === 'committed') await redis.del(keys.hourly, keys.versions);
+};
+
+/**
+ * A committed PIN set, change or clear (a new PIN generation) resets the confirm budget's
+ * hourly and per-version counters. An automatic `carry` (or any other `keep`) commit does not:
+ * it needs no PIN knowledge, so resetting there would let a stolen session lift the hourly
+ * limit and the version cap at will. The lifetime count is per PIN generation.
+ */
+const resetEscrowConfirmCounters = async (did: string): Promise<void> => {
+    const redis = cache.redis ?? cache.node;
+    const keys = escrowConfirmKeys(did, 0);
+    await redis.del(keys.hourly, keys.versions, keys.blocked);
+};
+
+/** Delivery budget for the school-address reset notice. */
+const SCHOOL_NOTICE_TIMEOUT_MS = 3_000;
+
+/**
+ * LC-2409: when a PIN reset (waiting-period hold) starts, tell the account's ClassLink school
+ * address while its alias is live. The reset codes go to the sealed contact (the personal
+ * email once re-sealed); the school address can still sign in, so it hears about it too. No
+ * cancel link (a recycled school inbox must not cancel the owner's reset). Best effort and
+ * bounded: never throws, never logs addresses, and does not help against a compromised lca-api.
+ */
+const notifySchoolResetStarted = async (
+    hold: EscrowHold,
+    userKey: MongoUserKeyType,
+    tenant: Context['tenant']
+): Promise<void> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const send = (async () => {
+        const recipients = await getSchoolNoticeRecipients(userKey);
+        if (!recipients.length) return;
+        const branding = tenant?.emailBranding;
+        const results = await Promise.allSettled(
+            recipients.map(to =>
+                getDeliveryService().send({
+                    to,
+                    templateAlias: 'escrow-reset-started',
+                    templateModel: {
+                        requestedAt: hold.requestedAt.toISOString(),
+                        releaseAfter: hold.releaseAfter.toISOString(),
+                    },
+                    branding,
+                    from: getFrom({ mailbox: 'recovery', branding }),
+                })
+            )
+        );
+        const failed = results.filter(result => result.status === 'rejected').length;
+        if (failed)
+            console.error('[escrow] school reset notice failed', { holdId: hold._id, failed });
+    })().catch(() => console.error('[escrow] school reset notice failed', { holdId: hold._id }));
+    try {
+        await Promise.race([
+            send,
+            new Promise<void>(resolve => {
+                timer = setTimeout(resolve, SCHOOL_NOTICE_TIMEOUT_MS);
+            }),
+        ]);
+    } finally {
+        clearTimeout(timer);
+    }
 };
 
 const lockPin = async (
@@ -168,18 +407,16 @@ const lockPin = async (
         }
     }
 };
-let holdIndexes: Promise<void> | undefined;
-
-// Lambda and in-process callers do not run docker-entry's index initialization.
 const ensureHoldIndexes = async (): Promise<void> => {
-    holdIndexes ??= createEscrowHoldsIndexes().catch(() => {
-        holdIndexes = undefined;
+    try {
+        await ensureEscrowHoldsIndexes();
+    } catch (cause) {
         throw new TRPCError({
             code: 'INTERNAL_SERVER_ERROR',
             message: 'Recovery could not be started.',
+            cause,
         });
-    });
-    await holdIndexes;
+    }
 };
 const successValidator = z.object({ success: z.literal(true) });
 const cancelByLinkInput = z
@@ -350,14 +587,120 @@ const removalInput = AuthInputValidator.extend({
 }).strict();
 const removalOutput = successValidator.extend({ receipt: AuthorityCommitValidator.optional() });
 
+/**
+ * Settle a lease left behind by a crashed or lost request before the account is used
+ * again (the "next request touching the account" leg of the reconciliation). A live
+ * lease is returned untouched for the caller to refuse.
+ */
+const settleExpiredEscrowLease = async (
+    authProvider: AuthProviderMapping,
+    userKey: MongoUserKeyType
+): Promise<MongoUserKeyType> => {
+    const lease = userKey.escrowEnrollmentLease;
+    if (!lease || lease.expiresAt > new Date()) return userKey;
+    await enclaveOperation(() =>
+        settleEscrowEnrollmentLease(authProvider, userKey.primaryDid, lease, {
+            releaseIfUncommitted: true,
+        })
+    );
+    return (await findUserKeyByAuthProvider(authProvider.type, authProvider.id)) ?? userKey;
+};
+
+/** Refuse, before the authority is called, while another PIN operation holds the lease. */
+const assertNoLiveEscrowLease = (userKey: MongoUserKeyType): void => {
+    if (userKey.escrowEnrollmentLease)
+        throw new TRPCError({ code: 'CONFLICT', message: escrowBusyMessage });
+};
+
+/**
+ * Send an owner-signed intent to the authority under the account's PIN-operation
+ * lease and persist its result. The lease is claimed first (atomically conditioned on
+ * the blob and PIN the caller validated and on no PIN compare in flight), so no
+ * compare can advance the authority's operation revision while the intent is
+ * evaluated. The final write is conditioned on the lease, not on PIN charges. Any
+ * failure after the authority may have committed is reconciled against its state.
+ */
+const applyEnrollmentIntentUnderLease = async (input: {
+    authProvider: AuthProviderMapping;
+    userKey: MongoUserKeyType;
+    lease: Omit<EscrowEnrollmentLease, 'id' | 'expiresAt' | 'sourceBlobHash'>;
+    requireOptedIn: boolean;
+    apply: () => Promise<AuthorityMutationResult>;
+    /** Message for a definite authority policy refusal (default: `invalidMessage`). */
+    policyMessage?: string;
+}): Promise<AuthorityMutationResult> => {
+    const { authProvider, userKey } = input;
+    const lease: EscrowEnrollmentLease = {
+        ...input.lease,
+        id: randomUUID(),
+        expiresAt: new Date(Date.now() + ESCROW_ENROLLMENT_LEASE_TTL_MS),
+        sourceBlobHash: userKey.escrowBlob?.blobHash ?? null,
+    };
+    const claimed = await claimEscrowEnrollmentLease(authProvider, {
+        lease,
+        expectedBlob: userKey.escrowBlob,
+        expectedPin: userKey.escrowPin,
+        requireOptedIn: input.requireOptedIn,
+    });
+    // A guess reserved or resolved since the read, a compare still in flight, or
+    // another lease: nothing has been sent to the authority.
+    if (!claimed) throw new TRPCError({ code: 'CONFLICT', message: escrowChangedMessage });
+    const result = await enclaveOperation(
+        async () => {
+            try {
+                return await input.apply();
+            } catch (error) {
+                // A definite refusal never committed. Anything else (timeout, lost or
+                // malformed response) may have: adopt a visible commit, else keep the
+                // lease until it expires so a late commit is still settled. Even when the
+                // commit is adopted the request still fails: without the authority's
+                // receipt (it refuses a replayed request id) the client cannot verify it,
+                // and re-reads the authority's state instead.
+                if (isDefiniteAuthorityRefusal(error))
+                    await releaseEscrowEnrollmentLease(authProvider, lease.id);
+                else
+                    await settleEscrowEnrollmentLease(authProvider, userKey.primaryDid, lease, {
+                        releaseIfUncommitted: false,
+                    }).catch(() => undefined);
+                throw error;
+            }
+        },
+        false,
+        input.policyMessage
+    );
+    const committed = await commitEscrowEnrollmentLease(authProvider, lease, {
+        envelope: result.envelope,
+        authorityGeneration: result.authorityGeneration,
+        enrollmentVersion: result.enrollmentVersion,
+        enrollmentEpoch: result.enrollmentEpoch,
+        receipt: result.receipt,
+    }).catch(() => null);
+    if (committed) return result;
+    // The authority committed but the lease's write missed (lost lease, transient
+    // Mongo failure): converge to the authority rather than leave the old blob.
+    const settled = await settleEscrowEnrollmentLease(authProvider, userKey.primaryDid, lease, {
+        received: result,
+        releaseIfUncommitted: false,
+    }).catch(() => 'kept' as const);
+    if (settled === 'adopted') return result;
+    throw new TRPCError({
+        code: 'CONFLICT',
+        message: 'Automatic recovery changed; refresh its authoritative state.',
+    });
+};
+
 const removeEscrow = async (
     input: z.infer<typeof removalInput>,
     did: string,
     tenant: Context['tenant']
 ): Promise<z.infer<typeof removalOutput>> => {
     const { authProvider } = await verifyAndGetContactMethod(input);
-    const userKey = await requireUserKey(authProvider);
+    let userKey = await requireUserKey(authProvider);
     assertDidOwner(userKey, did);
+    if (isEscrowRemoteMode()) {
+        userKey = await settleExpiredEscrowLease(authProvider, userKey);
+        assertNoLiveEscrowLease(userKey);
+    }
     if (
         input.optOut &&
         !userKey.recoveryMethods.some(
@@ -381,36 +724,47 @@ const removeEscrow = async (
             !enclave.applyEnrollmentIntent ||
             signed.intent.action !== 'disable' ||
             signed.intent.did !== did ||
-            signed.intent.tenant !== tenant.id
+            signed.intent.tenant !== getEscrowAuthorityTenant()
         )
             throw new TRPCError({
                 code: 'BAD_REQUEST',
                 message: 'Signed disable intent is required.',
             });
-        const result = await enclaveOperation(() =>
-            enclave.applyEnrollmentIntent!({
-                signedIntent: signed,
-                sourceEnvelope: input.sourceEnvelope ?? userKey.escrowBlob?.envelope ?? null,
-                targetEnvelope: null,
-            })
-        );
+        const sourceEnvelope = input.sourceEnvelope ?? userKey.escrowBlob?.envelope ?? null;
+        // Same PIN-operation lease as enroll: a compare cannot land between the intent
+        // and the Mongo clear, and a lost result is reconciled from the authority.
+        const result = await applyEnrollmentIntentUnderLease({
+            authProvider,
+            userKey,
+            lease: {
+                action: 'disable',
+                pinAction: signed.intent.pinAction,
+                pin: 'clear',
+                optOut: input.optOut,
+                shareVersion: userKey.shareVersion,
+                authorityGeneration: signed.intent.authorityGeneration,
+                expectedEnrollmentVersion: signed.intent.expectedEnrollmentVersion,
+                enrollmentEpoch: signed.intent.enrollmentEpoch,
+                measurements: userKey.escrowBlob?.measurements ?? {},
+            },
+            requireOptedIn: false,
+            apply: () =>
+                enclave.applyEnrollmentIntent!({
+                    signedIntent: signed,
+                    sourceEnvelope,
+                    targetEnvelope: null,
+                }),
+        });
         receipt = result.receipt;
     } else if (input.signedIntent)
         throw new TRPCError({
             code: 'PRECONDITION_FAILED',
             message: 'Signed authority operations require remote mode.',
         });
-    const cleared = await clearEscrowByAuthProvider(authProvider, {
-        optOut: input.optOut,
-        ...(isEscrowRemoteMode()
-            ? { expected: { blob: userKey.escrowBlob, pin: userKey.escrowPin } }
-            : {}),
-    });
-    if (!cleared)
-        throw new TRPCError({
-            code: 'CONFLICT',
-            message: 'Automatic recovery changed; please refresh.',
-        });
+    else {
+        const cleared = await clearEscrowByAuthProvider(authProvider, { optOut: input.optOut });
+        if (!cleared) throw new TRPCError({ code: 'CONFLICT', message: escrowChangedMessage });
+    }
     for (const policy of ['hold', 'pin'] as const) {
         const pending = await findPendingEscrowHoldByAuthProvider(authProvider, policy);
         const cancelled = pending && (await cancelEscrowHold(pending._id, 'did'));
@@ -420,6 +774,72 @@ const removeEscrow = async (
         }
     }
     return { success: true, ...(receipt ? { receipt } : {}) };
+};
+
+/**
+ * Validate a same-PIN refresh's `expectedPinCharges` (E) against the current PIN and
+ * convert it to the stored counters for the write's compare-and-set. Rejected with
+ * CONFLICT when a wrong entry or another reservation has landed since the client's
+ * check, so the refresh never wipes a recorded or in-flight guess.
+ *
+ * `wrongAttempts` may be non-zero (own-typos rule, approved 2026-11-03): the client
+ * sends it only when every recorded wrong entry is one it submitted itself in the same
+ * sign-in flow. lca-api cannot tell whose entries they are; it only guarantees that
+ * nothing changed since the client's check, so a foreign entry still blocks the write.
+ */
+const resolveExpectedPinCharges = (
+    input: {
+        pinSalt?: string | undefined;
+        clearPin?: boolean | undefined;
+        expectedPinCharges?: { attemptsRemaining: number; wrongAttempts: number } | undefined;
+    },
+    userKey: MongoUserKeyType
+): { failedAttempts: number; verifiedFailedAttempts: number } | undefined => {
+    const expected = input.expectedPinCharges;
+    if (!expected) return undefined;
+    if (!input.pinSalt || input.clearPin)
+        throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'Invalid automatic recovery material.',
+        });
+    const pin = userKey.escrowPin;
+    const failedAttempts = ESCROW_PIN_MAX_ATTEMPTS - expected.attemptsRemaining;
+    if (
+        failedAttempts < 0 ||
+        expected.wrongAttempts > failedAttempts ||
+        !pin ||
+        pin.disabledAt ||
+        pin.failedAttempts !== failedAttempts ||
+        pin.verifiedFailedAttempts !== expected.wrongAttempts
+    )
+        throw new TRPCError({
+            code: 'CONFLICT',
+            message: 'Recovery PIN attempts changed; please retry.',
+        });
+    return { failedAttempts, verifiedFailedAttempts: expected.wrongAttempts };
+};
+
+/**
+ * LC-2485: a waiting-period hold mails codes to the sealed contact, and the address can turn
+ * shared (or be moved off the account) after the hold started. Checked again on resend,
+ * confirm and complete, so such a hold can neither send another code nor finish with the
+ * first one. Fails closed when the account record is gone (that hold could never complete).
+ * PIN holds send no code and are not affected.
+ */
+const assertHoldContactStillSafe = async (
+    hold: Pick<EscrowHold, 'releasePolicy'>,
+    userKey: Parameters<typeof isSealedSchoolContactShared>[0] | null | undefined,
+    step: 'resend' | 'confirm' | 'complete'
+): Promise<void> => {
+    if (hold.releasePolicy === 'pin') return;
+    if (!userKey) throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
+    if (await isSealedSchoolContactShared(userKey)) {
+        console.warn(`escrow.${step}.shared_school_contact`);
+        throw new TRPCError({
+            code: 'PRECONDITION_FAILED',
+            message: SHARED_SCHOOL_CONTACT_MESSAGE,
+        });
+    }
 };
 
 export const escrowRouter = t.router({
@@ -479,10 +899,16 @@ export const escrowRouter = t.router({
             const enclave = getEscrowEnclave();
             if (!isEscrowRemoteMode() || !enclave.getEnrollmentState)
                 throw new TRPCError({ code: 'PRECONDITION_FAILED', message: unavailableMessage });
+            // Clients compare this state with Mongo's blob; settle a crashed lease first so
+            // they see the converged copy. Best effort: the state read below still decides.
+            await settleExpiredEscrowLease(authProvider, userKey).catch(() => undefined);
             const result = await enclaveOperation(() =>
                 enclave.getEnrollmentState!({ expectedDid: ctx.user.did, nonce: input.nonce })
             );
-            if (result.state.did !== ctx.user.did || result.state.tenant !== ctx.tenant.id)
+            if (
+                result.state.did !== ctx.user.did ||
+                result.state.tenant !== getEscrowAuthorityTenant()
+            )
                 throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
             return result;
         }),
@@ -498,6 +924,19 @@ export const escrowRouter = t.router({
                 clearPin: z.boolean().optional(),
                 signedIntent: SignedEnrollmentIntentValidator.optional(),
                 sourceEnvelope: EscrowEnvelopeValidator.nullable().optional(),
+                /**
+                 * Same-PIN budget refresh after a PIN sign-in (E): the PIN status the
+                 * client saw right after its release. The new PIN is written only while
+                 * the current PIN still shows exactly these charges (no wrong entry and
+                 * no other reservation since), otherwise CONFLICT.
+                 */
+                expectedPinCharges: z
+                    .object({
+                        attemptsRemaining: z.number().int().nonnegative(),
+                        wrongAttempts: z.number().int().nonnegative(),
+                    })
+                    .strict()
+                    .optional(),
             }).strict()
         )
         .output(
@@ -509,8 +948,12 @@ export const escrowRouter = t.router({
         )
         .mutation(async ({ input, ctx }) => {
             const { authProvider } = await verifyAndGetContactMethod(input);
-            const userKey = await requireUserKey(authProvider);
+            let userKey = await requireUserKey(authProvider);
             assertDidOwner(userKey, ctx.user.did);
+            if (isEscrowRemoteMode()) {
+                userKey = await settleExpiredEscrowLease(authProvider, userKey);
+                assertNoLiveEscrowLease(userKey);
+            }
             if (userKey.escrowOptedOutAt) {
                 throw new TRPCError({
                     code: 'CONFLICT',
@@ -523,6 +966,7 @@ export const escrowRouter = t.router({
                     message: 'Key material changed; please retry.',
                 });
             }
+            const expectedPinCharges = resolveExpectedPinCharges(input, userKey);
             if (isEscrowRemoteMode()) {
                 const enclave = getEscrowEnclave();
                 const signed = input.signedIntent;
@@ -534,7 +978,7 @@ export const escrowRouter = t.router({
                 const intent = signed.intent;
                 if (
                     intent.did !== ctx.user.did ||
-                    intent.tenant !== ctx.tenant.id ||
+                    intent.tenant !== getEscrowAuthorityTenant() ||
                     intent.action === 'disable' ||
                     intent.shareVersion !== input.shareVersion ||
                     !!input.pinSalt !==
@@ -548,6 +992,10 @@ export const escrowRouter = t.router({
                         nonce: randomBytes(32).toString('hex'),
                     })
                 );
+                // The enclave signs its own (measured) tenant; a different one means this
+                // lca-api's ESCROW_AUTHORITY_TENANT does not match the enclave it talks to.
+                if (current.state.tenant !== intent.tenant)
+                    throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
                 if (
                     current.state.enrollmentVersion !== intent.expectedEnrollmentVersion ||
                     current.state.authorityGeneration !== intent.authorityGeneration
@@ -574,47 +1022,92 @@ export const escrowRouter = t.router({
                     input.enclaveKeyId !== attestation.keyId
                 )
                     throw new TRPCError({ code: 'BAD_REQUEST', message: invalidMessage });
-                const result = await enclaveOperation(() =>
-                    enclave.applyEnrollmentIntent!({
-                        signedIntent: signed,
-                        sourceEnvelope:
-                            input.sourceEnvelope === undefined
-                                ? current.state.envelope
-                                : input.sourceEnvelope,
-                        targetEnvelope: input.envelope,
-                    })
-                );
+                // LC-2409 confirm-current-PIN re-seal: bounded here, after the version and
+                // generation checks above, because the enclave does not charge it.
+                const confirm = intent.action === 'replace' && preservePin && !input.pinSalt;
+                const confirmDid = userKey.primaryDid;
+                const sourceEnvelope =
+                    input.sourceEnvelope === undefined
+                        ? current.state.envelope
+                        : input.sourceEnvelope;
+                // Refusals lca-api can predict are answered uncharged (see the helper).
+                if (confirm)
+                    assertConfirmMatchesAuthority(
+                        intent,
+                        current.state,
+                        sourceEnvelope,
+                        input.envelope
+                    );
+                if (confirm)
+                    await reserveEscrowConfirm(
+                        confirmDid,
+                        current.state.pinGeneration,
+                        input.shareVersion
+                    );
+                // The lease is claimed on the blob and PIN read above, which
+                // `resolveExpectedPinCharges` validated: a same-PIN refresh whose charges
+                // moved since, or that races a compare still in flight, is refused here
+                // with nothing sent to the authority.
+                let result: AuthorityMutationResult;
+                try {
+                    result = await applyEnrollmentIntentUnderLease({
+                        authProvider,
+                        userKey,
+                        lease: {
+                            action: intent.action,
+                            pinAction: intent.pinAction,
+                            pin: input.pinSalt ? 'fresh' : preservePin ? 'keep' : 'clear',
+                            ...(input.pinSalt ? { pinSalt: input.pinSalt } : {}),
+                            shareVersion: input.shareVersion,
+                            authorityGeneration: current.state.authorityGeneration,
+                            expectedEnrollmentVersion: current.state.enrollmentVersion,
+                            expectedPinGeneration: current.state.pinGeneration,
+                            enrollmentEpoch: intent.enrollmentEpoch,
+                            measurements: attestation.measurements,
+                            // LC-2409: what `getAccountContinuity` compares the sign-in email
+                            // with. Only an enroll or replace seals the intent's contact.
+                            ...((intent.action === 'enroll' || intent.action === 'replace') &&
+                            intent.recoveryEmail
+                                ? { contactDigest: contactDigest(intent.recoveryEmail) }
+                                : {}),
+                        },
+                        requireOptedIn: true,
+                        ...(confirm ? { policyMessage: ESCROW_CONFIRM_WRONG_PIN_MESSAGE } : {}),
+                        apply: () =>
+                            enclave.applyEnrollmentIntent!({
+                                signedIntent: signed,
+                                sourceEnvelope,
+                                targetEnvelope: input.envelope,
+                            }),
+                    });
+                } catch (error) {
+                    if (confirm)
+                        await settleEscrowConfirm(
+                            confirmDid,
+                            current.state.pinGeneration,
+                            error instanceof TRPCError &&
+                                error.message === ESCROW_CONFIRM_WRONG_PIN_MESSAGE
+                                ? 'wrong-pin'
+                                : 'other'
+                        ).catch(() => undefined);
+                    throw error;
+                }
+                if (confirm)
+                    await settleEscrowConfirm(
+                        confirmDid,
+                        current.state.pinGeneration,
+                        'committed'
+                    ).catch(() => undefined);
+                else if (
+                    intent.pinAction === 'set' ||
+                    intent.pinAction === 'change' ||
+                    intent.pinAction === 'clear'
+                )
+                    await resetEscrowConfirmCounters(confirmDid).catch(() => undefined);
                 if (!result.envelope)
                     throw new TRPCError({
                         code: 'SERVICE_UNAVAILABLE',
                         message: unavailableMessage,
-                    });
-                const stored = await setEscrowBlobByAuthProvider(
-                    authProvider,
-                    {
-                        envelope: result.envelope,
-                        enclaveKeyId: result.envelope.keyId,
-                        enclaveMode: 'nitro',
-                        measurements: attestation.measurements,
-                        shareVersion: input.shareVersion,
-                        createdAt: new Date(),
-                        authorityGeneration: result.authorityGeneration,
-                        enrollmentVersion: result.enrollmentVersion,
-                        commitReceipt: result.receipt,
-                    },
-                    input.shareVersion,
-                    input.pinSalt ? { salt: input.pinSalt } : undefined,
-                    preservePin && oldBlob && oldPin ? { blob: oldBlob, pin: oldPin } : undefined,
-                    {
-                        enrollmentEpoch: result.enrollmentEpoch,
-                        expectedBlob: oldBlob,
-                        expectedPin: oldPin,
-                    }
-                );
-                if (!stored)
-                    throw new TRPCError({
-                        code: 'CONFLICT',
-                        message: 'Automatic recovery changed; refresh its authoritative state.',
                     });
                 return {
                     success: true as const,
@@ -680,7 +1173,11 @@ export const escrowRouter = t.router({
                         (attestation.previousKeyIds ?? []).includes(oldBlob.enclaveKeyId)) &&
                     input.shareVersion > oldBlob.shareVersion &&
                     // A released blob's PIN is retired: it was just used, or the user forgot it.
-                    !(await hasCompletedEscrowHoldForVersion(authProvider, oldBlob.shareVersion))
+                    // Releases before the PIN was (re-)set do not count: PIN sign-in keeps the
+                    // share version and re-sets the PIN, and that fresh PIN must carry.
+                    !(await hasCompletedEscrowHoldForVersion(authProvider, oldBlob.shareVersion, {
+                        completedAfter: oldPin.enabledAt,
+                    }))
                 ) {
                     try {
                         const carried = await getEscrowEnclave().carryPinVerifier({
@@ -714,7 +1211,10 @@ export const escrowRouter = t.router({
                 authProvider,
                 blob,
                 input.shareVersion,
-                input.pinSalt ? { salt: input.pinSalt } : undefined
+                input.pinSalt ? { salt: input.pinSalt } : undefined,
+                undefined,
+                undefined,
+                expectedPinCharges
             );
             if (!stored)
                 throw new TRPCError({
@@ -780,13 +1280,18 @@ export const escrowRouter = t.router({
                 });
             }
             let authProvider: AuthProviderMapping;
+            // Epoch of the recovery session, when started from one (lost-login recovery).
+            let recoverSessionEpoch: number | undefined;
             if (input.releasePolicy === 'pin') await limitPinCompletion(ctx.clientIp, 'start');
             if (input.recoverySessionToken !== undefined) {
                 try {
-                    authProvider = await requireRecoverySession(
+                    const session = await requireRecoverySessionRecord(
                         input.recoverySessionToken,
                         'recover'
                     );
+                    assertRecoverProof(session);
+                    authProvider = session.authProvider;
+                    recoverSessionEpoch = getRecoverySessionEpoch(session);
                 } catch (error) {
                     if (!(error instanceof TRPCError) || error.code !== 'UNAUTHORIZED') throw error;
                     throw new TRPCError({ code: 'NOT_FOUND', message: unavailableMessage });
@@ -797,14 +1302,25 @@ export const escrowRouter = t.router({
                     providerType: input.providerType!,
                 }));
             }
-            const userKey = await findUserKeyByAuthProvider(authProvider.type, authProvider.id);
+            let userKey = await findUserKeyByAuthProvider(authProvider.type, authProvider.id);
+            // A crashed PIN operation may have committed a new copy at the authority: adopt
+            // it before a hold is bound to the old one.
+            if (userKey && isEscrowRemoteMode())
+                userKey = await settleExpiredEscrowLease(authProvider, userKey);
             if (
                 !userKey?.escrowBlob ||
                 userKey.escrowOptedOutAt ||
-                !hasConfirmedEscrow(userKey, userKey.escrowBlob.shareVersion)
+                !hasConfirmedEscrow(userKey, userKey.escrowBlob.shareVersion) ||
+                // A recovery session minted before a revoke or wiping rebind is stale.
+                (recoverSessionEpoch !== undefined &&
+                    recoverSessionEpoch !== getSecurityEpoch(userKey))
             ) {
                 throw new TRPCError({ code: 'NOT_FOUND', message: unavailableMessage });
             }
+            // A PIN operation is at the authority: a hold created now would be bound to
+            // the copy its intent is replacing. Retryable, nothing created.
+            if (userKey.escrowEnrollmentLease)
+                throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: escrowBusyMessage });
             if (await hasUnconfirmedEscrowCancellation(userKey.primaryDid)) {
                 throw new TRPCError({
                     code: 'PRECONDITION_FAILED',
@@ -812,6 +1328,16 @@ export const escrowRouter = t.router({
                 });
             }
             await assertFreshEscrowBlob(userKey.escrowBlob);
+            // LC-2485: the waiting-period reset emails codes to the sealed contact. A school
+            // address another student now also has must not receive them; the PIN, a
+            // passkey or a recovery phrase still work.
+            if (input.releasePolicy === 'hold' && (await isSealedSchoolContactShared(userKey))) {
+                console.warn('escrow.hold.shared_school_contact');
+                throw new TRPCError({
+                    code: 'PRECONDITION_FAILED',
+                    message: SHARED_SCHOOL_CONTACT_MESSAGE,
+                });
+            }
             const now = new Date();
             if (
                 input.releasePolicy === 'pin' &&
@@ -965,6 +1491,8 @@ export const escrowRouter = t.router({
                     tenant: ctx.tenant,
                 });
             }
+            if (input.releasePolicy === 'hold')
+                await notifySchoolResetStarted(hold, userKey, ctx.tenant);
             return {
                 ...serializeHold(hold),
                 status: 'pending' as const,
@@ -1002,6 +1530,7 @@ export const escrowRouter = t.router({
             if (!hold.holdRecord || !envelope) {
                 throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
             }
+            await assertHoldContactStillSafe(hold, userKey, 'confirm');
             const confirmHold = getEscrowEnclave().confirmHold;
             if (!confirmHold) throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
             const { receipt, confirmedAtMs } = await enclaveOperation(() =>
@@ -1057,6 +1586,7 @@ export const escrowRouter = t.router({
             if (!hold.holdRecord || !envelope) {
                 throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
             }
+            await assertHoldContactStillSafe(hold, userKey, 'resend');
             const resendCode = getEscrowEnclave().resendCode;
             if (!resendCode) throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
             await enclaveOperation(() =>
@@ -1191,6 +1721,7 @@ export const escrowRouter = t.router({
             // Legacy Mongo rows can predate the required creation-time record.
             if (hold.status !== 'pending' || !hold.holdRecord)
                 throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
+            await ensureHoldIndexes();
             const now = new Date();
             if (now < hold.releaseAfter) {
                 throw new TRPCError({
@@ -1198,10 +1729,12 @@ export const escrowRouter = t.router({
                     message: 'This recovery request is still in its waiting period.',
                 });
             }
-            const userKey = await findUserKeyByAuthProvider(
+            let userKey = await findUserKeyByAuthProvider(
                 hold.authProvider.type,
                 hold.authProvider.id
             );
+            if (userKey && isEscrowRemoteMode())
+                userKey = await settleExpiredEscrowLease(hold.authProvider, userKey);
             if (
                 !userKey?.escrowBlob ||
                 userKey.escrowOptedOutAt ||
@@ -1210,25 +1743,58 @@ export const escrowRouter = t.router({
             ) {
                 throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
             }
+            // A PIN operation is at the authority: comparing now would move its operation
+            // revision under the intent. Nothing is charged; the client retries.
+            if (hold.releasePolicy === 'pin' && userKey.escrowEnrollmentLease)
+                throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: escrowBusyMessage });
+            // The authority binds a hold to the exact copy it was created on and refuses
+            // it against any other (a PIN operation committed since the hold started).
+            // Refuse before reserving, so a stale hold never charges a guess Mongo-side
+            // that the authority never counts.
+            if (
+                isEscrowRemoteMode() &&
+                hold.releasePolicy === 'pin' &&
+                hold.holdRecord.hold.blobHash !== escrowBlobIdentity(userKey.escrowBlob.envelope)
+            )
+                throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
             await assertFreshEscrowBlob(userKey.escrowBlob);
+            await assertHoldContactStillSafe(hold, userKey, 'complete');
             const encryptedAuthShare = findAuthShareByVersion(userKey, hold.shareVersion);
             if (!encryptedAuthShare || !environment.SEED) {
                 throw new TRPCError({ code: 'FORBIDDEN', message: invalidMessage });
             }
             const expectedCiphertext = userKey.escrowBlob.envelope.ciphertext;
+            // Marks this compare in flight until the authority answers, so no
+            // PIN-operation lease can be claimed under it.
+            const compareId = randomUUID();
             const reserved =
                 hold.releasePolicy === 'pin'
                     ? await reserveEscrowPinAttempt(
                           hold.authProvider,
                           hold.shareVersion,
-                          expectedCiphertext
+                          expectedCiphertext,
+                          compareId
                       )
                     : undefined;
+            // Best effort: the authority has answered by now, so a failed release must not
+            // replace the route's own outcome or skip its cleanup. The marker's TTL
+            // stops it blocking a lease for longer than that.
+            const releaseCompare = async (): Promise<void> => {
+                if (reserved)
+                    await releaseEscrowPinCompare(hold.authProvider, compareId).catch(
+                        () => undefined
+                    );
+            };
             if (reserved === null) {
                 const current = await findUserKeyByAuthProvider(
                     hold.authProvider.type,
                     hold.authProvider.id
                 );
+                if (current?.escrowEnrollmentLease)
+                    throw new TRPCError({
+                        code: 'TOO_MANY_REQUESTS',
+                        message: escrowBusyMessage,
+                    });
                 if (
                     !current?.escrowPin ||
                     current.escrowPin.disabledAt ||
@@ -1281,12 +1847,14 @@ export const escrowRouter = t.router({
             } catch (error) {
                 // No enclave evaluation occurred, including when Mongo throws rather
                 // than returning a lost CAS. Refund before any fallible hold cleanup.
-                if (reserved)
+                if (reserved) {
                     await refundEscrowPinAttempt(
                         hold.authProvider,
                         hold.shareVersion,
                         expectedCiphertext
                     );
+                    await releaseCompare();
+                }
                 if (completed) {
                     await markClaimedEscrowHoldFailed(
                         hold._id,
@@ -1323,6 +1891,9 @@ export const escrowRouter = t.router({
                             hold.shareVersion,
                             expectedCiphertext
                         );
+                    // A transport failure may still reach the authority: keep the
+                    // compare marked until its TTL. Any answer settles it now.
+                    if (!(error instanceof EscrowUnavailableError)) await releaseCompare();
                     // Policy includes "not yet releasable"; time/ledger/transport
                     // refusals map to unavailable. Only malformed blobs are terminal.
                     // Retries still require the enclave's single-use ledger.
@@ -1345,6 +1916,7 @@ export const escrowRouter = t.router({
                     hold.shareVersion,
                     expectedCiphertext
                 );
+                await releaseCompare();
                 const attemptsRemaining =
                     ESCROW_PIN_MAX_ATTEMPTS -
                     (failed?.escrowPin?.failedAttempts ?? reserved!.escrowPin!.failedAttempts);
@@ -1364,6 +1936,12 @@ export const escrowRouter = t.router({
                     userKey,
                     tenant: ctx.tenant,
                 });
+                // The record changed under this compare (re-enrolled, rotated or disabled
+                // elsewhere), so no wrong entry was recorded for it. Never answer
+                // "Incorrect PIN." here: clients count those as their own recorded entries
+                // (own-typos rule), and an unrecorded one would later excuse a real guess.
+                if (!failed)
+                    throw new TRPCError({ code: 'CONFLICT', message: escrowChangedMessage });
                 if (locked) {
                     await lockPin(hold, userKey, ctx.tenant);
                     throw new TRPCError({
@@ -1377,6 +1955,7 @@ export const escrowRouter = t.router({
                     message: escrowPinMismatchMessage(attemptsRemaining),
                 });
             }
+            await releaseCompare();
             const { sealed } = release.result;
             if (release.result.receipt)
                 await recordEscrowReleaseReceipt(hold._id, release.result.receipt);
@@ -1388,12 +1967,32 @@ export const escrowRouter = t.router({
             const rebindSessionToken = await createRecoverySession({
                 scope: 'rebind',
                 authProvider: hold.authProvider,
+                // Bound to the epoch read above for this release, for every policy: a
+                // revoke or wiping rebind after this point makes the token unusable.
+                securityEpoch: getSecurityEpoch(userKey),
+                // Only a PIN release may sign in without rotating (keys.completePinSignIn).
+                ...(hold.releasePolicy === 'pin'
+                    ? {
+                          origin: 'pin-release' as const,
+                          primaryDid: userKey.primaryDid,
+                          shareVersion: hold.shareVersion,
+                      }
+                    : {}),
             });
+            // A PIN release signs a new device in without signing anything out, so the
+            // owner gets the "Not you? Secure your account" notice instead of the plain
+            // recovery confirmation. Sent here, at the only point the server sees a
+            // successful PIN proof, so the client can neither skip nor forge it. Fail-open
+            // with a bounded budget (notifyEscrowHoldEvent never throws).
             await notifyEscrowHoldEvent({
-                kind: 'completed',
+                kind: hold.releasePolicy === 'pin' ? 'pin-sign-in' : 'completed',
                 hold: completed,
                 userKey,
                 tenant: ctx.tenant,
+                // LC-2409: the school address hears about a PIN sign-in while its alias is live.
+                ...(hold.releasePolicy === 'pin'
+                    ? { extraRecipients: await getSchoolNoticeRecipients(userKey) }
+                    : {}),
             });
             return {
                 sealedShare: sealed,

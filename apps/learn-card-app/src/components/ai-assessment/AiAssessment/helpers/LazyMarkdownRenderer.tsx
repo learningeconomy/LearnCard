@@ -1,4 +1,5 @@
 import React, { Suspense } from 'react';
+import * as m from '../../../../paraglide/messages.js';
 
 const importMarkdownRenderer = () => import('./MarkdownRenderer');
 
@@ -13,11 +14,27 @@ export const preloadMarkdownRenderer = () => {
 
 interface MarkdownRendererProps {
     children?: string | null;
+    /** Parse tutor hint annotations. Enable only for tutor output. Defaults to false. */
+    tutorHints?: boolean;
+    /** True only for the live tutor message that is still streaming. */
+    streaming?: boolean;
 }
 
-const LazyMarkdownRendererWrapper: React.FC<MarkdownRendererProps> = ({ children }) => (
-    <Suspense fallback={<div className="animate-pulse text-gray-400">Rendering…</div>}>
-        <LazyMarkdownRenderer>{children}</LazyMarkdownRenderer>
+const LazyMarkdownRendererWrapper: React.FC<MarkdownRendererProps> = ({
+    children,
+    tutorHints,
+    streaming,
+}) => (
+    <Suspense
+        fallback={
+            <div className="animate-pulse text-grayscale-600" role="status">
+                {m['common.loading']()}
+            </div>
+        }
+    >
+        <LazyMarkdownRenderer tutorHints={tutorHints} streaming={streaming}>
+            {children}
+        </LazyMarkdownRenderer>
     </Suspense>
 );
 

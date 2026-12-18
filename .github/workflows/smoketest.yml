@@ -23,7 +23,7 @@ jobs:
         steps:
             - uses: actions/checkout@v7
 
-            # Composite action handles Bun 1.4.2 + Bun cache + workspace
+            # Composite action handles Bun 1.4.5 + Bun cache + workspace
             # install.
             - name: Use Composite Setup Action
               uses: ./.github/actions/setup
@@ -39,7 +39,7 @@ jobs:
                   SMOKETEST_ENV: ${{ inputs.environment }}
 
             - name: Upload report
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               if: always()
               with:
                   name: smoketest-report-${{ inputs.environment }}

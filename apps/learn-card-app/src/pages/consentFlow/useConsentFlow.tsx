@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router';
 import {
     useModal,
     useContract,
@@ -11,17 +12,23 @@ import {
 import { getLogger } from 'learn-card-base';
 const log = getLogger('use-consent-flow');
 
-import FullScreenConsentFlow from './FullScreenConsentFlow';
-import FullScreenGameFlow from '../consentFlow/GameFlow/FullScreenGameFlow';
+import { lazyModalContent } from '../../components/generic/lazyModalContent';
 
 import { ConsentFlowContractDetails, ConsentFlowTerms, LCNProfile } from '@learncard/types';
+
+// AppRouter calls this hook on every start; the flows (game login, phone input...) load when opened.
+const FullScreenConsentFlow = lazyModalContent(() => import('./FullScreenConsentFlow'));
+const FullScreenGameFlow = lazyModalContent(
+    () => import('../consentFlow/GameFlow/FullScreenGameFlow')
+);
 
 export const useConsentFlow = (
     contract?: ConsentFlowContractDetails,
     app?: LaunchPadAppListItem,
     contractUri?: string
 ) => {
-    const { newModal } = useModal({
+    const navigate = useNavigate();
+    const { newModal, closeAllModals } = useModal({
         desktop: ModalTypes.Cancel,
         mobile: ModalTypes.Cancel,
     });
@@ -33,7 +40,10 @@ export const useConsentFlow = (
     const { data: consentedContracts, isLoading: consentedContractLoading } =
         useConsentedContracts();
     const consentedContract = consentedContracts?.find(
-        c => c?.contract?.uri === contract?.uri && c?.status !== 'withdrawn'
+        c =>
+            c?.contract?.uri === contract?.uri &&
+            c?.status !== 'withdrawn' &&
+            c?.status !== 'consumed'
     );
     const hasConsented = !!consentedContract;
 
@@ -55,6 +65,15 @@ export const useConsentFlow = (
         onBackCallback?: () => void,
         keepParentModalsOpen?: boolean
     ) => {
+        if (
+            contract &&
+            (consentedContract?.status === 'needs_reconsent' ||
+                consentedContract?.status === 'suspended')
+        ) {
+            closeAllModals();
+            navigate(`/consent-flow/review?uri=${encodeURIComponent(contract.uri)}`);
+            return;
+        }
         if (contract?.needsGuardianConsent && !hasConsented) {
             newModal(
                 <FullScreenGameFlow contractDetails={contract} />,
@@ -94,10 +113,11 @@ export const useConsentFlow = (
     ) => {
         try {
             setUpdatingTerms(true);
+            // LC-2462: only Privacy & data saves through here, and it never changes how
+            // long the consent lasts, so expiresAt is left out and the expiry stays.
             await updateTermsMutation({
                 terms,
                 oneTime: shareDuration.oneTimeShare,
-                expiresAt: shareDuration.customDuration,
                 beforeSubmit,
             });
         } finally {

@@ -14,10 +14,10 @@ import {
     useWallet,
 } from 'learn-card-base';
 import { unwrapBoostCredential } from 'learn-card-base/helpers/credentialHelpers';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import 'swiper/css';
-import { IonSkeletonText } from '@ionic/react';
+import { AppSkeletonText } from 'learn-card-base/ui/feedback/AppSkeletonText';
 
 type PathwayStep = {
     title?: string;
@@ -34,7 +34,7 @@ export const AiSessionLearningPathways: React.FC<{ isLoading: boolean }> = ({ is
     const { data: aiInsightCredential, isLoading: aiInsightCredentialLoading } =
         useExistingAiInsightCredential();
     const { resolveCredential, initWallet } = useWallet();
-    const history = useHistory();
+    const navigate = useNavigate();
 
     const [learningPathwaysData, setLearningPathwaysData] = React.useState<PathwayItem[]>([]);
 
@@ -65,7 +65,9 @@ export const AiSessionLearningPathways: React.FC<{ isLoading: boolean }> = ({ is
                 const items: PathwayItem[] = (
                     await Promise.all(
                         creds.filter(Boolean).map(async cred => {
+                            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
                             const vc: any = unwrapBoostCredential(cred as any);
+                            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
                             const pathwayBoostUri: string | undefined = (cred as any)?.boostId;
 
                             // Try to find the parent topic via familial lookup
@@ -81,6 +83,7 @@ export const AiSessionLearningPathways: React.FC<{ isLoading: boolean }> = ({ is
                                         }
                                     );
                                     const topic = family?.records?.find(
+                                        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
                                         (r: any) =>
                                             r?.category ===
                                             categoryMetadata[CredentialCategoryEnum.aiTopic]
@@ -123,7 +126,7 @@ export const AiSessionLearningPathways: React.FC<{ isLoading: boolean }> = ({ is
     const handleStart = (item: PathwayItem) => {
         if (!item?.topicUri || !item?.pathwayUri) return;
 
-        history.push(
+        navigate(
             `/chats?topicUri=${encodeURIComponent(item.topicUri)}&pathwayUri=${encodeURIComponent(
                 item.pathwayUri
             )}`
@@ -137,27 +140,27 @@ export const AiSessionLearningPathways: React.FC<{ isLoading: boolean }> = ({ is
                     {[...Array(3)].map((_, i) => (
                         <div key={i} className="w-full mb-6">
                             <div className="flex items-center justify-between w-full">
-                                <IonSkeletonText
+                                <AppSkeletonText
                                     animated
                                     style={{ width: '70%', height: '20px', borderRadius: '4px' }}
                                 />
 
-                                <IonSkeletonText
+                                <AppSkeletonText
                                     animated
                                     style={{ width: '24px', height: '20px', borderRadius: '4px' }}
                                 />
                             </div>
 
                             <div className="w-full mt-4 space-y-v3-2">
-                                <IonSkeletonText
+                                <AppSkeletonText
                                     animated
                                     style={{ width: '100%', height: '14px' }}
                                 />
-                                <IonSkeletonText
+                                <AppSkeletonText
                                     animated
                                     style={{ width: '90%', height: '14px' }}
                                 />
-                                <IonSkeletonText
+                                <AppSkeletonText
                                     animated
                                     style={{ width: '80%', height: '14px' }}
                                 />
@@ -175,7 +178,7 @@ export const AiSessionLearningPathways: React.FC<{ isLoading: boolean }> = ({ is
                                             overflow: 'hidden',
                                         }}
                                     >
-                                        <IonSkeletonText
+                                        <AppSkeletonText
                                             animated
                                             style={{ width: '100%', height: '100%' }}
                                         />

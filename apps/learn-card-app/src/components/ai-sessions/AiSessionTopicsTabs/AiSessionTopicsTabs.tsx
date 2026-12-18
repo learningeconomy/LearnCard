@@ -17,7 +17,7 @@ import {
     ModalTypes,
     useDeviceTypeByWidth,
 } from 'learn-card-base';
-import { IonSpinner } from '@ionic/react';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 import AiPassportPersonalizationContainer from '../../ai-passport/AiPassportPersonalizationContainer';
 import UnicornIcon from 'learn-card-base/svgs/UnicornIcon';
 import {
@@ -52,31 +52,7 @@ export const AiSessionsTabs: React.FC<AiSessionsTabsProps> = ({
     const { isMobile } = useDeviceTypeByWidth();
 
     const topicsCount = useMemo(() => {
-        if (activeTab === AiSessionsTabsEnum.chatGPT) {
-            const chatGPTProfile = aiPassportApps?.find(
-                app => app?.type === AiPassportAppsEnum.chatGPT
-            );
-            return (
-                aiTopics?.filter(topics => topics?.contractUri === chatGPTProfile?.contractUri)
-                    .length ?? 0
-            );
-        } else if (activeTab === AiSessionsTabsEnum.claude) {
-            const claudeProfile = aiPassportApps?.find(
-                app => app?.type === AiPassportAppsEnum.claude
-            );
-            return (
-                aiTopics?.filter(topics => topics?.contractUri === claudeProfile?.contractUri)
-                    .length ?? 0
-            );
-        } else if (activeTab === AiSessionsTabsEnum.gemini) {
-            const geminiProfile = aiPassportApps?.find(
-                app => app?.type === AiPassportAppsEnum.gemini
-            );
-            return (
-                aiTopics?.filter(topics => topics?.contractUri === geminiProfile?.contractUri)
-                    .length ?? 0
-            );
-        } else if (activeTab === AiSessionsTabsEnum.learnCard) {
+        if (activeTab === AiSessionsTabsEnum.learnCard) {
             const learncardappProfile = aiPassportApps?.find(
                 app => app?.type === AiPassportAppsEnum.learncardapp
             );
@@ -101,7 +77,7 @@ export const AiSessionsTabs: React.FC<AiSessionsTabsProps> = ({
             <div className="w-full flex items-center justify-between">
                 <h2 className="text-grayscale-500 font-semibold text-[25px] flex items-center">
                     {isLoading ? (
-                        <IonSpinner name="crescent" color="dark" className="scale-[1] mr-1" />
+                        <AppSpinner name="crescent" color="dark" className="scale-[1] mr-1" />
                     ) : (
                         topicsCount
                     )}

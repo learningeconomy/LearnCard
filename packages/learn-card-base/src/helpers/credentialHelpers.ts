@@ -1,3 +1,4 @@
+import { isProfileFieldCategory } from '../config/profileFields';
 import moment from 'moment';
 import {
     UnsignedVC,
@@ -8,6 +9,7 @@ import {
     Image,
     Boost,
     Profile,
+    VC2EvidenceValidator,
 } from '@learncard/types';
 import {
     LER_RS_TYPE_URI_V45,
@@ -45,6 +47,7 @@ import { VERIFIER_STATES } from '@learncard/react';
 import { BoostCMSMediaAttachment, BoostEvidenceSpec } from 'learn-card-base/components/boost/boost';
 import { getVideoMetadata } from './video.helpers';
 import { getFileMetadata } from './attachment.helpers';
+import { getEvidenceMimeType } from './credentials/clr/evidence';
 import { getLogger } from '../logging/logger';
 import { parseLcTags } from './displayTags.helpers';
 import { getBespokeLearnCard } from './walletHelpers';
@@ -432,7 +435,11 @@ export const CATEGORY_MAP: Record<
 
 // unwrapBoost helper returns inner vc of boost or if normal vc returns vc
 export const unwrapBoostCredential = (vc?: VC | UnsignedVC) => {
-    if (vc?.type?.includes('CertifiedBoostCredential') && vc?.boostCredential) {
+    if (
+        Array.isArray(vc?.type) &&
+        vc.type.includes('CertifiedBoostCredential') &&
+        vc.boostCredential
+    ) {
         return vc.boostCredential;
     } else {
         return vc;
@@ -440,7 +447,11 @@ export const unwrapBoostCredential = (vc?: VC | UnsignedVC) => {
 };
 
 export const isBoostCredential = (vc: VC | UnsignedVC) => {
-    if (vc?.type?.includes('CertifiedBoostCredential') && vc?.boostCredential) {
+    if (
+        Array.isArray(vc?.type) &&
+        vc.type.includes('CertifiedBoostCredential') &&
+        vc.boostCredential
+    ) {
         return true;
     } else {
         return false;
@@ -448,7 +459,7 @@ export const isBoostCredential = (vc: VC | UnsignedVC) => {
 };
 
 export const isClrCredential = (vc: VC | UnsignedVC) => {
-    return vc?.type?.includes('ClrCredential');
+    return Array.isArray(vc?.type) && vc.type.includes('ClrCredential');
 };
 export const isEndorsementCredential = (vc: VC | UnsignedVC) => {
     return vc?.type?.includes('EndorsementCredential');
@@ -549,9 +560,27 @@ export const getDefaultCategoryForCredential = (
 ): CredentialCategory => {
     const _credential = unwrapBoostCredential(credential);
 
+    if (
+        Array.isArray(_credential?.type) &&
+        _credential.type.includes('VerifiableData') &&
+        !Array.isArray(_credential.credentialSubject)
+    ) {
+        const key = _credential.credentialSubject?.dataKey;
+        const issuer =
+            typeof _credential.issuer === 'string' ? _credential.issuer : _credential.issuer?.id;
+        if (
+            typeof issuer === 'string' &&
+            issuer.startsWith('did:') &&
+            issuer === _credential.credentialSubject?.id &&
+            isProfileFieldCategory(key)
+        )
+            return key as CredentialCategory;
+    }
+
     // An explicit `lc:category` display-hint tag is a deliberate issuer choice and takes priority over all type inference below.
     const lcCategory = parseLcTags(getCredentialSubjectAchievement(_credential)?.tag).category;
-    if (lcCategory) return lcCategory as CredentialCategory;
+    if (lcCategory && !lcCategory.startsWith('VerifiableData:'))
+        return lcCategory as CredentialCategory;
 
     // course meta VC is a metaversity specific case for now
     if (isCourseMetaVC(_credential)) return 'Learning History';
@@ -676,7 +705,10 @@ export const getCredentialSubjectAchievement = (credential: UnsignedVC) => {
 
 export const getCredentialSubject = (credential: UnsignedVC) => {
     if (!credential) return;
-    if (credential.type?.includes(CREDENTIAL_TYPES.CERTIFIED_BOOST)) {
+    if (
+        Array.isArray(credential.type) &&
+        credential.type.includes(CREDENTIAL_TYPES.CERTIFIED_BOOST)
+    ) {
         credential = credential?.boostCredential;
     }
     const credentialSubject = Array.isArray(credential?.credentialSubject)
@@ -907,7 +939,8 @@ export const getCredentialName = (credential: VC): string => {
         credential?.name ||
         name ||
         credentialSubjectAchievementName ||
-        (isResumeBuilderCredential(credential) ? 'Resume Builder' : humanizedType)
+        (isResumeBuilderCredential(credential) ? 'Resume Builder' : humanizedType) ||
+        ''
     );
 };
 
@@ -1137,9 +1170,11 @@ export const getAllSortedCredentials = async (
 };
 
 export const isCourseMetaVC = (vc: UnsignedVC): vc is CourseMetaVC => {
-    if (!vc?.credentialSubject) return false;
-    // oxlint-disable-next-line no-unsafe-optional-chaining
-    return 'potentialVCs' in vc?.credentialSubject;
+    return Boolean(
+        vc?.credentialSubject &&
+        typeof vc.credentialSubject === 'object' &&
+        'potentialVCs' in vc.credentialSubject
+    );
 };
 
 export const isEntryVC = (vc: UnsignedVC): vc is EntryVC => {
@@ -1266,6 +1301,23 @@ export const getIssuanceDate = (credential?: VC): string | undefined => {
 export const formatCredentialDate = (credential?: VC, format: string = 'MMMM DD, YYYY'): string => {
     const dateValue = getIssuanceDate(credential);
     return dateValue ? moment(dateValue).format(format) : '';
+};
+
+/** Display the Open Badges award date separately from credential issuance. */
+export const formatCredentialAwardedDate = (
+    credential?: VC,
+    format: string = 'MMMM DD, YYYY'
+): string => {
+    const unwrapped = credential?.boostCredential ?? credential;
+    const awardedDate = unwrapped?.awardedDate;
+    // Spreadsheet date editing uses UTC; keep the displayed day consistent with it.
+    if (awardedDate && moment.utc(awardedDate, moment.ISO_8601, true).isValid()) {
+        return moment.utc(awardedDate).format(format);
+    }
+    const issued = getIssuanceDate(credential);
+    return issued && moment(issued, moment.ISO_8601, true).isValid()
+        ? moment(issued).format(format)
+        : '';
 };
 
 export const getAchievementTypeDisplayText = (
@@ -1539,27 +1591,53 @@ export const normalizeEvidenceGenreType = (
     return EVIDENCE_ATTACHMENT_TYPES.find(type => type === normalized);
 };
 
-export const getEvidenceAttachmentType = async (url: string) => {
-    if (isPdfAttachmentSource(url)) {
-        return 'document';
+/** Classify evidence conservatively: unknown metadata is not evidence of a video. */
+export const getEvidenceAttachmentType = async (url: string): Promise<EvidenceAttachmentType> => {
+    const mimeType = getEvidenceMimeType(url);
+    if (isPdfAttachmentSource(url) || mimeType === 'application/pdf') return 'document';
+    if (mimeType?.startsWith('image/')) return 'photo';
+    try {
+        const source = new URL(url);
+        if (
+            ['http:', 'https:'].includes(source.protocol) &&
+            /\.(mp4|mov|webm)$/i.test(source.pathname)
+        ) {
+            return 'video';
+        }
+    } catch {
+        // Text evidence has no URL pathname to classify.
     }
 
-    const videoMetadata = await getVideoMetadata(url);
-    const docMetadata = await getFileMetadata(url);
-
-    if (docMetadata && !videoMetadata) {
-        if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(docMetadata?.fileExtension)) {
+    const [videoMetadata, docMetadata] = await Promise.all([
+        getVideoMetadata(url),
+        getFileMetadata(url),
+    ]);
+    if (docMetadata) {
+        if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(docMetadata.fileExtension ?? '')) {
             return 'photo';
         }
-        if (['docx', 'doc', 'ppt', 'pptx', 'pdf'].includes(docMetadata?.fileExtension)) {
+        if (['docx', 'doc', 'ppt', 'pptx', 'pdf'].includes(docMetadata.fileExtension ?? '')) {
             return 'document';
         }
+        if (['mp4', 'mov', 'webm'].includes(docMetadata.fileExtension ?? '')) {
+            return 'video';
+        }
     }
-    if (videoMetadata && !docMetadata) {
+    // The video helper always returns an object, even for an unknown URL. Drive
+    // also returns an embed for any file, so it cannot establish a video type.
+    if (
+        ['youtube', 'vimeo', 'loom'].includes(videoMetadata.type) &&
+        videoMetadata.videoId &&
+        videoMetadata.embedUrl
+    ) {
         return 'video';
     }
 
-    return 'text';
+    try {
+        return ['http:', 'https:'].includes(new URL(url).protocol) ? 'link' : 'text';
+    } catch {
+        return 'text';
+    }
 };
 
 export const getEvidenceAttachments = async (evidence: BoostEvidenceSpec[]) => {
@@ -1668,4 +1746,42 @@ export const getExistingAttachmentsOrEvidence = (
 
     const rawArtifactAttachment = convertRawArtifactToAttachment(rawArtifact);
     return rawArtifactAttachment ? [rawArtifactAttachment] : [];
+};
+
+/**
+ * Derives display-only media from untrusted issuer evidence without changing the signed input.
+ * Accepts validator-valid singleton evidence objects as well as evidence arrays.
+ * Only absolute HTTP(S) URLs are allowed: inline data, blob and relative URLs must never reach
+ * the attachment opener through this fallback. Existing attachments use their existing policy.
+ */
+export const getRenderableEvidenceAttachments = (evidence: unknown): BoostCMSMediaAttachment[] => {
+    const evidenceItems = Array.isArray(evidence)
+        ? evidence
+        : [evidence].filter(
+              (item): item is BoostEvidenceSpec => VC2EvidenceValidator.safeParse(item).success
+          );
+
+    return convertEvidenceToAttachments(evidenceItems)
+        .map(attachment => ({
+            ...attachment,
+            type:
+                normalizeEvidenceGenreType(
+                    typeof attachment.type === 'string' ? attachment.type : undefined
+                ) ?? '',
+            title: typeof attachment.title === 'string' ? attachment.title : '',
+        }))
+        .filter(attachment => {
+            const { type, url } = attachment;
+            if (typeof type !== 'string' || !['photo', 'video', 'document', 'link'].includes(type))
+                return false;
+            if (typeof url !== 'string' || !/^https?:\/\/[^/\\]/i.test(url) || /[\s\\]/.test(url))
+                return false;
+
+            try {
+                const parsed = new URL(url);
+                return ['http:', 'https:'].includes(parsed.protocol) && Boolean(parsed.hostname);
+            } catch {
+                return false;
+            }
+        });
 };

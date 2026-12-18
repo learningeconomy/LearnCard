@@ -1,6 +1,557 @@
 {
+    "apiTokenScopes": {
+        "referrer": "Referral Integration",
+        "referrerDescription": "Send referrals, poll requests, and read outcomes permitted by consent.",
+        "contractDataRead": "Contract Data (Read)",
+        "contractDataReadDescription": "Read consented outcomes; does not allow polling requests.",
+        "custom": "Custom scopes",
+        "customDescription": "Enter only the permissions this token needs, separated by spaces.",
+        "invalid": "Use valid resource:action scopes separated by spaces."
+    },
+    "wagePresentation": {
+        "unitWithCurrency": "{{unit}} · {{currency}}",
+        "sourceLabel": "Source: {{source}}",
+        "sourceUnavailable": "Source unavailable.",
+        "sourceLink": "Dataset or methodology",
+        "wageData": "Wage data: {{year}}",
+        "areaLabel": "Area: {{area}}",
+        "currencyLabel": "Currency: {{currency}}",
+        "personalPayDisclaimer": "These figures describe wages for this occupation, not a prediction of your pay. Pay varies by location, experience, and employer.",
+        "occupationWages": "Occupation wages",
+        "annualUnavailable": "Annual wage data unavailable.",
+        "hourlyUnavailable": "Hourly wage data unavailable.",
+        "topPayLocations": "Top Pay Locations",
+        "loadingLocations": "Finding top pay locations…",
+        "locationPercentile90": "90th-percentile wages",
+        "comparisonUnavailable": "The market comparison percentage is unavailable.",
+        "annualScale": "Annual wages, in thousands",
+        "hourlyScale": "Hourly wages",
+        "comparisonBelowP10": "Your pay is below the reported 10th-percentile wage for {{occupation}}.",
+        "comparisonAboveP90": "Your pay is above the reported 90th-percentile wage for {{occupation}}.",
+        "comparisonEstimate": "Your pay is estimated to exceed {{percent}}% of wages for {{occupation}}.",
+        "comparisonCurrencyUnavailable": "A personalized comparison is unavailable because the reported wage currency is not verified as USD. Profile pay is entered in USD.",
+        "comparisonExactPercentile": "Your pay matches the reported {{percentile}}th-percentile wage for {{occupation}}.",
+        "comparisonTiedPercentiles": "Your pay matches the tied wages reported at the {{lower}}th–{{upper}}th percentiles for {{occupation}}.",
+        "comparisonReportedGroup": "the reported occupation group",
+        "comparisonWageGroup": "Selected role: {{occupation}}. Wages describe {{group}}.",
+        "comparisonWageGroupUnknown": "Selected role: {{occupation}}. The reported wage-group title is unavailable.",
+        "comparisonDescription": "Wage comparison for {{occupation}}. Your pay: {{value}} {{unit}}. 10th percentile: {{lower}}; median: {{median}}; 90th percentile: {{upper}}, {{unit}}. {{comparison}} Occupation wage currency: {{currency}}.",
+        "viewPercentiles": "View all percentiles",
+        "percentileValue": "{{percentile}}: {{value}} {{unit}}",
+        "chartStemDescription": "Stem heights separate markers; they do not represent a measurement.",
+        "percentile10": "10th percentile",
+        "percentile25": "25th percentile",
+        "percentileMedian": "Median",
+        "percentile75": "75th percentile",
+        "percentile90": "90th percentile",
+        "chartDescription": "Wage percentiles for {{occupation}}, {{unit}}. Area: {{area}}. Wage data: {{year}}.",
+        "areaUnavailable": "Area unavailable",
+        "yearUnavailable": "Reference year unavailable",
+        "chartInconsistent": "Reported percentiles are inconsistent; the chart is unavailable.",
+        "chartEqual": "Available percentiles have the same wage; values are listed below.",
+        "chartInsufficient": "Not enough percentile values to draw a chart.",
+        "medianHelp": "About the median wage",
+        "middle80Label": "Middle 80% of wages",
+        "rangeWithUnit": "{{lower}} to {{upper}} {{unit}}",
+        "medianAnnual": "Median annual wage",
+        "medianHourly": "Median hourly wage",
+        "perYear": "per year",
+        "perHour": "per hour",
+        "medianDefinition": "At least half of workers earn at or below the median, and at least half earn at or above it.",
+        "middle80": "Middle 80% of wages: {{lower}} to {{upper}} {{unit}}",
+        "percentiles": "10th to 90th percentile",
+        "rangeDefinition": "The lower and upper values represent the reported 10th- and 90th-percentile wages for this occupation.",
+        "currencyUnavailable": "Currency unavailable.",
+        "unavailable": "Wage information unavailable.",
+        "medianUnavailable": "Median wage unavailable.",
+        "rangeUnavailable": "Middle 80% range unavailable.",
+        "amountWithUnit": "{{value}} {{unit}}",
+        "sectionTitle": "{{occupation}} wages",
+        "compactTitle": "Wage range"
+    },
+    "referralOutcomes": {
+        "add": "Add an outcome",
+        "count": "Selected outcomes: {{count}}",
+        "title": "Referral outcomes",
+        "description": "Share one credential file only with this referral’s audience.",
+        "privacy": "This does not turn on live sync or share the file with other referrals.",
+        "file": "Outcome file",
+        "hint": "One JSON credential, up to 1 MB.",
+        "sharing": "Sharing outcome…",
+        "removing": "Removing…",
+        "remove": "Remove outcome {{number}}",
+        "outcome": "Outcome {{number}}",
+        "empty": "No outcomes attached yet.",
+        "added": "Outcome shared with this referral.",
+        "removed": "Outcome removed from this referral.",
+        "error": "Couldn't update this referral. Check your connection and try again.",
+        "fileError": "Choose a JSON file containing one credential, up to 1 MB.",
+        "limit": "You can attach up to {{count}} outcomes to this referral.",
+        "unavailable": "Connect to this referral and review any pending changes before adding an outcome.",
+        "loading": "Loading referral…"
+    },
+    "classlinkPersonalEmail": {
+        "title": "Add a personal email",
+        "email": "Personal email",
+        "code": "6-digit code",
+        "send": "Send code",
+        "sending": "Sending…",
+        "verifying": "Checking…",
+        "skip": "Not now",
+        "success": "Email added",
+        "codeError": "That code didn't work. Check your latest email or send a new one.",
+        "limitError": "Too many tries. Wait about 10 minutes, then try again.",
+        "error": "Something went wrong. Try again.",
+        "checkEmail": "Check your email",
+        "sentTo": "We sent a code to {{email}}.",
+        "changeEmail": "Use a different email",
+        "resend": "Resend code",
+        "resendIn": "Resend in {{seconds}}s"
+    },
+    "classlinkKeepAccount": {
+        "title": "Keep your account after school",
+        "body": "Add a personal email to sign in with. It keeps working after you leave school.",
+        "storedNote": "You'll sign in with this email. You can change it anytime.",
+        "notNow": "Not now",
+        "notAllowed": "You can't add a personal email right now.",
+        "emailRejected": "Use a personal email you can get mail at, not your school email.",
+        "sharedEmail": "That email is already used by another account. Try a different one.",
+        "methodTitle": "One more step",
+        "methodBody": "Add a passkey so you can sign in on a new device.",
+        "addPasskey": "Add a passkey",
+        "addPhrase": "Save a recovery phrase",
+        "doneTitle": "You're all set",
+        "doneBody": "Sign in with {{email}} anytime. On a new device, you'll also enter your PIN. Other devices may ask you to sign in again.",
+        "remove": "Remove",
+        "removeConfirm": "Stop signing in with {{email}}? You'll sign in with your school login instead, and other devices may ask you to sign in again.",
+        "removeAction": "Stop using",
+        "removing": "Removing…",
+        "sectionTitle": "Your account",
+        "banner": {
+            "title": "Keep your account after school",
+            "emailBody": "Add a personal email to sign in with after you leave school.",
+            "action": "Add email",
+            "snoozeAria": "Remind me later",
+            "pinBody": "Create a PIN so you can sign in on a new device.",
+            "pinAction": "Create PIN",
+            "pinLockedBody": "Your PIN is locked. Set a new one so you can sign in on a new device.",
+            "confirmPinBody": "Enter your PIN to finish setting up your sign-in email.",
+            "confirmPinAction": "Enter PIN",
+            "confirmEmailBody": "Confirm your sign-in email to finish setting it up."
+        },
+        "reason": {
+            "disabled": "Adding a personal email isn't available yet.",
+            "districtOff": "Your school hasn't turned on personal emails.",
+            "studentsExcluded": "Your school doesn't let students add a personal email.",
+            "statusUnknown": "We couldn't check your account. Try again later.",
+            "belowMinimumAge": "You're not old enough to add a personal email yet.",
+            "ageUnknown": "Your school needs to verify your age before you can add a personal email.",
+            "approvalRequired": "A parent or guardian needs to approve this first."
+        },
+        "pinTitle": "Create a PIN",
+        "pinBody": "You'll enter this PIN when you sign in on a new device.",
+        "doneBodyMethod": "Sign in with {{email}} anytime. On a new device, you'll also use your recovery method. Other devices may ask you to sign in again.",
+        "doneBodyNoEmail": "On a new device, sign in and then enter your PIN. Other devices may ask you to sign in again.",
+        "doneBodyMethodNoEmail": "On a new device, sign in and then use your recovery method. Other devices may ask you to sign in again.",
+        "done": "Done",
+        "celebrateBody": "You can now sign in with your personal email.",
+        "titleTranscript": "Keep your transcript after you graduate",
+        "titleLogin": "Keep your account",
+        "saved": "Saved",
+        "methodBodyPhrase": "Save a recovery phrase so you can sign in on a new device.",
+        "rowLabel": "Sign-in email",
+        "rowAdd": "Add",
+        "rowDifferent": "Use a different email",
+        "removeCancel": "Cancel",
+        "blockedOk": "OK",
+        "addBirthDate": "Add date of birth",
+        "rowNeedsBirthDate": "Needs your date of birth",
+        "confirmPinTitle": "Enter your PIN",
+        "confirmPinBody": "Enter your PIN to finish. If you forget it, we'll email {{email}}.",
+        "confirmPinNewInstead": "Forgot it? Choose a new PIN",
+        "confirmRetypeEmail": "Type your sign-in email to confirm",
+        "confirmRetypeEmailMismatch": "That isn't your sign-in email.",
+        "confirmPinThrottled": "Too many tries. Try again later.",
+        "pinMismatch": "That PIN didn't match. Try again.",
+        "samePinRejected": "Choose a new PIN to finish.",
+        "finishOnSignInEmail": "To finish, sign in with {{email}} on this device.",
+        "rowSchoolAlsoWorks": "School email also works",
+        "finishing": "Finishing…",
+        "cannotRemovePlaceholder": "This is how you sign in. You can switch to a different email.",
+        "finishRowTitle": "Finish your sign-in email",
+        "confirmPinBodyRetype": "Enter your PIN to finish.",
+        "newPinBody": "Choose a new PIN to finish. If you forget it, we'll email {{email}}.",
+        "useCurrentPin": "Use my current PIN",
+        "finishFailed": "Your sign-in email was changed, but we couldn't finish signing you in on this device. Try again.",
+        "signOut": "Sign out",
+        "confirmEmailTitle": "Confirm your sign-in email",
+        "confirmEmailBody": "Type the email you sign in with to finish setting it up.",
+        "confirmEmailAction": "Confirm",
+        "recentSignInRequired": "For your security, sign in again before you change your sign-in email.",
+        "signInAgain": "Sign in again"
+    },
+    "transcriptOptIn": {
+        "title": "Get your {{state}} transcript",
+        "body": "We'll ask your school records to send your transcript here.",
+        "consent": "I agree to share my student ID with {{state}} school records, and to add my transcript to my account when it arrives.",
+        "submit": "Get My Transcript",
+        "requesting": "Requesting…",
+        "requested": "Your transcript is on its way. We'll let you know when it arrives.",
+        "noneYet": "There's no transcript for you yet. Check back later.",
+        "reauthRequired": "Reconnect your school account to continue",
+        "reauthButton": "Reconnect",
+        "reauthing": "Reconnecting…",
+        "noStateId": "We couldn't find your student record. Ask your school to check your ClassLink account.",
+        "error": "We couldn't reach your school records right now. Please try again later.",
+        "tryAgain": "Try Again",
+        "requestingFrom": "Requesting from {{state}} school records…",
+        "takingAWhile": "This can take a while. We'll let you know when it's here.",
+        "addedToAccount": "Added to your account",
+        "updated": "Updated {{date}}",
+        "viewTranscript": "View Transcript",
+        "arrivedTitle": "Your transcript arrived",
+        "transcript": "Transcript",
+        "gradYear": "Class of {{year}}",
+        "gpa": "GPA: {{gpa}}",
+        "receivedLoading": "Your transcript was received. It will appear here in a moment.",
+        "finishingUp": "Finishing up…",
+        "inPassport": "It's in your Passport.",
+        "viewInPassport": "View in Passport",
+        "bannerTitle": "Get your transcript",
+        "bannerTitleOfficial": "Get your official transcript",
+        "bannerTitleUnofficial": "Get your unofficial transcript",
+        "bannerFailed": "We couldn't reach your school records",
+        "getIt": "Get it",
+        "checkManually": "It may already be waiting in your notifications. Open it there to add it to your account, or check again.",
+        "checkAgain": "Check Again",
+        "openNotifications": "Open Notifications",
+        "autoAcceptFailed": "We couldn't add your transcript automatically. You can accept it here instead.",
+        "preparingTranscript": "Your school is preparing your transcript.",
+        "willAddWhenArrives": "We'll add it here as soon as it arrives.",
+        "waiting": "Waiting",
+        "checkNow": "Check now",
+        "requestSent": "Request Sent",
+        "untrackableBody": "We'll notify you when it arrives.",
+        "flow": {
+            "requestSent": "Request sent",
+            "preparing": "Your school is preparing your transcript",
+            "adding": "Adding it to your account",
+            "usuallyTakes": "This usually takes less than a minute.",
+            "takingLonger": "We'll let you know as soon as your transcript is here. You can keep going.",
+            "continue": "Continue",
+            "onTheWayTitle": "Your transcript is on its way",
+            "stillWorkingTitle": "Still working on it",
+            "arrivedBody": "It's saved to your account.",
+            "courses": "Courses",
+            "gpa": "GPA",
+            "classOf": "Class of",
+            "noneYetTitle": "Nothing to add yet"
+        },
+        "delivery": {
+            "timeLeftLabel": "Time left",
+            "secondsLeft": "About {{seconds}} seconds left",
+            "oneMinuteLeft": "About a minute left",
+            "minutesLeft": "About {{minutes}} minutes left",
+            "almostThere": "Almost there",
+            "requestedTitle": "Transcript requested",
+            "expectedWhen": "Your school expects to send it {{when}}.",
+            "notifyYou": "We'll let you know as soon as it's here.",
+            "byDate": "by {{date}}",
+            "expectedLabel": "Expected {{when}}"
+        },
+        "promptTitle": "Get Your Transcript",
+        "notNow": "Not now"
+    },
+    "consentUpdate": {
+        "summary": {
+            "requestDetails": "Request details",
+            "before": "Current",
+            "after": "After update",
+            "notRequested": "Not requested"
+        },
+        "details": {
+            "frontDoorCurrent": "Current credential",
+            "frontDoorUpdated": "Updated credential",
+            "frontDoorBoostUri": "Front door credential",
+            "expiresAt": "Access expiration",
+            "writers": "People who can write",
+            "autoboosts": "Automatic credential deliveries",
+            "personCountOne": "{{count}} person",
+            "peopleCount": "{{count}} people",
+            "credentialCountOne": "{{count}} credential",
+            "credentialsCount": "{{count}} credentials",
+            "set": "Set"
+        },
+        "editor": {
+            "accessSettings": "Settings for {{label}}",
+            "title": "Update contract",
+            "close": "Close contract editor",
+            "description": "Edit the current request, review your changes, then publish when you’re ready.",
+            "noContract": "Create or select a consent request before editing it.",
+            "loading": "Loading request…",
+            "loadError": "Couldn’t load the current request. Please try again.",
+            "unsupportedNetwork": "Contract updates aren’t available on this network yet. Connect to the updated service and try again.",
+            "retry": "Try Again",
+            "currentVersion": "Current version: {{version}}",
+            "customField": "Custom field for {{area}}",
+            "addField": "Add field",
+            "removeAccess": "Remove {{label}}",
+            "selectImage": "Choose request image",
+            "removeImage": "Remove request image",
+            "image": "Image",
+            "reason": "Why are you making this update?",
+            "reasonPlaceholder": "Explain what changes for the people using your app",
+            "reasonRequired": "Add a short explanation before previewing or publishing this update (140 characters maximum).",
+            "reasonHint": "People see this explanation when reviewing the update (140 characters maximum).",
+            "summary": "Your changes",
+            "noChanges": "Change a field to prepare an update.",
+            "approvalNeeded": "People must approve this update before the app can write data again.",
+            "optionalNotice": "New optional access stays off until people turn it on.",
+            "quietNotice": "This update does not need another approval.",
+            "updated": "Updated",
+            "notSet": "Not set",
+            "cleared": "Cleared",
+            "enabled": "Enabled",
+            "disabled": "Disabled",
+            "optionalOn": "Optional · on for new connections",
+            "optionalOff": "Optional · off by default",
+            "retired": "This request has been retired and can’t be updated.",
+            "published": "Update published · version {{version}}",
+            "preview": "Preview Update",
+            "previewing": "Preparing preview…",
+            "consumerNotification": "Everyone connected to this contract will be notified and asked to review the changes.",
+            "publish": "Publish Update",
+            "publishing": "Publishing update…",
+            "reload": "Reload current request",
+            "reloading": "Reloading request…",
+            "conflict": "This request changed elsewhere. Reload the current request before publishing.",
+            "previewError": "Couldn’t prepare the preview. Your changes are still here; please try again.",
+            "publishError": "Couldn’t publish the update. Your changes are still here; please try again.",
+            "publishedReloadError": "The update was published, but the current request couldn’t be reloaded. Reload it before making another update.",
+            "createError": "Couldn’t create the request. Please try again."
+        },
+        "dismissing": "Dismissing…",
+        "dismissError": "Couldn’t dismiss this update. Please try again.",
+        "approvedUpdate": "Approved update",
+        "approvedUpdateDescription": "You approved the updated request from {{appName}}.",
+        "headline": {
+            "paused": "{{name}}'s access is paused",
+            "read": "{{name}} is asking to see your {{label}}",
+            "write": "{{name}} is asking to add {{label}} to your account",
+            "multiple": "{{name}} is asking for more access",
+            "changed": "{{name}} changed its request",
+            "optional": "{{name}} has a new option",
+            "removed": "{{name}} now sees less"
+        },
+        "subhead": {
+            "reconnect": "Approve the update to reconnect.",
+            "newItems": "{{count}} new items",
+            "review": "Review what's different.",
+            "optional": "Turn it on if you want. Nothing changes unless you do.",
+            "removed": "Stopped asking for {{label}}.",
+            "changed": "Its request has changed."
+        },
+        "action": {
+            "reconnect": "Reconnect",
+            "allow": "Allow",
+            "allowAccess": "Allow access",
+            "continue": "Continue",
+            "done": "Done",
+            "saveChoices": "Save choices"
+        },
+        "ui": {
+            "close": "Close",
+            "saving": "Saving…",
+            "stopSharing": "Stop sharing",
+            "askParent": "Ask a parent",
+            "saveError": "Something went wrong. Please try again.",
+            "new": "New",
+            "removed": "Removed",
+            "updated": "Updated",
+            "turnOnOption": "Turn on this option",
+            "required": "Required",
+            "whySeeing": "Why am I seeing this?",
+            "appContext": "{{name}} is an app you connected to {{brand}}. You decide what it can see and what it can add to your account. You can change this any time.",
+            "parentNeeded": "A parent is needed to continue.",
+            "stopSharingWarning": "{{name}} will lose access to everything you’ve shared. You can reconnect later.",
+            "keepSharing": "Keep sharing",
+            "stopSharingWith": "Stop sharing with {{name}}",
+            "respondBy": "Respond by {{date}} to keep sharing",
+            "loadError": "We couldn’t load this update. Please try again.",
+            "tryAgain": "Try again",
+            "noLongerAvailable": "This update is no longer available.",
+            "unchangedRead": "{{name}} already sees {{items}}. That doesn’t change.",
+            "unchangedWrite": "{{name}} can already add {{items}}. That doesn’t change.",
+            "unchangedDefault": "Your existing choices stay the same.",
+            "noExistingAccess": "No access is currently enabled for this app.",
+            "noDefaultAccess": "No default access stays unchanged.",
+            "allAccessChanged": "Your existing access is included in the changes above.",
+            "defaultAccess": "Current request’s default access",
+            "defaultAccessDescription": "This preview shows default choices, not a person’s saved permissions.",
+            "readAccess": "Read access",
+            "writeAccess": "Write access",
+            "saved": "Saved",
+            "changes": "Changes"
+        },
+        "review": "Review this update",
+        "dismiss": "Dismiss",
+        "needsReview": "Needs your review",
+        "newOption": "New option · added within the last 14 days",
+        "appUpdatedTerms": "App update",
+        "appUpdatedTermsDescription": "{{appName}} updated its access request.",
+        "notification": {
+            "relaxedWithItem": "{{appName}} stopped asking for your {{removed}}",
+            "changed": "{{appName}} changed its request",
+            "review": "{{appName}} needs your review",
+            "option": "{{appName}} has a new option"
+        },
+        "scope": {
+            "transcripts": {
+                "label": "Transcripts",
+                "description": "Records of completed courses and learning."
+            },
+            "certificates": {
+                "label": "Certificates",
+                "description": "Credentials recognizing qualifications or completed learning."
+            },
+            "achievements": {
+                "label": "Achievements",
+                "description": "Milestones earned through effort, skill, or perseverance."
+            },
+            "skills": {
+                "label": "Skills",
+                "description": "Abilities developed through training, practice, or experience."
+            },
+            "workHistory": {
+                "label": "Work History",
+                "description": "Professional roles and activities over time."
+            },
+            "learningHistory": {
+                "label": "Learning History",
+                "description": "Structured programs of learning."
+            },
+            "ids": {
+                "label": "IDs",
+                "description": "Credentials used to verify identity."
+            },
+            "socialBadges": {
+                "label": "Social Badges",
+                "description": "Digital labels recognizing participation or group membership."
+            },
+            "memberships": {
+                "label": "Memberships",
+                "description": "Records of memberships."
+            },
+            "accomplishments": {
+                "label": "Accomplishments",
+                "description": "Collections of work that showcase skills and experience."
+            },
+            "experiences": {
+                "label": "Experiences",
+                "description": "Knowledge and skills gained through professional roles and activities."
+            },
+            "accommodations": {
+                "label": "Accommodations",
+                "description": "Adjustments made to support accessibility."
+            },
+            "family": {
+                "label": "Family",
+                "description": "Family profiles connected through shared learning journeys."
+            },
+            "name": {
+                "label": "Name",
+                "description": "Your name."
+            },
+            "email": {
+                "label": "Email",
+                "description": "Your email address."
+            },
+            "profilePhoto": {
+                "label": "Profile photo",
+                "description": "Your profile photo."
+            },
+            "qualifications": {
+                "label": "Qualifications",
+                "description": "Education, training, and professional qualifications."
+            },
+            "goals": {
+                "label": "Goals",
+                "description": "Learning and career goals you want to achieve."
+            },
+            "professionalTitle": {
+                "label": "Professional title",
+                "description": "The title that describes your professional role."
+            },
+            "roleExperience": {
+                "label": "Role experience",
+                "description": "Experience gained in a particular professional role."
+            },
+            "workExperience": {
+                "label": "Work experience",
+                "description": "Your work activities, responsibilities, and experience."
+            },
+            "payRate": {
+                "label": "Pay rate",
+                "description": "Your pay amount and payment period."
+            },
+            "workLifeBalance": {
+                "label": "Work-life balance",
+                "description": "Your preferences for balancing work and personal life."
+            },
+            "jobStability": {
+                "label": "Job stability",
+                "description": "Your preferences for job security and stability."
+            },
+            "selfAssignedSkills": {
+                "label": "Self-assigned skills",
+                "description": "Skills you have added to your own profile."
+            },
+            "aiSummaries": {
+                "label": "AI summaries",
+                "description": "Summaries of your AI-assisted learning sessions."
+            },
+            "aiTopics": {
+                "label": "AI topics",
+                "description": "Topics explored in your AI-assisted learning."
+            },
+            "aiAssessments": {
+                "label": "AI assessments",
+                "description": "Assessments from your AI-assisted learning."
+            },
+            "aiInsights": {
+                "label": "AI insights",
+                "description": "Insights about your learning progress and skills."
+            },
+            "learningPathways": {
+                "label": "Learning pathways",
+                "description": "Plans and steps toward your learning goals."
+            }
+        }
+    },
+    "credentialCollection": {
+        "searchIncomplete": "Search incomplete. Found so far: {{count}}.",
+        "searching": "Searching… Found so far: {{count}}.",
+        "loadError": "Credentials loaded: {{count}}. The collection is incomplete.",
+        "loadErrorEmpty": "Could not load credentials. The collection is incomplete.",
+        "retrying": "Retrying…",
+        "retry": "Retry loading credentials",
+        "loadingEarned": "Loading earned credentials",
+        "initialError": "Credentials could not be loaded. Try again.",
+        "loadingCredentials": "Loading credentials…",
+        "recentIncomplete": "Some recent credentials could not be loaded. These results are incomplete.",
+        "recentError": "Recent credentials could not be loaded.",
+        "loadingRecent": "Loading recent credentials…",
+        "retryRecent": "Retry recent credentials",
+        "totalsAria": "Credential totals",
+        "totals": "Credentials: {{credentials}} · Skills: {{skills}}",
+        "totalsError": "Credential totals could not be loaded.",
+        "countUnavailable": "Count unavailable",
+        "counting": "Counting credentials…",
+        "retryTotals": "Retry credential totals"
+    },
     "clrTranscript": {
         "credits": {
+            "sectionTitle": "Credits",
             "earnedNotSuppliedAria": "Earned credits not supplied",
             "earnedNotSupplied": "Earned —",
             "earnedQuantity": "{{value}} earned",
@@ -45,6 +596,12 @@
             "tags": "Tags",
             "achievementId": "Achievement ID",
             "learnerId": "Learner ID",
+            "credentialIdentifiers": "Credential identifiers",
+            "copyIdentifier": "Copy {{label}}",
+            "verificationDetails": "Verification details",
+            "issuerDid": "Issuer DID",
+            "verificationMethod": "Verification method",
+            "checksCompleted": "Checks completed",
             "achievementIdentifiers": "Achievement identifiers",
             "learnerIdentifiers": "Learner identifiers",
             "identifier": "Identifier",
@@ -67,7 +624,7 @@
         "description": "Stay in touch and recognize what comes next.",
         "connect": "Connect",
         "skipForNow": "Skip for Now",
-        "connecting": "Connecting...",
+        "connecting": "Connecting…",
         "skipping": "Skipping...",
         "error": "Something went wrong. Please try again.",
         "connected": "Connected",
@@ -149,6 +706,49 @@
         "enterDisplayName": "Please enter at least a display name.",
         "webhookUrl": "Webhook URL"
     },
+    "recognitionConnect": {
+        "heading": "Connect Recognition",
+        "primaryProfileRequired": "Use your primary LearnCard profile to continue.",
+        "switchToPrimaryProfile": "Switch to primary profile",
+        "switchingProfile": "Switching profile…",
+        "switchProfileError": "Couldn’t switch profiles. Try again.",
+        "profileRequired": "Set up your LearnCard profile before connecting a chat app.",
+        "personalTitle": "Sends from you",
+        "personalDescription": "{{app}} can prepare badges from your personal LearnCard account. You’ll review and confirm each send in LearnCard.",
+        "personalAllow": "Connect personal badges",
+        "personalChatDescription": "Connect {{app}} to send personal badges from your LearnCard account. You’ll confirm each send in chat. LearnCard sets up a badge signer if you need one.",
+        "personalTemplatesOptIn": "Let this app design, save, and find my personal badge templates.",
+        "personalChatAllow": "Connect badge sending",
+        "loadMoreOrganizations": "Load more organizations",
+        "loadMoreBadges": "Load more badges",
+        "description": "{{app}} can draft nominations for the badge you choose. A person still reviews and approves each nomination before the recipient can claim it.",
+        "sessionAwardHeading": "Earn a badge in chat",
+        "sessionAwardDescription": "{{app}} can offer you the “{{badge}}” badge from {{organization}} when you meet its requirements. You choose whether to claim it.",
+        "allowSessionAward": "Allow badge offers",
+        "sessionDesignHeading": "Earn new badges in chat",
+        "sessionDesignChatApp": "Chat app",
+        "sessionDesignIssuer": "Badge issuer",
+        "sessionDesignDescription": "The chat app can create badges from this issuer and offer them to you when you demonstrate a skill in chat. It sends LearnCard a short summary of what you demonstrated, which LearnCard keeps with the offer. You choose whether to claim each badge.",
+        "sessionDesignWeeklyLimit": "Your weekly badge offer limit",
+        "allowSessionDesign": "Allow badge creation and offers",
+        "allowNominations": "Allow draft nominations",
+        "invalidRequest": "This connection link is invalid or has expired. Start again from your chat app.",
+        "loading": "Loading connection request…",
+        "loadError": "Couldn’t load this request. Try again or start a new request from your chat app.",
+        "organization": "Organization",
+        "chooseOrganization": "Choose an organization",
+        "noOrganizations": "No organizations are available for this account.",
+        "badge": "Badge",
+        "chooseBadge": "Choose a badge",
+        "loadingBadges": "Loading badges…",
+        "badgesError": "Couldn’t load this organization’s badges. Try again.",
+        "noBadges": "This organization has no published badges available for Recognition.",
+        "decisionError": "Couldn’t complete the connection. Try again or start a new request from your chat app.",
+        "allow": "Allow",
+        "deny": "Don’t allow",
+        "connecting": "Connecting…",
+        "returning": "Returning…"
+    },
     "common": {
         "tryAgain": "Try Again",
         "share": "Share",
@@ -192,6 +792,7 @@
         "continue": "Continue",
         "loading": "Loading...",
         "add": "Add",
+        "publishing": "Publishing…",
         "saving": "Saving...",
         "searchResults": {
             "noResults": "No results found",
@@ -264,7 +865,8 @@
         },
         "newAiSession": "New AI Session",
         "settings": "Settings",
-        "closeMenu": "Close menu"
+        "closeMenu": "Close menu",
+        "openMenu": "Open menu"
     },
     "myAssistant": {
         "schedules": {
@@ -391,6 +993,32 @@
                     "toastAddedBody": "Your journey is now reflected in portable, trusted credentials.",
                     "toastParseFailed": "Failed to parse JSON VC."
                 },
+                "credentialAdded": "1 credential added",
+                "credentialsAdded": "{{count}} credentials added",
+                "openFile": "Open File",
+                "openingFile": "Opening...",
+                "retryExtraction": "Try Again",
+                "retrySave": "Retry Save",
+                "retrying": "Trying again...",
+                "documentNoCredentials": "No credentials were extracted. Try another file.",
+                "credentialsReady": "Credentials ready for review: {{count}}.",
+                "originalDocumentSaved": "The original document is saved.",
+                "extractionFailedSavingOriginal": "We could not extract credentials. Saving your original document...",
+                "saveOutcomeError": "We couldn't save your file. You can try again.",
+                "credentialSaveOutcomeError": "Your file is saved. Some selected credentials couldn't be saved.",
+                "extractionRetryError": "We couldn't extract credentials. You can try again.",
+                "errorNoReadableText": "We could not find readable text in this file.",
+                "errorInputInvalid": "We could not read that file. Please choose it again.",
+                "errorFileTooLarge": "This file is too large. Choose a file smaller than 4 MB.",
+                "errorReadFailed": "We could not read this file. Please try a different file.",
+                "errorContentRejected": "We could not identify a supported document in this file.",
+                "errorUploadBusy": "Uploads are still busy. Please try again shortly.",
+                "errorProcessingFailed": "We could not process this file right now. Please try again.",
+                "errorConsentDenied": "AI processing is not available for this account.",
+                "errorResponseInvalid": "We received an incomplete result. Please try again.",
+                "errorNetworkFailed": "Connection issue. Check your internet and try again.",
+                "errorAiGateLoading": "We’re loading your AI settings. Try again shortly.",
+                "documentUnavailable": "This document is unavailable.",
                 "addButton": "Add",
                 "schools": {
                     "title": "Schools",
@@ -450,6 +1078,7 @@
                 "noMatches": "No matching types found"
             },
             "loader": {
+                "waitingForCapacity": "Uploads are busy. Waiting for a turn…",
                 "notifyWhenReady": "Notify me when it's ready",
                 "quotes": {
                     "resume": {
@@ -850,6 +1479,7 @@
             "requiresAgeBefore": "This app requires users to be ",
             "requiresAgeAfter": " years old."
         },
+        "aiDisabledLocked": "AI features are turned off for this account and can’t be enabled.",
         "aiDisabledMinor": "AI features are not available for users under 18.",
         "aiDisabledPrivacy": "AI features are currently disabled. You can enable them in Privacy & Data from your profile.",
         "appCard": {
@@ -1103,7 +1733,8 @@
                 "error": "Unable to verify code. Please try again."
             },
             "error": {
-                "invalidEmail": "Missing or Invalid Email"
+                "invalidEmail": "Missing or Invalid Email",
+                "sendFailed": "Unable to send code. Please try again."
             },
             "label": "Email"
         },
@@ -1143,7 +1774,14 @@
             "button": "Sign in with SMS",
             "smsSent": "A verification code has been sent",
             "error": {
-                "invalidPhone": "Phone is required!"
+                "invalidPhone": "Phone is required!",
+                "invalidPhoneNumber": "Please enter a valid phone number.",
+                "invalidCode": "Invalid or expired code.",
+                "tooManyAttempts": "Too many attempts. Please resend code.",
+                "tooManyRequests": "Too many attempts from this phone number. For your security, please wait 10–15 minutes before trying again, or sign in with email instead.",
+                "quotaExceeded": "We can't send a text message right now. Please try again later or sign in with email.",
+                "network": "Connection issue. Please check your internet and try again.",
+                "generic": "Something went wrong. Please try again."
             }
         },
         "qrApproved": {
@@ -1191,7 +1829,9 @@
             "notDeveloper": "Not a developer? ",
             "signInNormally": "Sign in normally",
             "securityWarning": "Keep your seed private. Anyone with it controls this account.",
-            "pasteHint": "Paste it into the field below."
+            "pasteHint": "Paste it into the field below.",
+            "showSeed": "Show seed",
+            "hideSeed": "Hide seed"
         },
         "sharedComputer": "Shared or public computer",
         "signInFromAnotherDevice": "Sign in from another device",
@@ -1206,6 +1846,17 @@
                 "apple": "Apple",
                 "google": "Google"
             }
+        },
+        "classlink": {
+            "signingIn": "Signing you in with ClassLink…",
+            "signingInWaiting": "Hang tight, we're still signing you in…",
+            "signingInLongWait": "This is taking a little longer than usual. Thanks for your patience!",
+            "cancelled": "ClassLink sign-in was cancelled.",
+            "expired": "That sign-in link expired. Please try again.",
+            "failed": "We couldn't sign you in with ClassLink. Please try again.",
+            "timedOut": "ClassLink sign-in took too long. Please try again.",
+            "unavailable": "School sign-in is temporarily unavailable. Please try again in a few minutes.",
+            "personalEmailHint": "Left your school? Sign in with your personal email."
         },
         "welcome": {
             "heading": "Welcome to {{brand}}",
@@ -1267,7 +1918,22 @@
                 },
                 "error": {
                     "invalidEmail": "Please enter a valid email.",
-                    "sendFailed": "Failed to send consent request. Please try again."
+                    "sendFailed": "Failed to send consent request. Please try again.",
+                    "cooldown": "You can send another request at {{time}}.",
+                    "inProgress": "A request is already being sent. Please wait a moment."
+                },
+                "status": {
+                    "accepted": "Your approval request was sent to <0>{{email}}</0>. If your guardian doesn't see it, ask them to check their spam folder.",
+                    "failed": "We couldn't send the approval request to <0>{{email}}</0>. Please try sending it again.",
+                    "sending": "Sending the approval request…",
+                    "unknown": "Your account is awaiting guardian approval. If your guardian hasn't received an approval request, you can send another one below.",
+                    "expired": "The approval link sent to <0>{{email}}</0> has expired. Send a new one."
+                },
+                "resendRequest": "Resend Request",
+                "banner": {
+                    "title": "Pending guardian approval",
+                    "limited": "Some features stay limited until your parent or guardian approves your account.",
+                    "manage": "Resend or change email"
                 }
             },
             "us": {
@@ -1300,6 +1966,7 @@
             "selectRole": "Select Role",
             "fullName": "Full Name",
             "fullNameOptional": "Full Name (optional)",
+            "classlinkNameHint": "Only people you connect with can see your name.",
             "dateOfBirth": "Date of Birth",
             "age": "Age: {{age}}",
             "countryOfResidence": "Country of Residence",
@@ -1482,29 +2149,49 @@
             "privacyDesc": "Change anytime in Settings.",
             "brandAi": "{{brand}} AI",
             "aiMinorNote": "AI features are disabled for minors.",
+            "schoolLockedNote": "Your school turns off AI features, analytics, and bug reports for student accounts.",
             "analytics": "Analytics",
             "bugReports": "Bug Reports",
             "createMy": "Create my {{brand}}",
             "almostThere": "Almost there!",
             "youreIn": "You're in!",
             "guardianEmailed": "We've emailed your guardian to approve your account. You can start exploring now — some features unlock once they confirm.",
+            "guardianEmailFailed": "We couldn't send the approval request to <0>{{email}}</0>. You can start exploring now and send it again from your dashboard.",
             "ready": "Your {{brand}} is ready.",
             "whoAreYou": "Who are you? (Optional)",
             "explore": "Explore {{brand}}",
             "pin": {
-                "title": "Add a recovery PIN",
-                "body": "If you ever lose this device, a 6-digit PIN gets you back in within seconds.",
+                "title": "Create your PIN",
+                "body": "You'll use it to sign in on new devices.",
                 "confirmTitle": "Confirm your PIN",
                 "confirmBody": "Enter the same 6 digits again.",
                 "saving": "Saving your PIN…",
                 "success": "You're protected",
                 "skip": "Skip for now",
                 "startOver": "Start over",
+                "saveFailedSkip": "Couldn't save your PIN. Try again, or skip for now and set it up later.",
                 "hint": "You can change or remove it anytime in Settings."
             }
+        },
+        "transcript": {
+            "title": "Your transcript, in your pocket.",
+            "titleOfficial": "Your official transcript, in your pocket.",
+            "titleUnofficial": "Your unofficial transcript, in your pocket.",
+            "desc": "Get your school records delivered directly to your account.",
+            "get": "Get My Transcript",
+            "notNow": "Not Now",
+            "onItsWay": "Your transcript is on its way."
         }
     },
     "profile": {
+        "developerProgram": {
+            "confirmTitle": "Switch to Developer?",
+            "confirmDescription": "Interested in building with LearnCard? Switch to the Developer role to access developer tools and start building. This will replace your current role.",
+            "confirmAction": "Switch to Developer",
+            "saving": "Switching...",
+            "saveError": "We couldn’t save your role. Please try again.",
+            "syncError": "Your role is now Developer, but we couldn’t refresh this device. Please try again."
+        },
         "age": "Age:",
         "back": "Back",
         "close": "Close",
@@ -1519,8 +2206,10 @@
             "deleteForever": "Delete Forever",
             "loading": "Loading...",
             "deleting": "Deleting Account...",
+            "cleanupPending": "Account deletion is incomplete. Try again to finish deleting your account.",
             "recentLoginRequired": "A recent login is required!",
-            "reauthenticateHere": "Reauthenticate here"
+            "reauthenticateHere": "Reauthenticate here",
+            "fallbackPhrase": "DELETE"
         },
         "deleteAccount": "Delete Account",
         "didCopied": "DID copied to clipboard",
@@ -1560,7 +2249,8 @@
             "button": "Export Seed Phrase",
             "revealPrompt": "I understand - Reveal My Seed",
             "confirm": "Confirm",
-            "cancel": "Cancel"
+            "cancel": "Cancel",
+            "fallbackPhrase": "EXPORT"
         },
         "exportSeedPhrase": "Export Seed Phrase",
         "fullName": "Full Name",
@@ -1828,6 +2518,8 @@
         "previewCredentials": "Preview {{count}} Credentials"
     },
     "consentFlow": {
+        "referralUpdated": "Referral updated",
+        "referralUpdatedDescription": "Your connection has a new referral.",
         "aiPassportReauthenticationRequired": "Go back to AI Passport and sign in again.",
         "reviewChanged": "The sharing details changed. Review them before connecting again.",
         "guardianApprovalRequired": "Ask a current account manager to approve this connection, then try again.",
@@ -1928,6 +2620,7 @@
         "aiLearningData": "AI Learning Data",
         "privacyData": {
             "shareData": "Share Your {{brand}} Data",
+            "hcpReconnect": "{{app}} can't use {{categories}} yet. Sign in to {{app}} again to add it.",
             "cannotRead": "This app is not able to read any credentials from your {{brand}}.",
             "liveSyncDescription": "Turning on <0>Live Syncing</0> will automatically share all credentials as you get them. If it's turned off, you can selectively share specific wallet categories and credentials at any time",
             "sharePersonalData": "Share Your Personal Data",
@@ -1942,6 +2635,8 @@
             "notRequesting": "is not requesting to read or write anything to your {{brand}}",
             "viewPersonal": "view your {{fields}}",
             "viewCredentials": "<0>view and access credentials</0> you select to share",
+            "viewHcp": "view your {{categories}} info",
+            "suggestHcp": "suggest additions to your {{categories}} info",
             "sendCredentials": "send credentials to you",
             "developerPrivacyPolicy": "Developer's Privacy Policy"
         },
@@ -1950,7 +2645,16 @@
             "email": "email",
             "profilePicture": "profile picture"
         },
-        "retryPublication": "Your sharing choices are saved. Try again to finish sending them."
+        "retryPublication": "Your sharing choices are saved. Try again to finish sending them.",
+        "writeOff": "Off",
+        "suggestOnly": "Suggest only",
+        "addDirectly": "Add directly",
+        "writeModeLabel": "How this app can add {{category}}",
+        "suggested": "Suggested",
+        "suggestedCredential": "This app suggested a credential for you to accept.",
+        "dismissed": "Dismissed",
+        "dismissedCredential": "You dismissed a suggested credential.",
+        "readableDeliveryDisclosure": "LearnCard can read your selected information on behalf of {{organizations}}."
     },
     "recovery": {
         "cancel": {
@@ -2232,12 +2936,15 @@
             "lostSchoolLogin": "I lost access to my school email or login",
             "title": "Restore Your Account",
             "emailDescription": "Enter the personal recovery email you verified earlier.",
+            "emailDescriptionSchool": "Enter the recovery email you added.",
             "recoveryEmailLabel": "Recovery Email",
             "recoveryEmailPlaceholder": "you@example.com",
             "sendCode": "Send Recovery Code",
             "sendingCode": "Sending code...",
             "checkEmail": "Check Your Email",
             "codeDescription": "Enter the 6-digit code sent to your recovery email.",
+            "noCodeHint": "No code? We can only send one if this is the recovery email of an account with a recovery method set up, like a passkey, recovery phrase or PIN. Check your spam folder too.",
+            "noCodeHintSchool": "Didn't get it? Check spam. School accounts: if no code arrives, ask your school for help.",
             "codeLabel": "Recovery Code",
             "verifyCode": "Verify Code",
             "chooseMethod": "Verify Your Account",
@@ -2251,7 +2958,9 @@
             "successDescription": "Your account is connected to your new login. Set up recovery again to keep it protected.",
             "tooManyAttempts": "Too many incorrect attempts. Try again later.",
             "invalidCode": "That code is incorrect or expired. Request a new code and try again.",
-            "invalidRecoveryMethod": "That recovery method could not verify your account. Try another method."
+            "invalidRecoveryMethod": "That recovery method could not verify your account. Try another method.",
+            "successDescriptionKept": "Your account is connected to your new login. Your other devices and recovery methods still work.",
+            "signInInsteadSchool": "Added a personal email? Just sign in with it."
         },
         "pin": {
             "setPin": "Set a recovery PIN",
@@ -2281,14 +2990,30 @@
             "change": "Change",
             "afterRecovery": {
                 "title": "Set a new recovery PIN",
-                "body": "The PIN you just used has been retired — each PIN works once, so your account stays protected. Choose a new one to keep instant recovery ready.",
+                "body": "Your recovery PIN is no longer active. Choose a new one to keep instant recovery ready.",
                 "hint": "Same rules as before: 6 digits, nothing obvious."
             },
             "afterHoldRecovery": {
                 "title": "Skip the wait next time",
                 "body": "You're back in. Set a 6-digit PIN so you can recover instantly next time, without waiting 7 days."
             },
-            "useInstead": "Use my recovery PIN instead"
+            "pinResetRequired": {
+                "title": "Set a new recovery PIN",
+                "body": "Your old recovery PIN can no longer be used since your account was recovered. Set a new 6-digit PIN to restore automatic recovery."
+            },
+            "pinLocked": {
+                "title": "Your PIN is locked",
+                "body": "It was entered wrong too many times. Set a new PIN so it can get you back in again.",
+                "action": "Set new PIN"
+            },
+            "useInstead": "Use my recovery PIN instead",
+            "samePin": "Choose a different PIN from the one you just used.",
+            "newPinRequired": {
+                "title": "Choose a new recovery PIN",
+                "body": "Your recovery PIN was entered incorrectly before, so it has fewer tries left. Choose a different 6-digit PIN to get all your tries back.",
+                "skipNote": "If you skip this, your current PIN keeps working with fewer tries left. You can choose a new one later in Account Recovery."
+            },
+            "escrowNotice": "An encrypted piece of your account key is held by a secure service. Your PIN unlocks it right away, without a 7-day wait. <0>Learn more</0>"
         },
         "confirmCode": {
             "mismatch": "That code isn't right. Try again.",
@@ -2314,7 +3039,12 @@
         "addAnotherMethod": "Add another method",
         "fullyProtected": "You're fully protected.",
         "added": "Added",
+        "setupReason": {
+            "noWayBackIn": "Add a way to sign back in, so you can get into your account on a new device.",
+            "sharedContact": "Your school email is now also used by another account, so we can't send reset codes there. Add a passkey or recovery phrase to keep access."
+        },
         "escrowHold": {
+            "sharedSchoolContact": "Your school email is also used by another account, so we can't send a reset code there. Sign in with your PIN, passkey or recovery phrase instead.",
             "title": "Was this you?",
             "body": "Someone started recovering your account {{timeAgo}}.",
             "finishesIn": "It finishes {{when}} unless you stop it.",
@@ -2361,9 +3091,170 @@
             "discardEmail": "Discard",
             "discardNote": "The one you saved won't work. You can make a new one anytime."
         },
-        "notFinished": "Not finished"
+        "notFinished": "Not finished",
+        "pinHero": {
+            "title": "Confirm it's you",
+            "description": "Enter your 6-digit PIN to finish signing in.",
+            "otherWays": "Other ways to confirm",
+            "device": "Approve from another device",
+            "deviceDesc": "Scan a code with a device you're signed in on",
+            "showMore": "Show {{count}} more",
+            "showLess": "Show less",
+            "trouble": "Trouble signing in?"
+        },
+        "pinSignIn": {
+            "verifying": "Checking your PIN...",
+            "incorrectOne": "Incorrect PIN. 1 attempt left.",
+            "unavailable": "PIN sign-in isn't available for this account. Use another way to sign in.",
+            "failed": "Something went wrong. Please try again.",
+            "newCodeNeeded": "For your security, each PIN try needs a new email code. Send a new code to try again."
+        },
+        "pinSignInReview": {
+            "title": "You're signed in",
+            "body": "Your other devices stay signed in too.",
+            "secureLink": "Lost a device? Secure your account",
+            "warnTitle": "Someone may have tried your PIN",
+            "warnBodyOne": "It was entered incorrectly 1 time before you signed in. Choose a new PIN to stay protected.",
+            "warnBodyTwo": "It was entered incorrectly 2 times before you signed in. Choose a new PIN to stay protected.",
+            "warnBody": "It was entered incorrectly {{count}} times before you signed in. Choose a new PIN to stay protected.",
+            "warnBodyUnknown": "Your PIN may have been entered incorrectly before you signed in. Choose a new PIN to stay protected.",
+            "choosePin": "Choose a new PIN",
+            "notNow": "Not now"
+        },
+        "secureAccount": {
+            "title": "Secure your account",
+            "intro": "Use this if you think someone else got into your account. It will:",
+            "signOut": "Stop your other devices and other logins from signing in again",
+            "turnOff": "Turn off your old recovery phrase, backup file, passkey and email recovery key",
+            "stayHere": "Keep you signed in on this device",
+            "openDevices": "A device that is open right now may keep working until it signs out. This can't undo anything someone already did with your account.",
+            "afterwards": "Afterwards, you'll add new ways to get back in.",
+            "continue": "Secure my account",
+            "pinTitle": "Keep a recovery PIN",
+            "pinDesc": "Choose a 6-digit PIN. If someone else might know your current PIN, pick a new one. To keep your current PIN, enter it here.",
+            "skipPin": "Continue without a PIN",
+            "skipPinNote": "You can set a new PIN later in Account Recovery.",
+            "working": "Securing your account...",
+            "workingHint": "Keep this page open until it's done.",
+            "doneTitle": "Your account is secured",
+            "doneBody": "Other devices and logins can't sign in again, and your old recovery methods are off.",
+            "pinKept": "Your recovery PIN is on.",
+            "pinNotKept": "Your recovery PIN is off. You can set one again in Account Recovery.",
+            "nextStep": "Add a new way back in so you don't get locked out.",
+            "setUpPasskey": "Set up a passkey",
+            "setUpRecovery": "Add a recovery method",
+            "conflict": "Your account changed while we were securing it. Please try again.",
+            "failed": "We couldn't finish securing your account. Please try again.",
+            "sessionExpired": "Your session expired. Sign in again to secure your account.",
+            "opening": "Opening account security...",
+            "pinDescNewPin": "Choose a new 6-digit PIN, different from your current one."
+        },
+        "signOutOtherDevices": {
+            "section": "Security",
+            "label": "Sign out of other devices",
+            "caption": "Lost a device or see something unfamiliar?",
+            "attention": "Your PIN was entered incorrectly."
+        },
+        "inProgress": "Recovery is already running. Wait for it to finish, then try again.",
+        "emailSender": {
+            "code": "We'll email you a code from {{sender}}, the service that secures your {{brand}} account.",
+            "updates": "Some emails about this request come from {{sender}}, the service that secures your {{brand}} account.",
+            "codeMixed": "Your code may come from {{brand}} or from {{sender}}, the service that secures your {{brand}} account.",
+            "updatesMixed": "Some emails about this request may come from {{brand}} or from {{sender}}, the service that secures your {{brand}} account.",
+            "codeShared": "If you also use {{sender}} with this account, your code may come from {{sender}} instead of {{brand}}.",
+            "updatesShared": "If you also use {{sender}} with this account, some emails about this request may come from {{sender}} instead of {{brand}}."
+        }
+    },
+    "recognition": {
+        "personalSend": {
+            "sendEmail": "Send badge by email",
+            "emailDisclosure": "LearnCard signs the badge in your name. If you don’t have a signing service set up, sending this badge sets up LearnCard’s service as your default. Existing recipients can accept it in their inbox. New recipients receive a claim link by email.",
+            "emailPending": "Claim email requested. The recipient can open it to see their next steps in LearnCard.",
+            "emailLimit": "You’ve reached your daily limit for sending badges by email. Start a new send after your limit resets.",
+            "emailRetry": "We couldn’t confirm this email send. You can safely retry the same badge.",
+            "signingUnavailable": "Your account needs a primary signing authority to send this badge by email.",
+            "title": "Review your badge",
+            "fromYou": "Sends from you",
+            "issuer": "The badge will show you as the issuer.",
+            "recipient": "Send to",
+            "badge": "Badge",
+            "send": "Send badge",
+            "sending": "Sending badge…",
+            "loading": "Getting your badge ready…",
+            "sent": "Badge sent. The recipient can accept it in LearnCard.",
+            "unknown": "We couldn’t confirm whether the badge was sent. Check your LearnCard activity before sending another badge.",
+            "unavailable": "This badge proposal is unavailable. Make sure you’re signed in to the LearnCard account you connected in chat, then open a new proposal.",
+            "error": "We couldn’t start this send. Reopen the proposal in LearnCard to try again."
+        },
+        "approvalSettings": {
+            "selectionLimit": "Remove a selection to choose another.",
+            "sessionSelectionLimit": "Clear your current choice to select another.",
+            "criteria": "Criteria",
+            "recipientName": "{{name}} (@{{profileId}})",
+            "pageTitle": "Recognition",
+            "title": "Scheduled approval settings",
+            "sessionTitle": "Session award settings",
+            "appliesToNew": "Changes apply to new scheduled nominations.",
+            "appliesToSession": "These settings apply to future nominations from this chat connection.",
+            "open": "Open settings page",
+            "requireHuman": "Require human approval",
+            "automaticExplanation": "Choose which badges and people are eligible for automatic approval. Other nominations go to review. Recipients still choose whether to claim their badges.",
+            "templates": "Badge templates",
+            "untitled": "Unnamed badge",
+            "removeTemplate": "Unavailable template (remove to save)",
+            "removeRecipient": "@{{profileId}} (remove to save)",
+            "publishTemplate": "Publish a badge template to make it available here.",
+            "recipients": "Eligible recipients",
+            "openFridayReview": "Open a scheduled batch review in LearnCard to choose eligible recipients.",
+            "openSessionReview": "Open a session nomination in LearnCard to confirm the learner.",
+            "chooseNewRecipients": "Choose new recipients from a batch of scheduled nominations.",
+            "chooseSessionRecipient": "Choose the learner from the session nomination.",
+            "weeklyLimit": "Maximum badges per week",
+            "weeklyLimitHint": "Enter a number from 1 to {{limit}}.",
+            "saving": "Saving…",
+            "save": "Save settings",
+            "saved": "Scheduled approval settings saved.",
+            "reloadOutcome": "We couldn’t confirm the current settings. Reload settings and check your choices before saving.",
+            "reload": "Reload settings",
+            "loading": "Loading scheduled approval settings…",
+            "loadError": "Could not load approval settings.",
+            "retry": "Retry settings",
+            "unavailableFromReview": "Approval settings are unavailable from this review.",
+            "unavailableAccount": "Approval settings are unavailable for this account.",
+            "loadMore": "Load more badge templates",
+            "loadingMore": "Loading badge templates…",
+            "catalogError": "Could not load more badge templates. Try again.",
+            "reviewBadge": "Confirm badge details for {{badge}}",
+            "reviewRecipient": "Confirm identity for @{{profileId}}",
+            "confirmed": "Confirmed for this save",
+            "newTemplateReview": "Confirm the badge details before saving.",
+            "changedTemplateReview": "Automatic approval uses the previously confirmed badge version until you confirm these details.",
+            "newRecipientReview": "Confirm this recipient before saving.",
+            "changedRecipientReview": "Confirm the current recipient before using this account for automatic approval.",
+            "recipientNeedsBatch": "Open a scheduled batch review to confirm the current recipient."
+        },
+        "approvedAutomatically": "Approved automatically",
+        "automaticApprovals": "Scheduled badge nominations approved automatically",
+        "backToNotifications": "Back to Notifications",
+        "claimBadge": "Claim badge",
+        "claimError": "Could not open your badge claim. Try again.",
+        "claimReady": "Your badge is ready",
+        "claimUnavailable": "This badge claim is unavailable.",
+        "openingClaim": "Opening your badge claim…",
+        "reviewNomination": "Review nomination",
+        "reviewPending": "A badge nomination is ready for review",
+        "viewApprovals": "View approvals"
     },
     "alerts": {
+        "announcement": "Announcement",
+        "newAlert": "New",
+        "markRead": "Mark as read",
+        "read": "Read",
+        "markingRead": "Marking as read…",
+        "archiving": "Archiving…",
+        "restore": "Restore",
+        "restoring": "Restoring…",
+        "updateFailed": "Couldn’t update this alert. Please try again.",
         "accepted": "Accepted",
         "active": "Active",
         "alreadyConnected": "You are already connected.",
@@ -2472,6 +3363,8 @@
         "generic": "Something went wrong. Please try again.",
         "goHome": "Go Home",
         "network": "Connection issue. Please check your internet and try again.",
+        "updateRequired": "Your account uses a newer way to sign in. Please update to the latest version of the app (closing and reopening it is often enough), then sign in again.",
+        "updateRequiredTitle": "Update required",
         "notFound": "Page not found.",
         "retry": "Try Again",
         "sessionExpired": "Your session has expired. Please sign in again.",
@@ -2617,7 +3510,7 @@
             "step2": "Your credential arrives safely",
             "step3": "It's yours to keep, forever",
             "privacy": "Your identity is only shared to complete this exchange. You're always in control of your data.",
-            "connecting": "Connecting...",
+            "connecting": "Connecting…",
             "claimButton": "Claim my credential",
             "decline": "No thanks, take me home",
             "loginRequired": "Please log in to continue."
@@ -2654,8 +3547,27 @@
             "haveAccount": "Have an account?"
         },
         "boost": {
-            "accepted": "Accepted",
-            "expiredHeader": "The boost claim link has expired or has reached the maximum number of times it can be claimed."
+            "accepted": "Accepted"
+        },
+        "recovery": {
+            "checking": "Checking your claim...",
+            "claiming": "Claiming your credential...",
+            "saving": "Saving to your collection...",
+            "refreshing": "Refreshing your collection...",
+            "checkFailed": "We couldn't confirm your claim. Your link is still here so you can try again.",
+            "claimUncertain": "Your claim may have completed. Check for your credential before trying again.",
+            "saveFailed": "Your credential was claimed, but saving wasn't confirmed. Try saving it again.",
+            "refreshFailed": "Your credential is saved. We couldn't refresh your collection.",
+            "pending": "Your claim is still being resolved. Check again to find the result without claiming another copy.",
+            "expired": "This claim link has expired. Ask the issuer for a new link.",
+            "exhausted": "This claim link has reached its claim limit. Ask the issuer for a new link.",
+            "unavailable": "This claim link isn't available. Ask the issuer to check the link.",
+            "contextChanged": "Your account or connection settings changed; close this page and reopen the original link to continue.",
+            "savedToOriginalAccount": "Your credential was saved to your original account.",
+            "tryAgain": "Try again",
+            "check": "Check for my credential",
+            "save": "Save my credential",
+            "refresh": "Refresh my collection"
         },
         "duplicate": {
             "title": "Already saved",
@@ -2669,6 +3581,7 @@
         "modal": {
             "earnedTitle": "You've Earned a Credential!",
             "claimedTitle": "Credential Claimed!",
+            "verificationFailed": "We couldn't verify this",
             "claimedBody": "The credential has been added to your wallet.",
             "loadingCredential": "Loading credential...",
             "loadErrorTitle": "Unable to Load Credential",
@@ -2780,7 +3693,7 @@
             "cancelled": "Request cancelled. Return to the issuing website.",
             "connectTitle": "Connecting your account",
             "connectDescription": "Preparing this website’s request.",
-            "connecting": "Connecting...",
+            "connecting": "Connecting…",
             "savedBeforeCancel": "Credentials already saved remain in your Passport ({{saved}})."
         }
     },
@@ -3116,7 +4029,8 @@
             "preview": {
                 "criteria": "Criteria",
                 "certificate": "Certificate",
-                "id": "ID"
+                "id": "ID",
+                "awardedOn": "Awarded on {{date}}"
             },
             "loading": {
                 "issuing": "Issuing boost...",
@@ -3330,6 +4244,7 @@
             "deleteCredentialError": "Error deleting credential: unable to locate record ID.",
             "shareLinkCopied": "Share link copied to clipboard",
             "shareLinkCopyFailed": "Unable to copy share link to clipboard",
+            "clrEndorsementsUnavailable": "Your link works, but endorsements on included achievements could not be added.",
             "shareLinkGenerationFailed": "We couldn’t create a share link. Please try again.",
             "templateIdCopied": "Template ID copied to clipboard",
             "templateIdCopyFailed": "Unable to copy template ID to clipboard",
@@ -3449,7 +4364,6 @@
         }
     },
     "aiInsights": {
-        "aboutCount": "About {{count}} {{title}} worldwide",
         "accepted": "Accepted",
         "addSalaryToCompare": "Add your salary to see how you compare against the market.",
         "addTitleForCareerData": "Add a professional title to see career data here.",
@@ -3457,7 +4371,6 @@
         "approved": "Approved",
         "askAboutSkills": "Ask about your skills...",
         "average": "average",
-        "averageSalaries": "Average Salaries",
         "basedOnAnswersAndData": "Based on your answers and occupation data.",
         "buildYourProfile": "Build your {{brand}} to unlock personalized learning insights and track your skill development journey.",
         "cancelInsightsRequest": "Cancel Insights Request",
@@ -3502,10 +4415,6 @@
         "loadingMoreRoles": "Loading more roles...",
         "loginToRequest": "Login to Request",
         "loginToRequestFrom": "Please <0>Login</0> to <1>Request Insights</1> from <br /> <2>{{name}}</2>",
-        "makeMoreThan": "It looks like you make more than {{percent}}% of other {{title}} in the market.",
-        "marketAvg": "MARKET AVG",
-        "marketHigh": "MARKET HIGH",
-        "marketLow": "MARKET LOW",
         "moreRoles": "More Roles",
         "noAdditionalRoles": "No additional roles are available yet.",
         "noContacts": "No Contacts",
@@ -3529,7 +4438,6 @@
         "roomForGrowth": "Room for Growth",
         "salaryComparisonAria": "Salary comparison for {{title}}. Your salary is {{salary}}. Market range is {{low}} to {{high}}, with an average of {{avg}}. You are above {{percent}}% of other {{titlePlural}} in the market.",
         "salaryDataNotFound": "We could not find salary data for this title yet.",
-        "salaryNotAvailable": "Salary not available",
         "searchByName": "Search by name...",
         "searchResults": "Search Results",
         "searchRoles": "Search roles...",
@@ -3664,6 +4572,7 @@
             "noPathways": "No learning pathways available for this session.",
             "pathwayModalSubtitle": "Select a pathway to keep exploring this topic",
             "pathwayModalTitle": "Continue Your Learning Journey",
+            "personalizedSuggestionsUnavailable": "Personalized suggestions are unavailable. You can still chat.",
             "placeholderInsights": "Ask anything...",
             "placeholderTutor": "Say anything...",
             "resumeTopicEmphasis": "Select a topic",
@@ -3675,6 +4584,19 @@
             "topicSelectionQuestion": "What would you like to learn about?"
         },
         "checkingActiveSession": "Checking sessions...",
+        "skillCheck": {
+            "awaitingReview": "You passed. Your badge is awaiting review.",
+            "notificationHint": "You’ll get a LearnCard notification when it’s ready.",
+            "numericAnswer": "Enter a number",
+            "checking": "Checking availability…",
+            "loadError": "Could not load the skill check.",
+            "send": "Send for badge review",
+            "sending": "Checking your answer…",
+            "sharing": "If your answer shows the skill, the badge reviewer will receive the result.",
+            "submitError": "Could not send your answer. Try again.",
+            "title": "Optional skill check",
+            "tryAgain": "Take another look and try again."
+        },
         "finish": "Finish",
         "finishSession": "Finish Session",
         "hasCompleted": "has successfully completed",
@@ -3742,6 +4664,22 @@
         "skillsHub": "Skills Hub"
     },
     "base": {
+        "inAppMessages": {
+            "skip": "Skip",
+            "tourProgress": "{{current}} of {{total}}",
+            "next": "Next",
+            "previous": "Previous",
+            "done": "Done",
+            "progress": "Story progress",
+            "error": "Something went wrong. Please try again.",
+            "retry": "Try Again",
+            "loading": "Loading…",
+            "opening": "Opening…",
+            "checking": "Checking…",
+            "downloading": "Downloading… {{progress}}%",
+            "installing": "Installing…",
+            "upToDate": "You're on the latest version."
+        },
         "verification": {
             "selfIssued": "Self Issued",
             "trustedIssuer": "Trusted Issuer",
@@ -3781,7 +4719,22 @@
             },
             "expires": "Expires"
         },
+        "profileFields": {
+            "unavailable": "Field unavailable",
+            "permission": "Permission",
+            "off": "Keep private",
+            "once": "Allow once",
+            "live": "Keep updated",
+            "choose": "Choose an option",
+            "selfDescribe": "Prefer to self-describe",
+            "enterAnswer": "Enter your answer",
+            "error": "Something went wrong. Please try again.",
+            "retry": "Try again",
+            "loading": "Loading…",
+            "saving": "Saving…"
+        },
         "consentAudience": {
+            "fullCredential": "{{organizations}} can receive a complete copy of each credential you select, including your details and any issuer signature.",
             "title": "Review who receives your data",
             "description": "Your selected information will be available to everyone listed below.",
             "confirm": "Confirm Sharing",
@@ -3820,10 +4773,13 @@
             }
         },
         "credential": {
+            "moreOptions": "More options",
             "lifecycle": {
                 "revoked": "Revoked",
                 "suspended": "Suspended"
-            }
+            },
+            "awardedOn": "Awarded on {{date}}",
+            "awardedOnBy": "Awarded on {{date}} by"
         }
     },
     "skills": {
@@ -4021,6 +4977,26 @@
     },
     "endorsement": {
         "optional": "Optional",
+        "child": {
+            "title": "Endorsements",
+            "count": "Endorsements: {{count}}",
+            "wholeRecordTitle": "Endorsements of the entire learning record",
+            "requested": "<0>{{name}}</0> has requested your endorsement for one item in their learning record.",
+            "partOf": "Part of {{title}}",
+            "issuedBy": "Issued by {{issuer}}",
+            "supportingEvidence": "Supporting evidence",
+            "unavailable": "You can’t request an endorsement for this item.",
+            "view": "View Endorsement",
+            "entryActions": "Actions for {{name}}’s endorsement",
+            "show": "Show endorsement",
+            "hide": "Hide endorsement",
+            "delete": "Delete endorsement…",
+            "confirmDelete": "Delete {{name}}’s endorsement?",
+            "unknownEndorser": "Unknown endorser",
+            "saveFailed": "Couldn’t update this endorsement. Try again.",
+            "publishFailed": "Endorsement accepted. Couldn’t confirm that it’s visible on links. Check its visibility from the item.",
+            "loadFailed": "Couldn’t load endorsements. Try again."
+        },
         "button": {
             "request": "Request Endorsement"
         },
@@ -4081,10 +5057,12 @@
         "request": {
             "header": {
                 "title": "Endorsement Request",
-                "text": "Send a request to someone who can vouch for your {{categoryType}}, <0>{{title}}</0>."
+                "text": "Send a request to someone who can vouch for your {{categoryType}}, <0>{{title}}</0>.",
+                "childText": "Send a request to someone who can vouch for <0>{{title}}</0>."
             },
             "options": {
                 "howToSend": "How do you want to send it?",
+                "childDisclosure": "This link shares this credential and the title of its learning record, but not the rest of the record.",
                 "copyLink": "Copy Link",
                 "generating": "Generating...",
                 "getCode": "Get Code",
@@ -4155,12 +5133,18 @@
             "confirm": "Yes, Delete"
         },
         "viewRequest": {
+            "dismiss": "Dismiss",
             "ok": "OK",
             "errorOpening": "We couldn't open this credential. Please try again."
         }
     },
     "verification": {
         "title": "Credential Verifications",
+        "boostAssociation": {
+            "check": "Authenticity:",
+            "notVerified": "Not verified",
+            "absent": "This credential has no signed LearnCard Network association."
+        },
         "viewJson": "View json",
         "hideJson": "Hide json",
         "status": {
@@ -4342,7 +5326,7 @@
         "activityCount": "Showing {{count}} activities from this app",
         "editAccess": "Edit access",
         "dataAccess": "Data access",
-        "connecting": "Connecting...",
+        "connecting": "Connecting…",
         "disconnecting": "Disconnecting...",
         "connected": "Connected",
         "disconnected": "Successfully Disconnected",
@@ -4421,7 +5405,7 @@
         "unableToLoadPermissions": "Unable to load data permissions for this app.",
         "uninstallNote": "You can uninstall this app at any time from your installed apps.",
         "previewOnly": "Preview Only",
-        "connecting": "Connecting...",
+        "connecting": "Connecting…",
         "install": "Install",
         "permission": {
             "requestIdentity": {
@@ -4633,6 +5617,7 @@
         }
     },
     "notifications": {
+        "viewCampaign": "View",
         "contract": "your contract",
         "loadErr": "Unable to load activity",
         "updates": "Updates",
@@ -4710,6 +5695,19 @@
             "maxClaims": "Max claims (optional)",
             "unlimited": "Unlimited"
         }
+    },
+    "credentialShare": {
+        "copyLink": "Copy Link",
+        "publicPreviewPersistent": "Public preview is published and may remain available. Social apps may keep their own copies, even if you later change sharing settings.",
+        "publicPreviewPrivate": "A public preview shows the credential name, issuer and image. Once published, it may remain available, and social apps may keep copies. Everything else stays encrypted.",
+        "issuerUnavailable": "Issuer details are unavailable. You can still share the encrypted link.",
+        "enablePreview": "Enable Public Preview",
+        "publishingPreview": "Publishing preview...",
+        "addToLinkedIn": "Add to LinkedIn",
+        "postToLinkedIn": "Post to LinkedIn",
+        "linkedInOrgId": "LinkedIn organization ID (optional)",
+        "linkedInOrgIdHelp": "Find the numeric ID in your LinkedIn admin page URL. Enter the number, not the page slug. Leave blank to remove it.",
+        "linkedInOrgIdError": "Enter digits only."
     },
     "developerPortal": {
         "shell": {
@@ -6983,6 +7981,79 @@
                     "featureConsentFlow": "Consent Flow",
                     "infoBanner": "These contracts are referenced in your integration code. Users will see a consent prompt when your app requests access via these contracts."
                 },
+                "webhooks": {
+                    "title": "Webhooks & Event Feed",
+                    "description": "Get signed contract events for this integration on your server, or poll them from the event feed.",
+                    "separateNote": "These integration events are separate from the notification webhook on your profile.",
+                    "docsLink": "Read the integration webhooks guide",
+                    "statusEnabled": "Receiving events since {{date}}",
+                    "statusDisabled": "Not receiving events",
+                    "urlTitle": "Webhook URL",
+                    "urlDescription": "LearnCard sends each contract event to this URL as a signed POST request. The first time you save a URL, a signing secret is created and shown once.",
+                    "urlPlaceholder": "https://example.com/learncard/webhook",
+                    "urlInvalid": "Enter a full URL that starts with https:// or http://",
+                    "saveUrl": "Save URL",
+                    "removeUrl": "Remove URL",
+                    "urlSaved": "Webhook URL saved",
+                    "urlRemoved": "Webhook URL removed",
+                    "saveFailed": "Could not save your changes. Try again.",
+                    "feedToggle": "Enable the event feed without a webhook",
+                    "feedDescription": "Records contract events for this integration so your server can poll them. Saving a webhook URL turns this on automatically. Turning it off stops webhook deliveries right away: events that were still waiting are not delivered but stay in the event feed, and no new events are recorded while it is off.",
+                    "feedEnabled": "Event feed enabled",
+                    "feedDisabled": "Event feed disabled",
+                    "secretTitle": "Signing secret",
+                    "secretDescription": "Use this secret to verify the X-LearnCard-Signature header on each request.",
+                    "secretNone": "No signing secret yet. One is created when you save a webhook URL.",
+                    "secretExists": "A signing secret is set. It is only shown when it is created or rotated.",
+                    "rotateSecret": "Rotate secret",
+                    "rotateHint": "Rotating creates a new secret. The current one keeps working for 24 hours.",
+                    "newSecretLabel": "Your new signing secret",
+                    "secretOnceWarning": "Copy this secret now. You will not see it again.",
+                    "dismissSecret": "I have saved it",
+                    "previousSecretExpires": "Your previous secret keeps working until {{date}}.",
+                    "copySecret": "Copy secret",
+                    "secretCopied": "Secret copied",
+                    "copyFailed": "Could not copy the secret",
+                    "rotateFailed": "Could not rotate the secret. Try again.",
+                    "healthTitle": "Delivery health",
+                    "healthDescription": "How deliveries to your webhook URL are going, including test events.",
+                    "healthRefresh": "Refresh delivery health",
+                    "healthLoadFailed": "Could not load delivery health. Try again.",
+                    "healthStateActive": "Active",
+                    "healthStateFailing": "Failing",
+                    "healthStateDisabled": "Disabled",
+                    "healthStateActiveHint": "The most recent delivery attempt succeeded, or nothing has been sent yet.",
+                    "healthStateFailingHint": "The most recent delivery attempt failed.",
+                    "healthStateDisabledHint": "No webhook URL is saved, or events are turned off.",
+                    "healthLastSuccess": "Last successful delivery",
+                    "healthLastFailure": "Last failed delivery",
+                    "healthNever": "Never",
+                    "healthPending": "Events waiting for a first attempt",
+                    "healthRetrying": "Events waiting for a retry",
+                    "healthSecretVersion": "Signing secret version",
+                    "healthNoSecret": "No secret yet",
+                    "reasonHttp": "Your server answered with HTTP {{status}}.",
+                    "reasonTimeout": "Your server did not answer in time.",
+                    "reasonNetwork": "LearnCard could not reach your server.",
+                    "reasonInvalid": "The webhook URL is not a public address.",
+                    "reasonRedirect": "Your server answered with a redirect, which LearnCard does not follow.",
+                    "reasonOther": "The delivery failed.",
+                    "testTitle": "Test delivery",
+                    "testDescription": "Send one signed integration.test event to your webhook URL and see the result right away. Test events do not appear in the event feed. You can send 10 per minute.",
+                    "testNeedsUrl": "Save a webhook URL to send a test event.",
+                    "sendTest": "Send test event",
+                    "sending": "Sending...",
+                    "testDelivered": "Delivered in {{latency}} ms. Your server answered with HTTP {{status}}.",
+                    "testFailedStatus": "Not delivered. Your server answered with HTTP {{status}} after {{latency}} ms.",
+                    "testFailedTimeout": "Not delivered. Your server did not answer in time.",
+                    "testFailedNetwork": "Not delivered. LearnCard could not reach your server.",
+                    "testFailedInvalid": "Not delivered. This webhook URL is not allowed. Use a public HTTPS address.",
+                    "testFailedRedirect": "Not delivered. Your server answered with a redirect (HTTP {{status}}). LearnCard does not follow redirects, so use the final URL.",
+                    "testFailedNoWebhook": "Not delivered. This integration has no webhook URL or signing secret.",
+                    "testFailedGeneric": "Not delivered. Try again.",
+                    "testRequestFailed": "Could not send the test event. Try again.",
+                    "testRateLimited": "Too many test events. Wait a minute, then try again."
+                },
                 "signing": {
                     "title": "Signing Authority",
                     "description": "Configure how credentials are signed",
@@ -7017,6 +8088,7 @@
                 "config": "Config",
                 "embedCode": "Embed Code",
                 "contracts": "Contracts",
+                "webhooks": "Webhooks",
                 "connections": "Connections",
                 "signing": "Signing",
                 "branding": "Branding",
@@ -7992,7 +9064,7 @@
                     "contractSelectedTitle": "Contract Selected",
                     "copyUriButton": "Copy URI",
                     "copiedButton": "Copied!",
-                    "saveContractWarning": "Important: Save this Contract URI — you'll need it to send credentials later.",
+                    "saveContractWarning": "Save this contract URI to request consent from your users.",
                     "continueButton": "Continue"
                 },
                 "redirectHandlerStep": {
@@ -8025,7 +9097,7 @@
                     "statusWarning": "No API tokens found",
                     "statusReadyHint": "Ready to use",
                     "statusSelectHint": "Select a token to use in your code",
-                    "statusWarningHint": "Create one to continue",
+                    "statusWarningHint": "You can create a token later.",
                     "tokenNameLabel": "Token Name",
                     "tokenNamePlaceholder": "e.g., Production Server",
                     "permissionsLabel": "Permissions",
@@ -8054,8 +9126,8 @@
                     "createdFromGuide": "Created from Connect Website Guide"
                 },
                 "sendCredentialsStep": {
-                    "title": "Create Credential Templates",
-                    "description": "Create credential templates that you'll issue to users who connect with your app. Templates are saved and reusable across multiple issuances.",
+                    "title": "Credential Templates (Optional)",
+                    "description": "You don’t need a template to request existing credentials. If you plan to issue credentials, create a reusable template now or later in the Templates tab on your dashboard.",
                     "step2Title": "Send Credentials via API",
                     "step2Desc": "Use the <0>send</0> method to issue credentials to users who have connected with your app:",
                     "step2Info": "What this does: Issues the credential from your template to the user and writes it to your consent flow contract — all in one call.",
@@ -8084,20 +9156,20 @@
                     "didDesc": "The user's decentralized identifier (DID). Use this to send credentials to them.",
                     "vpDesc": "A VP JWT containing a delegate credential. This proves the user authorized your app to act on their behalf for this contract.",
                     "exampleCallback": "Example callback URL your server will receive:",
-                    "step3Title": "Test Credential Delivery",
-                    "step3Desc": "After receiving the callback, run the send command from your backend to issue a credential:",
+                    "step3Title": "Test Credential Delivery (Optional)",
+                    "step3Desc": "If your contract allows issuance, use a saved template and the recipient’s DID from the callback to test delivery:",
                     "step3Verify": "Verify: The recipient should see the credential in their LearnCard wallet. Check the dashboard Connections tab to confirm delivery.",
                     "backButton": "Back",
                     "continueButton": "Continue to Go Live"
                 },
                 "goLive": {
                     "title": "Ready to Connect!",
-                    "description": "You've set up everything needed for consent-based data sharing. Activate your integration to start connecting with users.",
-                    "completedItems0": "Created consent flow contract",
-                    "completedItems1": "Set up redirect handler",
-                    "completedItems2": "Configured API access",
-                    "completedItems3": "Created credential templates",
-                    "completedItems4": "Tested consent flow integration"
+                    "description": "Activate your integration to open the dashboard. You can add credential templates there at any time.",
+                    "completedItems0": "Selected a consent flow contract",
+                    "completedItems1": "Reviewed redirect setup",
+                    "completedItems2": "Reviewed API setup",
+                    "completedItems3": "Saved credential templates",
+                    "completedItems4": "Reviewed testing instructions"
                 },
                 "noIntegration": "Please select an integration from the header dropdown to continue."
             },
@@ -8135,7 +9207,7 @@
                     "reqHttps": "Must be HTTPS (not HTTP)",
                     "reqResponseTime": "Respond within 30 seconds",
                     "reqStatus2xx": "Return 2xx status code on success",
-                    "reqSignature": "Verify the signature header"
+                    "reqSignature": "Verify the Authorization bearer token and check it was issued by the LearnCard Network"
                 },
                 "handleEventsStep": {
                     "title": "Handle Events",
@@ -8224,7 +9296,239 @@
             "courseCatalog": {
                 "noIntegration": "Please select an integration from the header dropdown to continue."
             },
+            "referrals": {
+                "participants": {
+                    "title": "Who's involved",
+                    "ownerRequired": "Switch to the partner organization before setting up the referral. Your personal profile is used to run the learner test.",
+                    "managedReferrerHint": "Choose an organization managed directly by your account.",
+                    "createReferrer": "Create referring organization",
+                    "createReferrerHint": "This creates a new organization in the current environment and adds it to this draft.",
+                    "createAndAddReferrer": "Create and add referrer",
+                    "creatingReferrer": "Creating organization…",
+                    "createReferrerFailed": "Couldn’t create the organization. Check whether the profile ID is available and try again.",
+                    "lock": "Recipients are locked after the first learner consents, even if they later withdraw consent."
+                },
+                "sharing": {
+                    "title": "What's shared"
+                },
+                "launch": {
+                    "title": "Go live",
+                    "integrationGuide": "Referral integration guide"
+                },
+                "preview": {
+                    "title": "Learner preview",
+                    "hint": "These examples update as you edit.",
+                    "invite": "Invite",
+                    "consent": "Consent",
+                    "outcome": "Outcome",
+                    "partnerPlaceholder": "Partner organization",
+                    "referrerPlaceholder": "Referring organization",
+                    "outcomePlaceholder": "Outcome credential",
+                    "outcomeDescription": "This example shows the type of credential a learner may receive after a referral and who would issue it.",
+                    "issuerPlaceholder": "Outcome issuer"
+                },
+                "form": {
+                    "intro": "Set up a referral and preview what learners will see at each step.",
+                    "steps": "Referral setup steps",
+                    "participantsHint": "Choose who owns the referral and who can send invitations.",
+                    "sharingHint": "Choose the data to request and who issues the outcome.",
+                    "programName": "Program name",
+                    "search": "Search or enter a profile ID",
+                    "searching": "Searching profiles…",
+                    "partner": "Partner organization",
+                    "partnerHint": "The partner owns the consent contract.",
+                    "useMyProfile": "Use my profile",
+                    "referrers": "Referring organizations",
+                    "referrersHint": "Referrers send invitations and can receive approved data.",
+                    "referrer": "Referrer {{number}}",
+                    "removeReferrer": "Remove referrer {{number}}",
+                    "addReferrer": "Add a referrer",
+                    "personalData": "Personal data",
+                    "profileData": "Additional profile fields",
+                    "required": "Required",
+                    "requiredField": "Require {{field}}",
+                    "fields": {
+                        "name": "Full name",
+                        "email": "Email address",
+                        "phone": "Phone number",
+                        "birthDate": "Date of birth",
+                        "country": "Country of residence",
+                        "avatar": "Profile picture"
+                    },
+                    "outcomeCategory": "Outcome category",
+                    "chooseCategory": "Choose a category",
+                    "outcomeIssuer": "Outcome issuer",
+                    "partnerDefault": "Use the partner by default",
+                    "outcomeRequired": "Require this outcome category",
+                    "outcomeLock": "Changing an outcome issuer after consent may require learners to agree again.",
+                    "delivery": "Delivery options",
+                    "readable": "Enable readable delivery",
+                    "selectedFields": "{{count}} selected",
+                    "webhookEnv": "Webhook environment variable",
+                    "webhookEnvReplacesUrl": "Entering an environment variable replaces the imported webhook URL.",
+                    "incomplete": "Review the organizations, outcome, and delivery settings before continuing.",
+                    "invalidParticipants": "Enter a program name and valid profile IDs for the partner and each referrer. Use a different profile for each organization.",
+                    "import": "Import setup",
+                    "importing": "Importing setup…",
+                    "importError": "Choose a YAML or JSON file for one supported referral program.",
+                    "hidePreview": "Hide preview"
+                },
+                "live": {
+                    "intro": "Check your setup in staging before inviting learners.",
+                    "local": "Local",
+                    "staging": "Staging",
+                    "production": "Production",
+                    "review": "Review setup",
+                    "checkHint": "Check the existing contract, signer, and delivery for this environment.",
+                    "checkSetup": "Check setup",
+                    "checking": "Checking setup…",
+                    "download": "Download YAML",
+                    "apply": "Apply to {{environment}}",
+                    "applying": "Applying setup…",
+                    "planCreate": "This setup will create a new referral contract.",
+                    "planUpdate": "This setup will update the existing referral contract.",
+                    "planFrozen": "Recipients are locked. Use a new program name to set up a different audience.",
+                    "planUnchanged": "The existing referral contract matches this setup.",
+                    "reconsent": "I understand that {{count}} learners will need to consent again.",
+                    "productionReview": "Before applying here, test the same setup in staging.",
+                    "checklist": "Readiness checklist",
+                    "contract": "Contract created",
+                    "signing": "Outcome signing",
+                    "readable": "Readable delivery",
+                    "webhook": "Webhook verified",
+                    "testers": "Testers enabled",
+                    "ready": "Ready",
+                    "pending": "Pending",
+                    "optional": "Optional",
+                    "sendWebhookTest": "Send test event",
+                    "sendTestReferral": "Send me a test referral",
+                    "sendingTest": "Sending test…",
+                    "testSent": "Test invitation sent. Switch to your personal profile and open Privacy & Data to review it.",
+                    "handoff": "Contract URI",
+                    "cliSetup": "CLI provisioning and handoff",
+                    "wrongOwner": "Switch to the partner profile before checking this setup.",
+                    "environmentMismatch": "The active network doesn’t match this app environment. Switch to the matching network before checking or changing the setup.",
+                    "unmanagedReferrer": "One or more referrers need to be added as organizations managed by your account. Use the CLI setup guide to add them.",
+                    "invalidFields": "Some requested fields aren’t configured for this environment.",
+                    "webhookFailed": "The test event couldn’t be delivered. Check the webhook and try again.",
+                    "testFailed": "The test invitation couldn’t be sent. Check your staging profiles and try again.",
+                    "checkFailed": "The setup couldn’t be completed. Check the setup again and try once more."
+                },
+                "locks": {
+                    "afterConsent": "Locked once the first person says yes.",
+                    "locked": "Locked after the first consent. This also applies if the person later withdraws.",
+                    "reconsentHint": "Changes to requested information or outcomes can require people to consent again. Review who is affected before applying.",
+                    "newProgram": "The recipients or outcome issuer are locked. Use a new program for these changes."
+                },
+                "readiness": {
+                    "enableTesters": "How to enable testers",
+                    "unchecked": "Not checked",
+                    "testers": "Testers enabled for this account",
+                    "enableReadable": "Enable readable delivery",
+                    "enablingReadable": "Enabling readable delivery…",
+                    "delegation": "I authorize LearnCard to deliver readable outcomes on behalf of these referring organizations.",
+                    "readableFailed": "Readable delivery could not be enabled. Check the referring organizations and try again.",
+                    "readableMismatch": "The existing readable delivery setting differs from this draft. Review the referring organizations before you continue.",
+                    "readableLocked": "Readable delivery must be enabled before the first person consents.",
+                    "replaceRecipient": "One or more recipients already have a delivery setup that needs a different recipient profile.",
+                    "enableSigning": "Set up outcome signing",
+                    "enablingSigning": "Setting up signing…",
+                    "signingFailed": "Couldn’t set up outcome signing. Check that you manage the issuer profile and try again.",
+                    "enableWebhook": "Enable webhook delivery",
+                    "webhookHint": "Enter each receiver’s HTTPS URL in Integration handoff. The environment variable is for CLI setup.",
+                    "webhookRequired": "Use a webhook for each referrer to verify the full loop."
+                },
+                "selfTest": {
+                    "title": "Test with your own account",
+                    "intro": "Send, accept, and share an outcome in staging. Then check that each configured receiver got the exact event.",
+                    "unavailable": "Check setup in staging to confirm contract, signing, test access, and any requested delivery first.",
+                    "lockWarning": "Accepting this test counts as the first consent and locks the recipients and outcome issuer for this staging contract.",
+                    "loadTemplates": "Choose a test credential",
+                    "loadingTemplates": "Loading credentials…",
+                    "template": "Test credential",
+                    "chooseTemplate": "Select a published template",
+                    "noTemplates": "Create a published credential template in the outcome category under the issuer profile, then check again.",
+                    "accept": "Invitation sent. On your personal profile, open Privacy & Data and accept the referral. Switch back to the partner profile and check test progress.",
+                    "confirmOutcome": "We couldn’t confirm issuance yet. Choose Check test progress to check the same outcome. To start over, open this referral’s connection on your personal profile in Privacy & Data → Connected apps & services. Choose Revoke Access, then Yes, Revoke Access. Return here and choose Clear test progress.",
+                    "share": "Switch to your personal profile and choose Claim on the suggested outcome in Alerts. In Privacy & Data → Connected apps & services, open this referral and use Edit Permissions to share the outcome. Switch back to the partner profile to check progress.",
+                    "setupChanged": "The reviewed contract or a receiver changed. Check setup again. Revoke the test connection on your personal profile before starting a fresh test.",
+                    "rollout": "In the staging LaunchDarkly environment, enable referrals for both the partner profile and your personal test profile.",
+                    "webhooksRequired": "Configure and verify a webhook for each referring organization before running the full staging test.",
+                    "returnToPartner": "Switch back to the partner profile to check test progress.",
+                    "openAlerts": "Open Alerts",
+                    "waitWebhook": "The outcome was shared. Waiting for the configured receivers to acknowledge the referral event.",
+                    "complete": "Test complete. Your personal profile accepted the invitation and shared the outcome.",
+                    "ended": "This test is no longer active. Clear its progress to start a new test.",
+                    "openPrivacy": "Open Privacy & Data",
+                    "checkProgress": "Check test progress",
+                    "reset": "Clear test progress",
+                    "existingConsent": "Your personal profile already has active consent for this contract. Withdraw it in Privacy & Data to run a fresh test.",
+                    "templateUnavailable": "The selected template is unavailable. Choose a published template from the outcome issuer.",
+                    "signerUnavailable": "The outcome issuer’s signing setup is unavailable. Check signing before continuing.",
+                    "failed": "The test step couldn’t be confirmed. Check your staging setup and try again.",
+                    "webhookFailed": "A receiver failed to acknowledge the outcome event. Check the integration’s webhook and delivery history.",
+                    "webhooksVerified": "All referring organizations’ webhooks acknowledged this referral outcome."
+                },
+                "promotion": {
+                    "unverified": "Verification expired or the staging setup changed. Open production review again from staging.",
+                    "preparing": "Verifying staging test…",
+                    "enabled": "On",
+                    "disabled": "Off",
+                    "promote": "Promote to production",
+                    "stagingHint": "Complete the staging test with a webhook for every referrer to open the production review.",
+                    "reviewProduction": "Review production changes",
+                    "linkedDraft": "This draft was loaded from a link. Verify the referring organizations and outcome issuer before promoting.",
+                    "productionHint": "Compare the staging setup with the current production contract. Sign in as the production partner to check and apply it. Configure credentials and receiver URLs separately in production.",
+                    "setting": "Setting",
+                    "proposed": "Staging proposal",
+                    "none": "None",
+                    "permissions": "Permissions requested",
+                    "startStaging": "Complete the staging test and open production review from staging to create this contract."
+                },
+                "handoff": {
+                    "connectionDetails": "Connection details",
+                    "title": "Integration handoff",
+                    "recipient": "Referring organization",
+                    "network": "Network",
+                    "customNetwork": "Custom network",
+                    "generate": "Create handoff",
+                    "generating": "Creating handoff…",
+                    "once": "Save these credentials in your secret manager before closing this card.",
+                    "token": "API token",
+                    "webhookSecret": "Webhook signing secret",
+                    "webhookExisting": "This integration already has a signing secret. Use your saved copy or rotate it.",
+                    "webhookPaused": "Contract events are paused. Re-enable delivery to the existing receiver.",
+                    "webhookReceiver": "Show receiver address",
+                    "enableWebhook": "Re-enable webhook",
+                    "enablingWebhook": "Re-enabling webhook…",
+                    "enableWebhookFailed": "The webhook could not be re-enabled. Review its current settings before trying again.",
+                    "webhookMissing": "Set up the referrer’s webhook to include a signing secret.",
+                    "webhookFailed": "The API token is ready. Check the webhook setup before trying again.",
+                    "retryWebhook": "Retry webhook setup",
+                    "rotate": "Rotate webhook secret",
+                    "rotating": "Rotating webhook secret…",
+                    "rotateConfirm": "I’ll update the receiver within 24 hours, when the previous secret stops working.",
+                    "rotationFailed": "Couldn’t confirm the rotation. Check the webhook before trying again.",
+                    "createFailed": "Couldn’t create the handoff. Check the contract and selected referrer, then try again.",
+                    "cleanupFailed": "Couldn’t confirm that the API token was revoked. Revoke this grant before trying again.",
+                    "copy": "Copy handoff",
+                    "copying": "Copying handoff…",
+                    "copied": "Handoff copied.",
+                    "copyFailed": "Couldn’t copy the handoff. Download it instead.",
+                    "download": "Download handoff",
+                    "dismiss": "Close handoff",
+                    "checkingWebhook": "Checking webhook…",
+                    "webhookUrl": "Webhook URL (optional)",
+                    "webhookUrlHint": "Use the HTTPS receiver for this network. Existing webhook URLs stay in place.",
+                    "webhookUrlInvalid": "Enter a valid HTTPS webhook URL without credentials or a fragment."
+                }
+            },
             "useCases": {
+                "referrals": {
+                    "title": "Referrals",
+                    "subtitle": "Set up a referral",
+                    "description": "Connect a referring organization and a partner, then test consent and outcomes in staging."
+                },
                 "issueCredentials": {
                     "title": "Issue Credentials",
                     "subtitle": "Give badges to users",
@@ -8517,7 +9821,8 @@
         "manyResults": "{{count}} results for \"{{query}}\"",
         "shortcuts": {
             "skillInsights": "Skill Insights",
-            "boostAFriend": "Boost a Friend"
+            "boostAFriend": "Boost a Friend",
+            "schoolConnect": "School Connect"
         }
     },
     "addToPassport": {
@@ -8985,16 +10290,16 @@
         "addByHint": "Add by name, @username, or email",
         "linkOnIssue": "We'll create a shareable link when you issue.",
         "alreadyHave": "Already have something?",
-        "startFromLink": "Start from a link, file, or spreadsheet",
+        "startFromLink": "Import a credential or spreadsheet",
         "sendExisting": "Send one you've made",
-        "startFromSomething": "Start from something",
-        "importIntro": "Paste a link, credential data, or spreadsheet rows, or upload a JSON, CSV, TSV, or XLSX file.",
-        "importPlaceholder": "Paste a URL, ce- ID, or credential JSON…",
+        "startFromSomething": "Import a credential or spreadsheet",
+        "importIntro": "Choose a file or paste content you already have.",
+        "importPlaceholder": "Paste your link or copied data here…",
         "importSupports": "JSON · CSV · TSV · XLSX",
-        "uploadFile": "Upload file",
+        "uploadFile": "Choose file",
         "pasteInstead": "Open the source, copy its JSON, and paste it above.",
-        "bringingIn": "Bringing it in…",
-        "bringItIn": "Bring it in",
+        "bringingIn": "Checking content…",
+        "bringItIn": "Review content",
         "foundIt": "Found it",
         "fromCredEngine": "From Credential Engine",
         "useThis": "Use this",
@@ -9009,6 +10314,7 @@
         "searchCreds": "Search your credentials…",
         "nothingMatches": "Nothing matches “{{query}}”.",
         "noneIssued": "You haven't issued any credentials yet.",
+        "lookForOlderCredentials": "Select “Show more” to look for older credentials to send.",
         "showMore": "Show more",
         "previewDesc": "This is exactly what your recipient will receive.",
         "chooseRecip": "Choose recipient",
@@ -9392,7 +10698,8 @@
         },
         "preview": {
             "willLook": "This is how your credential will look.",
-            "pickToStart": "Pick a type to start designing your credential."
+            "pickToStart": "Pick a type to start designing your credential.",
+            "verificationPending": "Verification runs after you issue it."
         },
         "err": {
             "network": "Connection issue. Check your internet and try again.",
@@ -9544,7 +10851,57 @@
                 "evidence": "Evidence link",
                 "awardedDate": "Awarded date"
             },
-            "numberFormatConflict": "This column mixes number formats. Choose the correct format or fix the spreadsheet."
+            "numberFormatConflict": "This column mixes number formats. Choose the correct format or fix the spreadsheet.",
+            "reviewWorkspace": {
+                "characterCount": "{{count}} / {{limit}} characters",
+                "expand": "Expand",
+                "collapse": "Collapse",
+                "expandField": "Expand {{field}}",
+                "collapseField": "Collapse {{field}}",
+                "descriptionTooLong": "Use at most {{limit}} characters for this field.",
+                "sharedEvidence": "Evidence for everyone",
+                "sharedEvidenceHelp": "Included for every person. Edit these items in Evidence & media.",
+                "noSharedEvidence": "No evidence has been added for everyone.",
+                "personalEvidenceHelp": "Evidence added in a row is only sent to that person.",
+                "personalEvidence": "Extra evidence for this person",
+                "personalEvidenceFor": "Extra evidence link for {{name}}",
+                "personalAttachments": "Files & links for this person ({{count}})",
+                "evidenceFor": "Evidence for {{name}}",
+                "rowEvidenceHelp": "Only for this person; evidence for everyone is still included.",
+                "allSent": "All credentials sent",
+                "attention": "Delivery needs attention",
+                "completionCount": "{{sent}} of {{total}} sent successfully.",
+                "completionHelp": "Review delivery status or start another credential.",
+                "confirmationHelp": "Some deliveries are unconfirmed. Check their status before trying again.",
+                "failureHelp": "Review the failed deliveries, then retry only those that failed.",
+                "attentionToast": "{{sent}} of {{total}} sent. Review the remaining deliveries.",
+                "successToast": "Delivery complete: {{count}} sent."
+            }
+        },
+        "importOptions": {
+            "uploadTitle": "Upload a file",
+            "uploadHint": "A spreadsheet of people or an existing credential.",
+            "dropHint": "Drag a file here, or choose one below.",
+            "readingFile": "Reading file…",
+            "pasteTitle": "Paste a link or data",
+            "pasteHint": "Use content copied from another source.",
+            "contentLabel": "Content to import",
+            "pasteHelp": "Paste a credential link, JSON data, or spreadsheet rows with email addresses.",
+            "or": "or",
+            "examplesTitle": "What can I paste?",
+            "exampleLinkTitle": "Credential link",
+            "exampleLinkBody": "A direct link to a credential’s JSON data.",
+            "exampleRowsTitle": "Spreadsheet rows",
+            "exampleRowsBody": "Copy rows with an email column from Google Sheets or Excel.",
+            "exampleJsonTitle": "Credential data (JSON)",
+            "exampleJsonBody": "Copy the complete JSON text of an existing credential.",
+            "exampleRegistry": "Credential Engine links and record IDs also work here.",
+            "reviewNote": "You’ll review the content before adding it.",
+            "detectedJson": "Credential data",
+            "detectedRegistry": "Credential Engine record",
+            "detectedFramework": "Competency framework",
+            "detectedLink": "Credential link",
+            "unrecognized": "Add a credential link, JSON data, or rows with email addresses."
         }
     },
     "connectivity": {
@@ -9622,6 +10979,8 @@
         "preview": "Preview",
         "preparing": "Preparing preview…",
         "previewTitle": "Review before publishing",
+        "endorsementsUnavailable": "Some item endorsements couldn’t be included. You can still publish the link without them.",
+        "retryingEndorsements": "Adding endorsements…",
         "previewHint": "This is exactly what the recipient will see. Nothing is published yet.",
         "previewHeading": "Recipient preview",
         "edit": "Edit",
@@ -9688,14 +11047,18 @@
         "unlocking": "Opening…",
         "viewNotificationsTitle": "Notify me when viewed",
         "viewNotificationsHint": "Get a private notification with the view count and time. Off by default.",
-        "saveToLearnCard": "Save to LearnCard",
-        "savingToLearnCard": "Saving…",
-        "savedToLearnCard": "Saved to LearnCard",
-        "saveError": "Could not save these credentials. Please try again.",
+        "saveToLearnCard": "Save collection",
+        "savingToLearnCard": "Saving collection…",
+        "savedCollectionStatus": "Collection saved.",
+        "savedCollectionDestination": "Find it in Data & Sharing under Shared with you.",
+        "viewSavedCollections": "View saved collections",
+        "saveError": "Could not save this collection. Please try again.",
         "signInToSave": "Sign in to save",
-        "saveHint": "Keep this signed collection with your received items."
+        "saveHint": "Keep someone else's collection for reference. It does not add credentials to your Passport or count as credentials you earned.",
+        "viewCredential": "View credential"
     },
     "resumePublishing": {
+        "aboutPublishing": "About publishing",
         "linkReady": "Your private link is ready.",
         "opening": "Opening your private link...",
         "linkUnavailable": "This link is unavailable. Publish the resume again after checking its settings.",
@@ -9768,6 +11131,8 @@
         "accountChanged": "Sending completed, but your account changed. Return to the requesting application to continue."
     },
     "contractRequests": {
+        "acceptReferral": "Accept Referral",
+        "referralOnlyDescription": "Add this referral to your existing connection with {{contractName}}.",
         "label": "Connect",
         "referred": "{{referrer}} has referred you to {{owner}}.",
         "invitation": "{{owner}} would like to connect.",
@@ -9857,6 +11222,379 @@
         "status": "Status: {{status}}",
         "revocationCheck": "Revocation check available",
         "evidenceCount": "Evidence items: {{count}}",
-        "evidence": "Supporting evidence"
+        "evidence": "Supporting evidence",
+        "recordsNotFullyVerified": "Records not fully verified: {{count}}",
+        "checkingVerification": "Checking verification",
+        "issuedDifferentLearner": "Issued for a different learner",
+        "learnerMatchUnknown": "Learner match could not be confirmed",
+        "signatureUnconfirmed": "Signature could not be confirmed",
+        "credentialExpired": "Expired",
+        "notYetValid": "Not yet valid",
+        "validFromDate": "Valid from {{date}}",
+        "recordsExpired": "Expired records: {{count}}",
+        "recordsNotYetValid": "Records not yet valid: {{count}}",
+        "revoked": "Revoked",
+        "suspended": "Suspended",
+        "couldNotVerify": "Could not verify right now",
+        "retryVerification": "Retry verification",
+        "verificationDetailsFor": "Verification details for {{issuer}}",
+        "issuerDid": "Issuer DID: {{did}}",
+        "verificationMethod": "Verification method: {{method}}",
+        "trustedRegistry": "Trusted registry entry",
+        "untrustedRegistry": "Flagged registry entry",
+        "notListed": "Not listed",
+        "registryUnavailable": "Registry could not be checked",
+        "verifiedLabel": "Verified",
+        "publisherSummary": "{{status}} · Issued by {{publisher}}",
+        "certificationSummary": "Certification signature and status: {{status}}",
+        "certificationAuthenticity": "Boost authenticity: {{status}}",
+        "certificationTrusted": "Issuer is in the trust registry",
+        "certificationUnlisted": "Issuer is not in the trust registry",
+        "certificationMissingId": "Boost ID is missing",
+        "certificationMismatchedId": "Boost IDs do not match",
+        "certifyingIssuers": "Certifying issuers: {{count}}",
+        "verificationRecordsCount": "Records: {{count}}",
+        "recordVerificationLabel": "{{record}} · {{issuer}} · {{status}}",
+        "includedRecord": "Included record",
+        "issuerUnknown": "Issuer not identified",
+        "registryEntry": "Registry entry",
+        "verificationRegistryInfo": "A registry listing is an identity signal, not a signature check.",
+        "recordsSignatureUnconfirmed": "Unconfirmed signatures: {{count}}",
+        "recordsRevoked": "{{count}} revoked",
+        "recordsSuspended": "{{count}} suspended",
+        "recordsCouldNotVerify": "{{count}} could not be verified right now",
+        "recordsLearnerUnconfirmed": "Unconfirmed learner matches: {{count}}",
+        "checksRun": "Checks completed: {{checks}}",
+        "publisherDetails": "Publisher details",
+        "includedRecordAttention": "Included records need attention",
+        "signatureCheckFailedExplanation": "This record did not pass the signature check. The publisher’s signature is checked separately.",
+        "verificationIncompleteExplanation": "This check could not finish. Check your connection and try again."
+    },
+    "schoolConnect": {
+        "signInFirst": "Sign in, then connect your school again.",
+        "connectFailed": "We couldn't connect your school account. Please try again.",
+        "connectedToast": "Your school account is connected.",
+        "tryAgain": "Try Again",
+        "notAvailable": "School Connect isn't available for your account yet.",
+        "yourSchool": "Your school",
+        "lastConnected": "Last connected {{date}}",
+        "connected": "Connected",
+        "refreshConnection": "Refresh Connection",
+        "connecting": "Connecting…",
+        "studentNote": "AI features, analytics, and bug reports are off, as your school requires.",
+        "warningTitle": "Before you connect",
+        "warningBody": "If you're a student, your school doesn't allow AI features, analytics, or bug reports for student accounts, so we'll turn them off.",
+        "connectWithClassLink": "Connect with ClassLink",
+        "notNow": "Not Now",
+        "heroTitle": "Your school records, in your hands",
+        "heroSubhead": "Connect your school account to access your school records.",
+        "benefit1": "Request your transcript",
+        "benefit2": "Share it with colleges and employers",
+        "benefit3": "You decide who sees it",
+        "chooseProvider": "Choose how your school connects",
+        "dontSeeSchool": "Don't see your school?",
+        "moreComingSoon": "More schools are coming soon.",
+        "askToAdd": "Ask us to add your school",
+        "mailtoSubject": "Add my school to School Connect",
+        "mailtoBody": "School name:\nDistrict:\nState:\n",
+        "pageTitle": "School Connect",
+        "pageSubtitle": "Your school accounts and records.",
+        "sectionSchools": "Your schools",
+        "sectionRecords": "Records",
+        "sectionPrivacy": "Privacy",
+        "refresh": "Refresh",
+        "moreSchools": "More schools are coming soon",
+        "privacyStudentTitle": "Set by your school",
+        "privacySharedTitle": "What we share with your school",
+        "privacySharedBody": "Only your student ID, and only when you request your transcript. Nothing else from your account.",
+        "notAvailableTitle": "Not available yet"
+    },
+    "announcements": {
+        "title": "Product announcements",
+        "description": "Choose how to receive news and announcements from app administrators.",
+        "email": "Email",
+        "push": "Push notifications",
+        "loading": "Loading preferences…",
+        "saving": "Saving preferences…",
+        "error": "Something went wrong. Please try again.",
+        "retry": "Try Again",
+        "unsubscribing": "Unsubscribing…",
+        "unsubscribed": "You’re unsubscribed from announcements."
+    },
+    "nativeCredentials": {
+        "credentialTitle": "Digital credential",
+        "unavailableTitle": "Request unavailable",
+        "unavailableDescription": "Return to the requesting app and try again.",
+        "canceling": "Canceling…",
+        "preparing": "Preparing…",
+        "requiredFields": "These fields are required. You can cancel instead.",
+        "reviewTitle": "Share these details?",
+        "reviewDescription": "Check the requested details before sharing.",
+        "requestedBy": "Requested by",
+        "androidApp": "Android app",
+        "requestDetails": "Request details",
+        "requestIdentity": "App signing identity",
+        "selectedCredential": "Selected credential",
+        "requestedDetails": "Requested details",
+        "required": "Required",
+        "notShared": "Not shared",
+        "metadataIncluded": "The issuer and credential type are also included.",
+        "credentialDetails": "Credential details",
+        "issuer": "Issuer",
+        "credentialType": "Credential type",
+        "expires": "Expires",
+        "sharing": "Sharing…",
+        "shareDetails": "Share details",
+        "loadingTitle": "Preparing your request",
+        "loadingDescription": "Checking the details you can share.",
+        "returnToApp": "Return to app"
+    },
+    "myInfo": {
+        "progress": "{{filled}}/8 areas filled",
+        "progressHint": "Add 2 things to an area to fill it.",
+        "progressLabel": "{{filled}} of 8 areas filled",
+        "hub": {
+            "summary": "{{count}} things saved across {{areas}} areas",
+            "summaryOneArea": "{{count}} things saved in 1 area",
+            "summaryOne": "1 thing saved in 1 area",
+            "suggestionsWaiting": "{{count}} suggestions waiting for you",
+            "suggestionsWaitingOne": "1 suggestion waiting for you",
+            "review": "Review my info"
+        },
+        "suggestionsTitle": "Suggestions",
+        "suggestionsCount": "{{count}} new",
+        "suggestedFor": "{{app}} suggested this for {{area}}",
+        "seenBy": "Seen by {{apps}}",
+        "seenByNone": "Not shared",
+        "addPlaceholder": "Tell it something true about you",
+        "add": "Add",
+        "addLabel": "Add to {{area}}",
+        "private": "Private",
+        "privateStatus": "Off for every app until you turn it on",
+        "chipAdded": "Added",
+        "chipAddedLabel": "{{text}}, already added",
+        "chipPrefilled": "Added to the box. Press Add to save.",
+        "duplicate": "This is already in {{area}}.",
+        "saved": "Saved to your info",
+        "count": "{{count}} entries",
+        "countOne": "1 entry",
+        "countFilled": "{{count}} entries, filled",
+        "area": {
+            "howITalk": {
+                "title": "How I like to talk",
+                "subtitle": "Style, format and language"
+            },
+            "goalsLimits": {
+                "title": "Goals & limits",
+                "subtitle": "What I'm aiming for and my time"
+            },
+            "howILearn": {
+                "title": "How I learn",
+                "subtitle": "What I've mastered, pace and preferences"
+            },
+            "myWork": {
+                "title": "My work",
+                "subtitle": "Role, tools and how I work"
+            },
+            "whatICareAbout": {
+                "title": "What I care about",
+                "subtitle": "Values and content boundaries"
+            },
+            "mySchedule": {
+                "title": "My schedule",
+                "subtitle": "Availability and scheduling rules"
+            },
+            "whereIAm": {
+                "title": "Where I am",
+                "subtitle": "Places and travel limits"
+            },
+            "accessWellbeing": {
+                "title": "Access & wellbeing",
+                "subtitle": "Accessibility needs — kept private by default"
+            }
+        },
+        "chip": {
+            "howITalk": {
+                "1": "Keep answers short and skimmable",
+                "2": "Explain with examples before theory",
+                "3": "My first language is…"
+            },
+            "goalsLimits": {
+                "1": "This year I want to…",
+                "2": "I have about 20 minutes a day",
+                "3": "My top priority right now is…"
+            },
+            "howILearn": {
+                "1": "I learn best by doing",
+                "2": "I’m new to…",
+                "3": "I already know…"
+            },
+            "myWork": {
+                "1": "I work as a…",
+                "2": "I use Slack and Google Docs daily",
+                "3": "My team is…"
+            },
+            "whatICareAbout": {
+                "1": "Please avoid…",
+                "2": "I care deeply about…",
+                "3": "Never suggest…"
+            },
+            "mySchedule": {
+                "1": "I’m usually free…",
+                "2": "Don’t plan anything before…",
+                "3": "My time zone is…"
+            },
+            "whereIAm": {
+                "1": "I live in…",
+                "2": "I travel to … often",
+                "3": "Keep suggestions local to…"
+            },
+            "accessWellbeing": {
+                "1": "Larger text helps me",
+                "2": "I use a screen reader",
+                "3": "Give me extra time on…"
+            }
+        }
+    },
+    "hcp": {
+        "title": "Apps that can see your info",
+        "subtitle": "Choose what apps know about you. Nothing is shared until you allow it.",
+        "tabs": {
+            "info": "My info",
+            "apps": "Apps with access",
+            "activity": "Activity"
+        },
+        "categories": {
+            "generalPreferences": "Preferences",
+            "goalsAndConstraints": "Goals",
+            "healthContext": "Health",
+            "educationLearnerProfile": "Learning",
+            "workContext": "Work",
+            "purchaseHistoryPreferences": "Shopping",
+            "valuesAndEthics": "Values",
+            "locationContext": "Places",
+            "coordinationContext": "Schedule"
+        },
+        "info": {
+            "add": "Add info",
+            "topic": "Topic",
+            "textLabel": "What should apps know?",
+            "textPlaceholder": "For example: I learn best with short examples",
+            "remove": "Remove",
+            "removeConfirm": "Remove this? Apps won't see it anymore.",
+            "notShared": "Not shared anymore",
+            "emptyTitle": "Nothing here yet",
+            "emptyBody": "Add something you'd like apps to know. Nothing is shared until you allow it.",
+            "removing": "Removing...",
+            "truncated": "Showing your first 500 items.",
+            "suggested": "Suggested by an app. Apps can’t see it until you accept it.",
+            "accept": "Accept",
+            "dismiss": "Dismiss"
+        },
+        "apps": {
+            "canSee": "Can see: {{categories}}",
+            "why": "Why: {{purpose}}",
+            "until": "Until {{date}}",
+            "untilStopped": "Until you stop sharing",
+            "stop": "Stop sharing",
+            "stopping": "Stopping...",
+            "stopConfirm": "Stop sharing with {{app}}? It won't see anything new, but it may keep what it already saw.",
+            "emptyTitle": "No apps can see your info",
+            "emptyBody": "When you allow an app, it shows up here."
+        },
+        "activity": {
+            "anApp": "An app",
+            "youAdded": "You added info to {{categories}}",
+            "appAdded": "{{app}} added info to your {{categories}}",
+            "youUpdated": "You updated your {{categories}}",
+            "appUpdated": "{{app}} updated your {{categories}}",
+            "youRemoved": "You removed info from {{categories}}",
+            "appRemoved": "{{app}} removed info from your {{categories}}",
+            "expired": "Some of your {{categories}} info expired",
+            "exported": "You downloaded a copy of your info",
+            "allowed": "You let {{app}} see your {{categories}}",
+            "youStopped": "You stopped sharing with {{app}}",
+            "appStopped": "{{app}} stopped using your info",
+            "ended": "Sharing with {{app}} ended",
+            "youRead": "You looked up your info",
+            "appRead": "{{app}} saw your {{categories}}",
+            "appReadNothing": "{{app}} looked in your {{categories}} and found nothing",
+            "appDenied": "{{app}} asked for info it isn't allowed to see and got nothing",
+            "strangerDenied": "An app you haven't shared with tried to use {{app}}'s access and got nothing",
+            "replaced": "{{app}}'s earlier access was replaced when you allowed it again",
+            "more": "Show more",
+            "emptyTitle": "No activity yet",
+            "emptyBody": "When you or an app uses your info, you'll see it here.",
+            "appSuggested": "{{app}} suggested info for your {{categories}}",
+            "youAccepted": "You accepted a suggestion for your {{categories}}",
+            "youAddedFromCredential": "You added info from a credential to {{categories}}",
+            "credentialRevoked": "Info from a revoked credential was removed from your {{categories}}",
+            "credentialDeleted": "You deleted a credential, so its info was removed from your {{categories}}"
+        },
+        "access": {
+            "title": "Your info",
+            "intro": "{{app}} can see the kinds of info you choose here. You can change this anytime.",
+            "groupLabel": "Info {{app}} can see",
+            "chooseOne": "Choose at least one kind of info to continue.",
+            "review": "Review and allow"
+        },
+        "connect": {
+            "heading": "Share your info",
+            "title": "{{app}} would like to see some of your info",
+            "readOnly": "It can only look. It can't change anything.",
+            "canSuggest": "It can look, and suggest additions. Nothing is saved until you accept.",
+            "whatLabel": "What it can see",
+            "whyLabel": "Why",
+            "howLongLabel": "For how long",
+            "for1h": "1 hour",
+            "for4h": "4 hours",
+            "for24h": "24 hours",
+            "untilStopped": "Until you stop sharing",
+            "stopAnytime": "You can stop sharing anytime in Apps with access.",
+            "allow": "Allow",
+            "allowing": "Allowing...",
+            "deny": "Don't Allow",
+            "badTitle": "This link doesn't work",
+            "badBody": "Ask the app for a new link and try again.",
+            "unverified": "Only allow apps you trust. LearnCard can't confirm who made this link.",
+            "offeredBy": "Offered by {{owner}}'s LearnCard account.",
+            "oauthPurpose": "Use your info in {{app}}",
+            "nameLabel": "Calls itself",
+            "clientHostLabel": "App's website",
+            "redirectHostLabel": "Sends you back to",
+            "localhostWarning": "This app runs on this device. Only allow it if you started this sign-in yourself.",
+            "selfAsserted": "Anyone can pick this name, and LearnCard hasn't checked it."
+        },
+        "error": {
+            "title": "Something went wrong",
+            "body": "Couldn't load this right now. You can try again safely.",
+            "save": "Couldn't save that. Please try again.",
+            "allow": "Couldn't allow access. Please try again.",
+            "remove": "Couldn't remove that. Please try again."
+        },
+        "profile": {
+            "title": "Set up your profile first",
+            "body": "Your info is tied to your LearnCard profile. Set it up, then come back here.",
+            "setUp": "Set up profile"
+        },
+        "credentials": {
+            "addToMyInfo": "Add to My info",
+            "added": "Added to My info",
+            "alreadyAdded": "Already in My info",
+            "cantAdd": "This credential can't be added to My info",
+            "addFailed": "Couldn't add this credential. Try again.",
+            "confirmHealth": "This credential has health information. Add it to My info? Apps you let see your health info could see it.",
+            "suggestionsTitle": "Suggested from your credentials",
+            "suggestionsBody": "Nothing is added until you choose Add.",
+            "backfillOne": "One of your credentials could go in My info.",
+            "backfill": "{{count}} of your credentials could go in My info.",
+            "review": "Review",
+            "notNow": "Not now",
+            "add": "Add",
+            "fromCredential": "From a credential",
+            "fromNamedCredential": "From your credential: {{name}}",
+            "suspended": "The credential this came from is suspended. Apps can still see this until you remove it.",
+            "forgetPending": "You deleted a credential, but My info couldn't remove the info drawn from it yet. We keep trying. Until then, apps you share My info with can still see it. To remove it now, use Remove on the entries below marked as from a credential."
+        }
     }
 }

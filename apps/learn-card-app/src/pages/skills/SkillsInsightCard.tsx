@@ -1,15 +1,15 @@
 import React from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import * as m from '../../paraglide/messages.js';
 import { TransP } from '../../i18n/TransP';
 import SkillsInsightIcon from 'learn-card-base/svgs/SkillsInsightIcon';
 
 const SkillsInsightCard: React.FC = () => {
-    const history = useHistory();
+    const navigate = useNavigate();
 
     const handleExploreClick = () => {
-        history.push('/ai/insights');
+        navigate('/ai/insights');
     };
 
     return (
@@ -23,7 +23,9 @@ const SkillsInsightCard: React.FC = () => {
                         <TransP
                             m={m['skills.insightCard.blurb']}
                             components={[
+                                // eslint-disable-next-line react/jsx-key -- existing keyless list; picking keys changes React reconciliation, out of scope here
                                 <span className="font-normal text-grayscale-200" />,
+                                // eslint-disable-next-line react/jsx-key -- existing keyless list; picking keys changes React reconciliation, out of scope here
                                 <span className="font-normal text-grayscale-200" />,
                             ]}
                         />

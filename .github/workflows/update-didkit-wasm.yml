@@ -9,7 +9,6 @@ on:
             - '.gitmodules'
             - '.github/actions/setup/**'
             - 'packages/plugins/didkit/**'
-            - 'packages/learn-card-bridge-http/scripts/sync-didkit.ts'
             - 'lib/didkit'
             - 'lib/ssi'
     repository_dispatch:
@@ -45,21 +44,33 @@ env:
     BINARYEN_X86_64_LINUX_SHA256: 0a18362361ad05465118cd8eeb72edaeec89de6894bc283576ef4e07aa3babcc
 
 jobs:
+    browser-encryption:
+        name: Verify browser DIDKit encryption
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v7
+            - uses: ./.github/actions/setup
+            - name: Install browser test engines
+              working-directory: packages/plugins/didkit
+              run: bunx playwright install --with-deps chromium firefox
+            - name: Test the committed browser WASM artifact
+              working-directory: packages/plugins/didkit
+              run: bun run test:browser
+
     validate:
         name: Validate DIDKit WASM build
         if: github.event_name == 'pull_request'
         runs-on: ubuntu-latest
         steps:
             - name: Checkout LearnCard
-              uses: actions/checkout@v5
+              uses: actions/checkout@v7
               with:
                   submodules: recursive
 
             - name: Setup Bun and install dependencies
               uses: ./.github/actions/setup
-
-            - name: Verify committed bridge DIDKit integrity
-              run: bun packages/learn-card-bridge-http/scripts/sync-didkit.ts
 
             - name: Setup Rust
               uses: dtolnay/rust-toolchain@stable
@@ -118,9 +129,6 @@ jobs:
             - name: Build DIDKit WASM
               run: packages/plugins/didkit/scripts/build-wasm-from-submodules.sh
 
-            - name: Verify generated bridge DIDKit integrity
-              run: bun packages/learn-card-bridge-http/scripts/sync-didkit.ts
-
             - name: Build DIDKit plugin
               run: bunx nx build didkit-plugin
 
@@ -136,9 +144,8 @@ jobs:
         runs-on: ubuntu-latest
         environment: didkit-wasm-publish
         permissions:
-            contents: write
+            contents: read
             id-token: write
-            pull-requests: write
         env:
             AWS_REGION: ${{ vars.DIDKIT_WASM_AWS_REGION || 'us-east-1' }}
             DIDKIT_REF: ${{ inputs.didkit_ref || github.event.client_payload.didkit_ref || 'main' }}
@@ -188,12 +195,12 @@ jobs:
                   done
 
             - name: Checkout LearnCard source
-              uses: actions/checkout@v5
+              uses: actions/checkout@v7
               with:
                   fetch-depth: 0
                   ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || 'main' }}
                   submodules: recursive
-                  token: ${{ secrets.LEARNCARD_BOT_TOKEN || github.token }}
+                  persist-credentials: false
 
             - name: Update DIDKit and SSI submodules
               id: submodules
@@ -300,10 +307,6 @@ jobs:
               if: steps.submodules.outputs.has_updates == 'true'
               run: packages/plugins/didkit/scripts/build-wasm-from-submodules.sh
 
-            - name: Verify generated bridge DIDKit integrity
-              if: steps.submodules.outputs.has_updates == 'true'
-              run: bun packages/learn-card-bridge-http/scripts/sync-didkit.ts
-
             - name: Prepare WASM upload metadata
               if: steps.submodules.outputs.has_updates == 'true'
               id: wasm
@@ -361,8 +364,6 @@ jobs:
                   if git diff --quiet -- \
                       lib/didkit \
                       lib/ssi \
-                      packages/learn-card-bridge-http/scripts/sync-didkit.ts \
-                      packages/learn-card-bridge-http/src/didkit_wasm_bg.wasm \
                       packages/plugins/didkit/src/didkit; then
                       echo "has_changes=false" >> "${GITHUB_OUTPUT}"
                       exit 0
@@ -371,10 +372,9 @@ jobs:
                   cat > .changeset/update-didkit-wasm.md <<EOF
                   ---
                   '@learncard/didkit-plugin': patch
-                  '@learncard/create-http-bridge': patch
                   ---
 
-                  Update DIDKit WASM from didkit ${DIDKIT_SHORT_SHA} and ssi ${SSI_SHORT_SHA}, including the HTTP bridge artifact and integrity pin.
+                  Update DIDKit WASM from didkit ${DIDKIT_SHORT_SHA} and ssi ${SSI_SHORT_SHA}.
                   EOF
 
                   echo "has_changes=true" >> "${GITHUB_OUTPUT}"
@@ -442,11 +442,27 @@ jobs:
                       echo "- Compressed transfer: ${downloaded_bytes} bytes"
                   } >> "${GITHUB_STEP_SUMMARY}"
 
+            # Rust/WASM builds and publication can take longer than an App token's
+            # one-hour lifetime. Mint only when ready to push the reviewed update.
+            # Reuse CI credentials, separate from deployed-service runtime secrets.
+            - name: Generate GitHub App Token
+              if: steps.changes.outputs.has_changes == 'true'
+              id: app-token
+              uses: actions/create-github-app-token@v3
+              with:
+                  app-id: ${{ secrets.E2E_RUNNER_APP_ID }}
+                  private-key: ${{ secrets.E2E_RUNNER_PRIVATE_KEY }}
+                  owner: ${{ github.repository_owner }}
+                  repositories: ${{ github.event.repository.name }}
+                  permission-contents: write
+                  permission-pull-requests: write
+                  skip-token-revoke: 'false'
+
             - name: Create pull request
               if: steps.changes.outputs.has_changes == 'true'
               uses: peter-evans/create-pull-request@v7
               with:
-                  token: ${{ secrets.LEARNCARD_BOT_TOKEN || github.token }}
+                  token: ${{ steps.app-token.outputs.token }}
                   commit-message: 'chore: update didkit wasm'
                   branch: automation/update-didkit-wasm
                   delete-branch: true
@@ -472,7 +488,5 @@ jobs:
                       .changeset/update-didkit-wasm.md
                       lib/didkit
                       lib/ssi
-                      packages/learn-card-bridge-http/scripts/sync-didkit.ts
-                      packages/learn-card-bridge-http/src/didkit_wasm_bg.wasm
                       packages/plugins/didkit/src/didkit/index.ts
                       packages/plugins/didkit/src/didkit/pkg

@@ -2,18 +2,26 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { v4 as uuidv4 } from 'uuid';
 import { environment } from '@environment';
+import { getDidWeb } from '@learncard/helpers';
 
 import { t, didAndChallengeRoute, authorizedDidRoute } from '@routes';
 
 import cache from '@cache';
 import { createPushNotificationRegistration } from '@accesslayer/pushtokens/create';
 import { deletePushNotificationRegistration } from '@accesslayer/pushtokens/delete';
-import { LCNNotification, LCNNotificationValidator } from '@learncard/types';
+import {
+    ConsentFlowContractNotificationDataValidator,
+    isReferralUpdateNotification,
+    LCNNotification,
+    LCNNotificationValidator,
+} from '@learncard/types';
 import { sendPushNotification } from '@helpers/pushNotifications.helpers';
 import { isDidOwnerOfNotification } from '@helpers/notifications.helpers';
 import {
     createNotification,
+    isRecognitionNotification,
     isManagedCredentialRefreshNotification,
+    upsertConsentFlowContractUpdateNotification,
     upsertCredentialRefreshNotification,
 } from '@accesslayer/notifications/create';
 import {
@@ -289,6 +297,29 @@ export const notificationsRouter = t.router({
         .mutation(async ({ input, ctx }) => {
             const notificationType = input.type as string;
 
+            if (isRecognitionNotification(input)) {
+                // Recognition notices originate from the signed-in network service root,
+                // with the organization and recipient named in that same network.
+                const serviceDomain = /^did:web:([^:]+)$/.exec(ctx.user?.did ?? '')?.[1];
+                if (
+                    !ctx.user?.isHolderVerified ||
+                    !serviceDomain ||
+                    typeof input.from === 'string' ||
+                    !input.from.profileId ||
+                    input.from.did !== getDidWeb(serviceDomain, input.from.profileId) ||
+                    !input.to.profileId ||
+                    input.to.did !== getDidWeb(serviceDomain, input.to.profileId) ||
+                    (input.type === 'RECOGNITION_AUTOMATIC_APPROVALS' &&
+                        input.to.profileId !== input.from.profileId)
+                ) {
+                    console.warn('recognition.notification.rejected', {
+                        type: input.type,
+                        reason: 'invalid_authorization',
+                    });
+                    throw new TRPCError({ code: 'FORBIDDEN' });
+                }
+            }
+
             // Handle APP_LISTING_WITHDRAWN specially - delete the original submission notification
             if (notificationType === 'APP_LISTING_WITHDRAWN' && input.data?.metadata?.listingId) {
                 const listingId = String(input.data.metadata.listingId);
@@ -315,6 +346,34 @@ export const notificationsRouter = t.router({
             }
 
             let sendNotificationResponse: unknown;
+
+            // Quiet revisions belong in the feed as already-read records; access
+            // increases are unread and pushed once per recipient and revision.
+            if (input.type === 'CONSENT_FLOW_CONTRACT_UPDATED') {
+                const updateData = ConsentFlowContractNotificationDataValidator.safeParse(
+                    input.data
+                );
+                if (!updateData.success) return false;
+
+                const updateResult = await upsertConsentFlowContractUpdateNotification(input);
+
+                if (!updateResult) return false;
+
+                if (updateResult.created && updateData.data.kind === 'requires_consent') {
+                    await recordE2ePushAttempt(input);
+
+                    try {
+                        sendNotificationResponse = await sendPushNotification(input);
+                    } catch (error) {
+                        console.error(
+                            'Failed to send push notification after durable storage',
+                            error
+                        );
+                    }
+                }
+
+                return true;
+            }
 
             // Managed credential refresh deliveries (LC-2117/LC-2136) collapse
             // atomically per delivery window: persist first, push only when the
@@ -351,7 +410,7 @@ export const notificationsRouter = t.router({
 
             if (!creationResult) return false;
 
-            if (creationResult.created) {
+            if (creationResult.created && !isReferralUpdateNotification(input)) {
                 try {
                     sendNotificationResponse = await sendPushNotification(input);
                 } catch (error) {

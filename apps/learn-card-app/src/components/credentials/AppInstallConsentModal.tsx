@@ -1,3 +1,4 @@
+import { useContractProfileFieldLabel } from '../../hooks/useContractProfileFieldLabel';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useImmer, Updater } from 'use-immer';
@@ -18,7 +19,7 @@ import {
     ModalTypes,
     useToast,
     ToastTypeEnum,
-    enqueuePendingContractSync,
+    enqueuePendingContractSyncSafely,
 } from 'learn-card-base';
 import { checkAppInstallEligibility } from '@learncard/helpers';
 import { AnalyticsEvents, useAnalytics } from '@analytics';
@@ -89,6 +90,7 @@ export const AppInstallConsentModal: React.FC<AppInstallConsentModalProps> = ({
     ageRestriction,
 }) => {
     const { newModal } = useModal();
+    const getProfileFieldLabel = useContractProfileFieldLabel();
     const { initWallet } = useWallet();
     const { presentToast } = useToast();
     const analytics = useAnalytics();
@@ -224,20 +226,16 @@ export const AppInstallConsentModal: React.FC<AppInstallConsentModalProps> = ({
                     beforeSubmit,
                 });
 
-                try {
-                    const wallet = await initWallet();
-                    const profileDid = await wallet.id.did();
+                const wallet = await initWallet();
+                const profileDid = await wallet.id.did();
 
-                    // enqueue background contract sync
-                    enqueuePendingContractSync({
-                        profileDid,
-                        contractUri,
-                        termsUri: consentResult.termsUri,
-                        ownerDid: contractDetails.owner.did,
-                    });
-                } catch (error) {
-                    log.error('Failed to enqueue background contract sync:', error);
-                }
+                // enqueue background contract sync
+                await enqueuePendingContractSyncSafely({
+                    profileDid,
+                    contractUri,
+                    termsUri: consentResult.termsUri,
+                    ownerDid: contractDetails.owner.did,
+                });
 
                 analytics.track(AnalyticsEvents.CONSENT_FLOW_INSTALL_COMPLETED, {
                     contractUri,
@@ -545,9 +543,11 @@ export const AppInstallConsentModal: React.FC<AppInstallConsentModalProps> = ({
                                                             {metadata?.IconWithShape && (
                                                                 <metadata.IconWithShape className="w-3.5 h-3.5" />
                                                             )}
-                                                            {localizeCategoryTitle(
-                                                                metadata?.title
-                                                            ) || category}
+                                                            {getProfileFieldLabel(category) ??
+                                                                (localizeCategoryTitle(
+                                                                    metadata?.title
+                                                                ) ||
+                                                                    category)}
                                                         </span>
                                                     );
                                                 })}
@@ -583,9 +583,11 @@ export const AppInstallConsentModal: React.FC<AppInstallConsentModalProps> = ({
                                                             {metadata?.IconWithShape && (
                                                                 <metadata.IconWithShape className="w-3.5 h-3.5" />
                                                             )}
-                                                            {localizeCategoryTitle(
-                                                                metadata?.title
-                                                            ) || category}
+                                                            {getProfileFieldLabel(category) ??
+                                                                (localizeCategoryTitle(
+                                                                    metadata?.title
+                                                                ) ||
+                                                                    category)}
                                                         </span>
                                                     );
                                                 })}

@@ -26,10 +26,10 @@ Loaded automatically by `initLearnCard({ seed })` — no separate install, no ma
 
 Loaded automatically when you pass `network: true` (in addition to the default stack above).
 
-| Plugin                                    | Package                     | What it adds                                                                                                                                                                                                                        |
-| ----------------------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [LearnCard Network](learncard-network.md) | `@learncard/network-plugin` | Profiles, connections, credentials, presentations, boosts, and skill search via LearnCloud Network.                                                                                                                                 |
-| VC-API                                    | `@learncard/vc-api-plugin`  | Signs/verifies against a VC-API endpoint (e.g. LearnCard Bridge), with automatic Issuer DID discovery. Bundled with `@learncard/init`, but loads via the separate `initLearnCard({ vcApi: ... })` entry point, not `network: true`. |
+| Plugin                                    | Package                     | What it adds                                                                                                                                                                                                                                    |
+| ----------------------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [LearnCard Network](learncard-network.md) | `@learncard/network-plugin` | Profiles, connections, credentials, presentations, boosts, and skill search via LearnCloud Network.                                                                                                                                             |
+| VC-API                                    | `@learncard/vc-api-plugin`  | Signs/verifies against a VC-API endpoint (e.g. the LearnCard VC-API service), with automatic Issuer DID discovery. Bundled with `@learncard/init`, but loads via the separate `initLearnCard({ vcApi: ... })` entry point, not `network: true`. |
 
 ## Install separately
 

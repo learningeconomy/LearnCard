@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { IonToggle } from '@ionic/react';
 import { Check, ChevronLeft } from 'lucide-react';
 import { AllowConnectionRequestsEnum, ProfileVisibilityEnum } from '@learncard/types';
 
@@ -15,14 +14,14 @@ import {
     useToast,
     useWallet,
     useBrandingConfig,
-    LEARNCARD_AI_PASSPORT_CONTRACT_URI,
+    isLearnCardAiPassportContractUri,
     useAiFeatureGate,
+    usePrivacyConsent,
 } from 'learn-card-base';
-import { switchedProfileStore } from 'learn-card-base/stores/walletStore';
 import { useAiConsentToggle } from '../../hooks/useAiConsentToggle';
-import { useAnalytics } from '../../analytics';
 import * as m from '../../paraglide/messages.js';
 import { useLocale } from '../../i18n';
+import { AppToggle } from 'learn-card-base/ui/controls/AppToggle';
 
 type ProfileVisibilityValue =
     (typeof ProfileVisibilityEnum.enum)[keyof typeof ProfileVisibilityEnum.enum];
@@ -37,14 +36,13 @@ type PrivacySettingsProfile = {
 const PrivacySettingsModal: React.FC = () => {
     const { closeModal } = useModal();
     const { data: preferences } = useGetPreferencesForDid();
-    const { mutate: updatePreferences } = useUpdatePreferences();
-    const { setEnabled: setAnalyticsEnabled } = useAnalytics();
+    const { mutate: updatePreferences, isPending: preferencesSaving } = useUpdatePreferences();
+    const { analyticsEnabled, isMinor, isResolved: privacyResolved } = usePrivacyConsent();
     const { currentLCNUser, refetch } = useGetCurrentLCNUser();
     const { data: consentedContracts } = useConsentedContracts();
     const { initWallet } = useWallet();
     const { presentToast } = useToast();
     const { name: brandName } = useBrandingConfig();
-    const profileType = switchedProfileStore.use.profileType();
     const [savingProfileField, setSavingProfileField] = useState<string | null>(null);
     const [retryingAiConsent, setRetryingAiConsent] = useState(false);
     const [isSyncingAiConsent, setIsSyncingAiConsent] = useState(false);
@@ -56,30 +54,28 @@ const PrivacySettingsModal: React.FC = () => {
     const aiConnectionClearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const profile = currentLCNUser as PrivacySettingsProfile | null;
 
-    // Local DOB fallback so minor banner/locks work even without stored preferences.
-    // Uses GDPR country-specific thresholds for EU users, 18 for everyone else.
     const { isAiEnabled: aiFeatureEnabled, reason: aiFeatureGateReason } = useAiFeatureGate();
     const { handleAiToggle } = useAiConsentToggle();
-    const isMinor = profileType === 'child';
 
     const aiEnabled = aiFeatureEnabled;
     const [aiToggleOverride, setAiToggleOverride] = useState<boolean | null>(null);
-    const aiToggleChecked = aiToggleOverride ?? aiEnabled;
+    const aiToggleDisabled = !aiEnabled && aiFeatureGateReason !== 'disabled_by_user';
+    const aiToggleChecked = !aiToggleDisabled && (aiToggleOverride ?? aiEnabled);
     const hasAiConsent = useMemo(() => {
         return consentedContracts?.some(
             consent =>
-                consent?.contract?.uri === LEARNCARD_AI_PASSPORT_CONTRACT_URI &&
-                consent?.status !== 'withdrawn'
+                isLearnCardAiPassportContractUri(consent?.contract?.uri) &&
+                consent?.status !== 'withdrawn' &&
+                consent?.status !== 'consumed'
         );
     }, [consentedContracts]);
     const showAiConsentWarning =
         !!preferences?.aiEnabled &&
         !hasAiConsent &&
-        aiFeatureGateReason !== 'disabled_minor' &&
+        aiFeatureGateReason === 'enabled' &&
         !isSyncingAiConsent &&
         !retryingAiConsent;
     const showAiConnectionStatus = aiConnectionStatus !== 'idle';
-    const analyticsEnabled = preferences?.analyticsEnabled ?? !isMinor;
     const bugReportsEnabled = preferences?.bugReportsEnabled ?? !isMinor;
 
     useEffect(() => {
@@ -157,10 +153,18 @@ const PrivacySettingsModal: React.FC = () => {
 
     const handleAnalyticsToggle = useCallback(
         (enabled: boolean) => {
-            updatePreferences({ analyticsEnabled: enabled });
-            setAnalyticsEnabled(enabled);
+            if (isMinor || !privacyResolved) return;
+            updatePreferences(
+                { analyticsEnabled: enabled },
+                {
+                    onError: () =>
+                        presentToast(m['settings.privacy.unableToUpdate'](), {
+                            type: ToastTypeEnum.Error,
+                        }),
+                }
+            );
         },
-        [updatePreferences, setAnalyticsEnabled]
+        [updatePreferences, isMinor, privacyResolved, presentToast]
     );
 
     const handleBugReportsToggle = useCallback(
@@ -339,10 +343,10 @@ const PrivacySettingsModal: React.FC = () => {
                                     {m['settings.privacy.showEmailDesc']()}
                                 </p>
                             </div>
-                            <IonToggle
+                            <AppToggle
                                 checked={showEmail}
                                 disabled={savingProfileField === 'showEmail'}
-                                onIonChange={e => handleShowEmailToggle(e.detail.checked)}
+                                onCheckedChange={checked => handleShowEmailToggle(checked)}
                                 aria-label={m['settings.privacy.showEmail']()}
                             />
                         </div>
@@ -377,19 +381,16 @@ const PrivacySettingsModal: React.FC = () => {
                                 {m['settings.aiFeatures']()}
                             </p>
                             <p className="text-sm text-grayscale-600 mt-0.5">
-                                {m['settings.aiFeaturesDesc']()}
+                                {aiFeatureGateReason === 'locked'
+                                    ? m['launchpad.aiDisabledLocked']()
+                                    : m['settings.aiFeaturesDesc']()}
                             </p>
                         </div>
-                        <IonToggle
+                        <AppToggle
                             checked={aiToggleChecked}
-                            disabled={
-                                aiFeatureGateReason === 'disabled_minor' ||
-                                isSyncingAiConsent ||
-                                retryingAiConsent
-                            }
-                            onIonChange={e =>
-                                aiFeatureGateReason !== 'disabled_minor' &&
-                                handleAiFeatureToggle(e.detail.checked)
+                            disabled={aiToggleDisabled || isSyncingAiConsent || retryingAiConsent}
+                            onCheckedChange={checked =>
+                                !aiToggleDisabled && handleAiFeatureToggle(checked)
                             }
                             aria-label={m['settings.aiFeatures']()}
                         />
@@ -455,9 +456,10 @@ const PrivacySettingsModal: React.FC = () => {
                                 {m['settings.analyticsDesc']({ brand: brandName })}
                             </p>
                         </div>
-                        <IonToggle
+                        <AppToggle
                             checked={analyticsEnabled}
-                            onIonChange={e => handleAnalyticsToggle(e.detail.checked)}
+                            disabled={isMinor || !privacyResolved || preferencesSaving}
+                            onCheckedChange={checked => handleAnalyticsToggle(checked)}
                             aria-label={m['settings.analytics']()}
                         />
                     </div>
@@ -474,13 +476,19 @@ const PrivacySettingsModal: React.FC = () => {
                                 {m['settings.bugReportsDesc']()}
                             </p>
                         </div>
-                        <IonToggle
+                        <AppToggle
                             checked={bugReportsEnabled}
-                            onIonChange={e => handleBugReportsToggle(e.detail.checked)}
+                            disabled={isMinor || !privacyResolved || preferencesSaving}
+                            onCheckedChange={checked => handleBugReportsToggle(checked)}
                             aria-label={m['settings.bugReports']()}
                         />
                     </div>
                 </div>
+                {preferencesSaving && (
+                    <p role="status" className="text-sm text-grayscale-600">
+                        {m['profile.saving']()}
+                    </p>
+                )}
             </div>
         </div>
     );

@@ -1,4 +1,5 @@
 import React from 'react';
+import { useT } from '../../i18n';
 import { getCategoryDarkColor, getInfoFromCredential } from '../../helpers/credential.helpers';
 import { VC, VerificationItem } from '@learncard/types';
 import {
@@ -19,6 +20,7 @@ type MeritBadgeBackFaceProps = {
     credential: VC | BoostAchievementCredential;
     categoryType?: LCCategoryEnum;
     verificationItems: VerificationItem[];
+    customBackFaceVerifications?: React.ReactNode;
     customSkillsComponent?: React.ReactNode;
 
     getFileMetadata?: (url: string) => MediaMetadata;
@@ -34,6 +36,7 @@ export const MeritBadgeBackFace: React.FC<MeritBadgeBackFaceProps> = ({
     credential,
     categoryType,
     verificationItems,
+    customBackFaceVerifications,
     customSkillsComponent,
 
     getFileMetadata,
@@ -44,8 +47,10 @@ export const MeritBadgeBackFace: React.FC<MeritBadgeBackFaceProps> = ({
     handleViewFrontFace,
     customLinkedCredentialsComponent,
 }) => {
+    const t = useT();
     const { createdAt, credentialSubject } = getInfoFromCredential(credential, 'MMM dd, yyyy', {
         uppercaseDate: false,
+        dateType: 'awarded',
     });
 
     const { description } = credentialSubject?.achievement ?? {};
@@ -83,13 +88,17 @@ export const MeritBadgeBackFace: React.FC<MeritBadgeBackFaceProps> = ({
             )}
 
             <TruncateTextBox headerText="About" text={description}>
-                <span
-                    className={`text-grayscale-600 font-poppins text-[12px] font-[600] w-full ${
-                        description ? 'pt-[10px] border-t border-solid border-grayscale-200' : ''
-                    }`}
-                >
-                    Awarded on {createdAt}
-                </span>
+                {createdAt && (
+                    <span
+                        className={`text-grayscale-600 font-poppins text-[12px] font-[600] w-full ${
+                            description
+                                ? 'pt-[10px] border-t border-solid border-grayscale-200'
+                                : ''
+                        }`}
+                    >
+                        {t('credential.awardedOn', { date: createdAt })}
+                    </span>
+                )}
             </TruncateTextBox>
 
             {criteria && <TruncateTextBox headerText="Criteria" text={criteria} />}
@@ -115,9 +124,10 @@ export const MeritBadgeBackFace: React.FC<MeritBadgeBackFaceProps> = ({
 
             {alignment && <AlignmentsBox alignment={alignment} style="MeritBadge" />}
 
-            {verificationItems && verificationItems.length > 0 && (
-                <VerificationsBox verificationItems={verificationItems} />
-            )}
+            {customBackFaceVerifications ??
+                (verificationItems && verificationItems.length > 0 && (
+                    <VerificationsBox verificationItems={verificationItems} />
+                ))}
 
             {/* so that tailwind will put these colors in the css */}
             <span className="hidden bg-amber-700 bg-spice-700 bg-rose-700 bg-yellow-700 bg-teal-700"></span>

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import path from 'path';
-import { createTrpcMock, type TrpcMock } from './trpc';
+import { createTrpcMock, type BrainOutputs, type TrpcMock } from './trpc';
 
 // A .zip HAR is a single self-contained artifact (manifest + response bodies).
 // A plain .har path would instead scatter each body into a hash-named file.
@@ -35,7 +35,57 @@ export const installNetwork = async (page: Page): Promise<TrpcMock> => {
     });
 
     const trpc = createTrpcMock(page);
-    if (!RECORDING) await trpc.install();
+    if (!RECORDING) {
+        // Both clients randomize challenge refill sizes. HAR matching includes
+        // the request body, so recorded sizes cannot cover every auth bootstrap.
+        let challenge = 0;
+        trpc.on('utilities.getChallenges', input => {
+            const amount = (input as { amount?: number } | undefined)?.amount ?? 100;
+            return Array.from(
+                { length: amount },
+                () => `mock-challenge-${++challenge}`
+            ) satisfies BrainOutputs['utilities']['getChallenges'];
+        });
+        // The global learner source can share a tRPC batch with boot/profile reads.
+        trpc.on(
+            'campaigns.getMyCampaigns',
+            () => [] satisfies BrainOutputs['campaigns']['getMyCampaigns']
+        );
+        // The telemetry-consent read (LC-2297) can share an LCA batch with notifications
+        // and other reads. A batch is only mocked when every procedure in it has a handler,
+        // so without this default a mixed batch falls through to the HAR, which never
+        // recorded it, and is aborted (e.g. the inbox silently keeps stale notifications).
+        // Same values the HAR recorded for standalone calls, so specs that relied on them see
+        // no change; specs can still override it with their own `mock.on`.
+        trpc.on('preferences.getPreferencesForDid', () => ({
+            aiEnabled: true,
+            aiAutoDisabled: false,
+            analyticsEnabled: true,
+            analyticsAutoDisabled: false,
+            bugReportsEnabled: true,
+            isMinor: false,
+        }));
+        // LC-2419: deleting a credential also withdraws the My info entries drawn from it
+        // (hcp.v1.credentials.forget). That call can join a batch with the sample-removal
+        // cleanup (contracts.deleteCredentialFromAllContracts), and a batch falls through to
+        // the HAR, which never recorded HCP, and is aborted unless every procedure has a
+        // handler. Answer it like a brain with nothing to withdraw.
+        trpc.on('hcp.v1.credentials.forget', () => ({ withdrawn: [] }));
+        // The Your info card (LC-2462) reads hcp.v1.entries.list on Privacy & Data, and that
+        // read can share a brain batch with contracts.getAllContractRequestsForProfile.
+        // Without a default the batch falls through to the HAR and is aborted, which
+        // leaves Pending invitations on its error state. Specs can still override it.
+        trpc.on(
+            'hcp.v1.entries.list',
+            () =>
+                ({
+                    subject: { id: 'did:key:mock-hcp-subject' },
+                    entries: [],
+                    truncated: false,
+                }) satisfies BrainOutputs['hcp']['v1']['entries']['list']
+        );
+        await trpc.install();
+    }
 
     // Opt-in diagnostics: `PWNETLOG=1` prints aborted backend calls + page errors
     // so a failing mocked flow reveals which request/exception is uncovered.

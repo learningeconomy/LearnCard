@@ -17,6 +17,6 @@
         "allowSyntheticDefaultImports": true,
         "moduleResolution": "bundler"
     },
-    "include": ["src", "src/test"],
+    "include": ["src", "src/test", "../didkey/src/global.d.ts"],
     "exclude": ["node_modules", "example"]
 }

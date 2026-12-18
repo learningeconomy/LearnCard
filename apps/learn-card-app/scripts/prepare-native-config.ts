@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 
 import { getLogger } from 'learn-card-base/src/logging/logger';
+import { patchPbxprojBundleIds } from '../src/native-smoke/patchPbxprojBundleIds';
 import { nativeBrowserCompatibility } from '../../../packages/learn-card-base/src/config/nativeBrowserCompatibility';
+import { withNativeBridgeLoggingPolicy } from '../../../packages/learn-card-base/src/config/nativeBridgeLogging';
 const log = getLogger();
 
 /**
@@ -65,7 +67,6 @@ import { tenantConfigSchema } from 'learn-card-base/src/config/tenantConfigSchem
 import { DEFAULT_LEARNCARD_TENANT_CONFIG } from 'learn-card-base/src/config/tenantDefaults';
 import { deepMerge } from 'learn-card-base/src/config/deepMerge';
 import type { TenantConfig } from 'learn-card-base/src/config/tenantConfigSchema';
-import { renderTenantHtml } from './render-tenant-html';
 
 const requireFromHere = createRequire(import.meta.url);
 const { readDefaultChannel } = requireFromHere('../../../tools/capgo/readDefaultChannel.cjs') as {
@@ -547,11 +548,16 @@ for (const { src, dests } of CONFIG_TEMPLATE_MAP) {
         mkdirSync(dirname(destPath), { recursive: true });
         cpSync(srcPath, destPath);
         if (src === 'config/capacitor.config.json') {
-            // Enforce the browser floor even for a tenant without native overrides.
+            // Enforce the browser floor and the bridge-logging policy (no plugin payloads in
+            // device logs) even for a tenant without native overrides.
             const raw = JSON.parse(readFileSync(destPath, 'utf-8'));
             writeFileSync(
                 destPath,
-                JSON.stringify({ ...raw, ...nativeBrowserCompatibility(raw) }, null, 2) + '\n',
+                JSON.stringify(
+                    withNativeBridgeLoggingPolicy({ ...raw, ...nativeBrowserCompatibility(raw) }),
+                    null,
+                    2
+                ) + '\n',
                 'utf-8'
             );
         }
@@ -663,10 +669,7 @@ if (nativeConfig) {
             let pbx = readFileSync(pbxprojPath, 'utf-8');
             const bundleId = nativeConfig.bundleId;
 
-            pbx = pbx.replace(
-                /PRODUCT_BUNDLE_IDENTIFIER = [^;]+;/g,
-                `PRODUCT_BUNDLE_IDENTIFIER = ${bundleId};`
-            );
+            pbx = patchPbxprojBundleIds(pbx, bundleId);
 
             pbx = pbx.replace(
                 /PROVISIONING_PROFILE_SPECIFIER = "match AppStore [^"]+"/g,
@@ -871,17 +874,21 @@ if (nativeConfig) {
                 );
 
             // Build custom scheme intent filters from tenant config
-            const schemeIntentFilters = customSchemes.map(scheme =>
-                [
-                    '            <intent-filter>',
-                    '                <action android:name="android.intent.action.VIEW" />',
-                    '                <category android:name="android.intent.category.DEFAULT" />',
-                    '                <category android:name="android.intent.category.BROWSABLE" />',
-                    '',
-                    `                <data android:scheme="${scheme}" />`,
-                    '            </intent-filter>',
-                ].join('\n')
-            );
+            // The bundle scheme has one dispatcher in the template. Registering
+            // MainActivity for it too creates an Android activity chooser.
+            const schemeIntentFilters = customSchemes
+                .filter(scheme => scheme !== nativeConfig.bundleId)
+                .map(scheme =>
+                    [
+                        '            <intent-filter>',
+                        '                <action android:name="android.intent.action.VIEW" />',
+                        '                <category android:name="android.intent.category.DEFAULT" />',
+                        '                <category android:name="android.intent.category.BROWSABLE" />',
+                        '',
+                        `                <data android:scheme="${scheme}" />`,
+                        '            </intent-filter>',
+                    ].join('\n')
+                );
 
             const allIntentFilters = [
                 ...httpsIntentFilters,
@@ -1083,34 +1090,18 @@ if (nativeConfig?.deepLinkDomains?.length) {
     }
 }
 // ---------------------------------------------------------------------------
-// 11. Patch index.html with tenant branding name + apple-touch-icon
+// 11. Document branding
+//     React Router renders the HTML (src/root.tsx). Vite reads the title and iOS
+//     home-screen title from public/tenant-config.json (written above), so there is
+//     no index.html to patch. Remove one left by an older checkout.
 // ---------------------------------------------------------------------------
 
-const indexHtmlPath = resolve(APP_ROOT, 'index.html');
-const indexTemplatePath = resolve(APP_ROOT, 'index.template.html');
-
-// Always start from the template so tenant switches produce a clean result
-if (existsSync(indexTemplatePath)) {
-    cpSync(indexTemplatePath, indexHtmlPath);
+const legacyIndexHtmlPath = resolve(APP_ROOT, 'index.html');
+if (existsSync(legacyIndexHtmlPath)) {
+    rmSync(legacyIndexHtmlPath);
+    log.info('\n📄 Removed legacy generated index.html (React Router renders the document now)');
 }
-
-if (existsSync(indexHtmlPath)) {
-    log.info('\n📄 Patching index.html with tenant branding...');
-
-    try {
-        const html = renderTenantHtml(
-            readFileSync(indexHtmlPath, 'utf-8'),
-            validatedConfig.branding
-        );
-
-        writeFileSync(indexHtmlPath, html, 'utf-8');
-        log.info(`   ✓ <title>${manifestName}</title>`);
-        log.info(`   ✓ apple-mobile-web-app-title="${manifestShortName}"`);
-        log.info('   ✓ apple-touch-icon link');
-    } catch (err) {
-        log.warn('   ⚠️  Failed to patch index.html:', err);
-    }
-}
+log.info(`\n📄 Document title: ${manifestName} (iOS home screen: ${manifestShortName})`);
 
 // ---------------------------------------------------------------------------
 // 12. Sync runtime files into native asset directories

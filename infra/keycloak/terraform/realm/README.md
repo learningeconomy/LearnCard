@@ -5,13 +5,13 @@ of `../../realms/learncard-dev-realm.json`; it never imports that fixture. The l
 root uses the same module, then reads only dev users and `ci-tests` from the fixture.
 Existing fixture-based compose and CI remain unchanged.
 
-Terraform **>= 1.10** (runner **1.15.8**), AWS **~> 6.0** (lock **6.66.0**),
-Keycloak-org provider **5.9.0**, pinned exactly in root/module/local. Verified against
-[v5.9.0](https://github.com/keycloak/terraform-provider-keycloak/releases/tag/v5.9.0),
-the latest 5.x release when implemented; its acceptance matrix includes 26.7.0,
-and local apply is tested on server **26.7.4**. Lockfiles cover linux_amd64,
-linux_arm64, darwin_arm64. Resource arguments were checked against the versioned
-[provider docs](https://github.com/keycloak/terraform-provider-keycloak/tree/v5.9.0/docs).
+Terraform **>= 1.10** (runner **1.15.8**), AWS **~> 6.0** (lock **6.74.0**),
+Keycloak-org provider **5.11.0**, pinned exactly in root/module/local. See
+[v5.11.0](https://github.com/keycloak/terraform-provider-keycloak/releases/tag/v5.11.0);
+its acceptance matrix includes 26.8.2. Local apply was originally tested on server
+**26.7.4**. Lockfiles cover linux_amd64, linux_arm64, darwin_arm64. Resource
+arguments were checked against the versioned
+[provider docs](https://github.com/keycloak/terraform-provider-keycloak/tree/v5.11.0/docs).
 
 ## Behavior and deliberate environment differences
 
@@ -43,7 +43,7 @@ linux_arm64, darwin_arm64. Resource arguments were checked against the versioned
   `UpdateProfile.processAction`, with no password required. This broker-owned realm
   does not need that completion form; email and names remain optional.
   **Do not make email admin-only:** the `IDP_REVIEW` context would drop broker email.
-  The pinned provider is `keycloak/keycloak` **5.9.0** (not the old mrparkers source)
+  The pinned provider is `keycloak/keycloak` **5.11.0** (not the old mrparkers source)
   and supports `keycloak_required_action`. The fixture includes all 14 default
   actions: 26.7.4's `DefaultExportImportManager` imports a supplied array instead
   of calling `DefaultRequiredActions.addActions` (except its delete-account fallback).
@@ -190,8 +190,14 @@ to the pipeline workstream, not this root.
 `local/` must only target a disposable Keycloak with Apple jar, no fixture import.
 Build `infra/keycloak/Dockerfile.dev`, start on 8081 with admin/admin,
 `--hostname=http://localhost:8081`, and host.docker.internal host-gateway on Linux.
-Run `terraform init -backend=false`, `terraform apply`, then
+Run `terraform init -backend=false`, `terraform apply -parallelism=1`, then
 `terraform plan -detailed-exitcode` there. Dev overlay owns users, ci-tests and the test-only fake-google upstream.
+The Auth Integration workflow also serializes this disposable realm apply. A CI
+apply failed with a Keycloak `flowRef` null-pointer error while creating sibling
+authentication-flow executions in parallel ([observed CI failure](https://github.com/learningeconomy/LearnCard/actions/runs/40780642638/job/123141170195)).
+Serialization is a mitigation; the underlying cause has not been established.
+This trades provisioning concurrency for reliability; it does not change the
+resource graph, state locking, production apply commands or the no-drift check.
 Start Redis on **6381**, Mongo on 27017 and lca-api on 5100 with **CI=true** (avoids
 requiring the unrelated Metabase secret), plus the env in the new workflow job.
 Run the [live proof commands](../../README.md#firebase-era-mapping-migration-ad-10).

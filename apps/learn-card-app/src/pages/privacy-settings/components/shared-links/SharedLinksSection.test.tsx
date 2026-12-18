@@ -7,11 +7,8 @@ import type { DataSharingSharedLinksViewModel } from '../../DataSharingCenter.ty
 import { useSharedLinksStore } from './sharedLinksStore';
 import SharedLinksSection from './SharedLinksSection';
 
-vi.mock('@ionic/react', () => ({
-    IonIcon: ({ icon, ...rest }: Record<string, unknown>) => <span {...rest} />,
-}));
-
 vi.mock('learn-card-base', () => ({
+    useGetProfile: () => ({ data: undefined }),
     ModalTypes: { Center: 'center', BottomSheet: 'bottom', FullScreen: 'full' },
     useModal: () => ({ newModal: vi.fn(() => 1), closeModalById: vi.fn() }),
 }));

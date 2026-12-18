@@ -28,6 +28,26 @@ export class AuthSessionError extends Error {
     }
 }
 
+/**
+ * LC-2409: only a new PIN can finish this escrow operation (the current PIN cannot be
+ * confirmed any more: lca-api's confirm limits, a locked or stale PIN, a pending
+ * "choose a new PIN", or a PIN that fails today's PIN rules). Offer "choose a new PIN"
+ * (`setEscrowPin`); never retry the confirm.
+ */
+export class PinChangeRequiredError extends Error {
+    constructor() {
+        super('Choose a new PIN to continue.');
+        this.name = 'PinChangeRequiredError';
+    }
+}
+
+/**
+ * True for a PinChangeRequiredError. Checked by name, not `instanceof`, so it also holds
+ * when the error crossed a bundle or package-copy boundary.
+ */
+export const isPinChangeRequiredError = (cause: unknown): cause is PinChangeRequiredError =>
+    cause instanceof Error && cause.name === 'PinChangeRequiredError';
+
 // ---------------------------------------------------------------------------
 // Auth Provider
 // ---------------------------------------------------------------------------
@@ -56,6 +76,25 @@ export interface AuthUser {
     displayName?: string;
     photoUrl?: string;
     providerType: AuthProviderType;
+
+    /**
+     * A server-asserted address to seal escrow recovery to when the account has no sign-in
+     * `email` (e.g. a ClassLink account whose school email is not a trusted sign-in email).
+     * Only an escrow contact: never a sign-in email, never used to find or join accounts.
+     */
+    recoveryContactEmail?: string;
+
+    /**
+     * The school address the escrow backup is sealed to now belongs to another ClassLink
+     * account too (a reused address). The app asks for another recovery method.
+     */
+    recoveryContactShared?: boolean;
+
+    /**
+     * The recovery claims (`recoveryContactEmail`, `recoveryContactShared`) could not be read
+     * in time this call; the coordinator asks again later instead of treating them as absent.
+     */
+    recoveryClaimsUnread?: boolean;
 
     /** Account creation timestamp (when available from the auth provider) */
     createdAt?: Date;
@@ -266,6 +305,44 @@ export interface RecoveryMethodInfo {
 export interface RecoveryResult {
     privateKey: string;
     did: string;
+    /** True when identity recovery already re-enrolled escrow; no post-recovery repair is needed. */
+    escrowEnrolled?: boolean;
+    /** True when the key came from an existing escrow enrollment (hold or PIN). */
+    escrowRecovery?: boolean;
+    /**
+     * Set only for a PIN sign-in, which keeps the account's shares, history, recovery
+     * methods and escrow instead of resetting them. `kept`: the login was already
+     * bound; `relinked`: a new login was linked without changing shares;
+     * `deferred-rotation`: another device rotated during sign-in, so this device was
+     * stored at the released (historical) version and the next start-up advances it
+     * with the usual non-wiping reconciliation. `pinRefreshed` is false when the
+     * fresh-attempt-budget re-set did not run or failed; the PIN itself stays valid.
+     * `newPinRequired` is true when wrong PIN entries are recorded against the current
+     * PIN at release time (or the server could not say), other than the caller's own
+     * wrong entries in the same sign-in flow (own-typos rule): the same PIN is then
+     * never re-set, so the user must choose a different PIN to restore the full budget.
+     */
+    pinSignIn?: {
+        mode: 'kept' | 'relinked' | 'deferred-rotation';
+        pinRefreshed: boolean;
+        newPinRequired: boolean;
+        /**
+         * The same-PIN re-set was attempted and could not be confirmed (refused, or
+         * failed before the authority's receipt reached this client). The PIN keeps
+         * working, with at most its reduced budget; a server that committed it anyway
+         * converges on its own.
+         */
+        pinRefreshFailed?: boolean;
+    };
+}
+
+/** Result of signing out every other device ("Secure my account"). */
+export interface RevokeOtherDevicesResult {
+    shareVersion: number;
+    /** False when re-enrollment did not run or failed; the next status refresh repairs it. */
+    escrowEnrolled: boolean;
+    /** True only when escrow was re-enrolled with the PIN the user just entered. */
+    pinKept: boolean;
 }
 
 export interface IdentityRecoverySession {
@@ -273,6 +350,8 @@ export interface IdentityRecoverySession {
     recoveryMethods: RecoveryMethodInfo[];
     /** The verified account's DID (same source as `ServerKeyStatus.primaryDid`). */
     primaryDid: string | null;
+    /** PIN availability at verification time, before any PIN attempt in this session. */
+    escrowPin?: EscrowPinStatus;
 }
 
 // ---------------------------------------------------------------------------
@@ -297,6 +376,27 @@ export const ESCROW_PIN_LOCKED_MESSAGE =
     'Too many incorrect PIN attempts. You can still recover by waiting.';
 export const ESCROW_PIN_UNAVAILABLE_MESSAGE = 'PIN recovery is not available for this account.';
 export const ESCROW_PIN_MISMATCH_PATTERN = /^Incorrect PIN\. (\d+) attempts left\.$/;
+/** LC-2409: lca-api's refusal of a PIN confirm (`reason: 'pin_change_required'`). */
+export const ESCROW_PIN_CHANGE_REQUIRED_MESSAGE = 'Choose a new PIN to continue.';
+
+/**
+ * LC-2485: lca-api refuses a waiting-period reset (412) when the backup is sealed to a
+ * ClassLink school address another account now also has. Clients match this message.
+ */
+export const ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE =
+    "We can't send a reset code to your school email. Sign in with your PIN, passkey or recovery phrase instead.";
+
+/** Thrown by the escrow client for `ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE`. */
+export class EscrowSharedContactError extends Error {
+    constructor() {
+        super(ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE);
+        this.name = 'EscrowSharedContactError';
+    }
+}
+/** LC-2409: lca-api's answer to a PIN confirm whose PIN did not match (no count). */
+export const ESCROW_CONFIRM_WRONG_PIN_MESSAGE = 'Incorrect PIN.';
+/** LC-2409: lca-api's hourly limit on PIN confirms (`TOO_MANY_REQUESTS`); try again later. */
+export const ESCROW_CONFIRM_THROTTLED_MESSAGE = 'Please wait before trying again.';
 export const escrowPinMismatchMessage = (attemptsRemaining: number): string =>
     `Incorrect PIN. ${attemptsRemaining} attempts left.`;
 
@@ -306,6 +406,12 @@ export const EscrowPinStatusValidator = z.object({
     enabled: z.boolean(),
     attemptsRemaining: z.number().int().nonnegative(),
     salt: z.string().optional(),
+    /**
+     * Verified wrong PIN entries against the current PIN (successful releases and
+     * unresolved reservations are not counted). Omitted when the server cannot tell,
+     * e.g. legacy records that predate the verified counter.
+     */
+    wrongAttempts: z.number().int().nonnegative().optional(),
 });
 export type EscrowPinStatus = z.infer<typeof EscrowPinStatusValidator>;
 
@@ -324,6 +430,13 @@ export interface EscrowEnrollmentState {
     escrowPin?: EscrowPinStatus;
     /** Present only when `state === 'stale'`. */
     staleReason?: EscrowBlobStaleReason;
+    /**
+     * `not-enrolled` only: the server still has an escrow recovery method in some
+     * confirmation state (e.g. `pending` after an identity-recovery rebind). A hint,
+     * not proof: callers repair with `requirePriorEnrollment` so the strategy checks
+     * signed authority state before re-enrolling.
+     */
+    priorEscrowMethod?: boolean;
 }
 
 /**
@@ -342,7 +455,22 @@ export interface ServerKeyStatus {
     escrowOptedOut?: boolean;
     escrowPin?: EscrowPinStatus;
     escrowStale?: EscrowBlobStaleReason;
+    /**
+     * Identity (blob hash) of the escrow copy the server holds; authority-mode clients
+     * compare it with the signed authority's envelope. Absent from older servers.
+     */
+    escrowBlobIdentity?: string;
+    /**
+     * A PIN operation is in progress server-side: `escrowBlobIdentity` may trail the
+     * authority until it settles (seconds, at most the server's lease TTL).
+     */
+    escrowUpdating?: boolean;
     sssActivationState?: SssActivationState | null;
+    /**
+     * The server has an escrow recovery method in some confirmation state but none
+     * confirmed at the current share version. Absent from older servers.
+     */
+    priorEscrowEnrollment?: boolean;
 }
 
 /** Signs a DID-Auth VP. A supplied challenge must be embedded as the VP nonce. */
@@ -408,6 +536,16 @@ export interface EscrowRecoveryExpectations {
     ledgerPublicKey: string;
     keyId: string;
 }
+
+/**
+ * Outcome of an archived legacy key lookup. `absent` means the archive service confirmed it
+ * holds no key for this login; `failed` covers network, HTTP, malformed and unreleasable
+ * responses, so a caller must never treat it as proof that no identity exists.
+ */
+export type ArchivedKeyLookup =
+    | { status: 'found'; privateKey: string; did: string }
+    | { status: 'absent' }
+    | { status: 'failed' };
 
 /**
  * Key Derivation Strategy
@@ -510,6 +648,15 @@ export interface KeyDerivationStrategy<
     /** Fetch the server-side key status for the authenticated user */
     fetchServerKeyStatus(token: string, providerType: AuthProviderType): Promise<ServerKeyStatus>;
 
+    /**
+     * Look up a server-attested legacy key for account upgrade. Only `absent` proves the
+     * server holds no archived key for this login; every other outcome is `failed`.
+     */
+    fetchArchivedKey?(
+        authToken: string,
+        providerType: AuthProviderType
+    ): Promise<ArchivedKeyLookup>;
+
     /** Store the remote key component on the server */
     storeAuthShare(
         token: string,
@@ -560,11 +707,39 @@ export interface KeyDerivationStrategy<
         providerType: AuthProviderType;
         privateKey: string;
         signDidAuthVp: DidAuthVpSigner;
-        options?: EscrowEnrollmentOptions;
+        options?: EscrowEnrollmentOptions & {
+            /** Clear the retired PIN when repairing enrollment after identity recovery. */
+            clearPin?: boolean;
+            /** Repair only an account with verified prior escrow enrollment; never enroll a new one. */
+            requirePriorEnrollment?: boolean;
+        };
     }): Promise<
-        | { enrolled: false; reason: 'disabled' | 'opted-out' }
+        | { enrolled: false; reason: 'disabled' | 'opted-out' | 'not-enrolled' }
+        /**
+         * Nitro only: the signed authority still holds a PIN that lca-api cannot carry
+         * (e.g. after an identity-recovery rebind) and no new PIN was supplied. Nothing
+         * was rotated or signed; the caller must ask the user to set a new PIN.
+         */
+        | { enrolled: false; reason: 'pin-reset-required' }
+        /**
+         * Nitro only: this write must bind the account's recovery contact into the signed
+         * intent, but the account has no contact email (e.g. a ClassLink placeholder
+         * email). The enclave would refuse it, so nothing was rotated or signed. Retrying
+         * cannot help until the account gains a contact email.
+         */
+        | { enrolled: false; reason: 'no-contact' }
         | { enrolled: true; changed: false }
-        | { enrolled: true; changed: true; shareVersion: number }
+        | {
+              enrolled: true;
+              changed: true;
+              shareVersion: number;
+              /**
+               * Set only when the strategy cleared a retired PIN on its own (Nitro
+               * post-rebind repair) rather than because the caller asked; the caller
+               * must prompt the user to set a new PIN.
+               */
+              pinCleared?: 'automatic';
+          }
     >;
 
     /** Set or change a PIN by rotating escrow material with an owner proof. */
@@ -588,6 +763,41 @@ export interface KeyDerivationStrategy<
         providerType: AuthProviderType;
         privateKey: string;
         signDidAuthVp: DidAuthVpSigner;
+        options?: EscrowEnrollmentOptions;
+    }): Promise<void>;
+
+    /**
+     * LC-2409: re-seal the escrow backup to the account's current contact by proving the
+     * current PIN (`replace` + `pinAction: 'keep'`; the enclave checks the PIN matches).
+     * The PIN is unchanged and no new salt is sent. Nitro/authority mode only.
+     *
+     * Throws `EscrowPinMismatchError` when the PIN does not match (the attempt budget is
+     * lca-api's, not the enclave's, so its `attemptsRemaining` is 0: not reported), and
+     * `PinChangeRequiredError` when only a new PIN can finish (lca-api's confirm limits,
+     * a locked or stale PIN, or a PIN that fails today's PIN rules).
+     */
+    confirmEscrowPin?(params: {
+        token: string;
+        providerType: AuthProviderType;
+        privateKey: string;
+        signDidAuthVp: DidAuthVpSigner;
+        pin: string;
+        /** `recoveryEmail` is the contact to seal; `options.pin` is ignored. */
+        options?: EscrowEnrollmentOptions;
+    }): Promise<void>;
+
+    /**
+     * LC-2409: re-seal the escrow backup to the account's current contact. With `pin`,
+     * the same as `confirmEscrowPin`. Without it, only for an account with no PIN: the
+     * existing forced rotation (`replace` + `keep`), which refuses (nothing rotated) when
+     * the account has a PIN. Never enrolls an account that is not already enrolled.
+     */
+    resealEscrowContact?(params: {
+        token: string;
+        providerType: AuthProviderType;
+        privateKey: string;
+        signDidAuthVp: DidAuthVpSigner;
+        pin?: string;
         options?: EscrowEnrollmentOptions;
     }): Promise<void>;
 
@@ -676,6 +886,7 @@ export interface KeyDerivationStrategy<
         didFromPrivateKey?: (privateKey: string) => Promise<string>;
         /** Optional: sign the fresh challenge required to persist rotated shares */
         signDidAuthVp?: DidAuthVpSigner;
+        options?: { recoveryEmail?: string; recoveryLanguage?: string };
     }): Promise<RecoveryResult>;
 
     /** Set up a new recovery method */
@@ -725,12 +936,31 @@ export interface KeyDerivationStrategy<
     /** Discard any reconstructed identity recovery that has not been rebound. */
     cancelIdentityRecovery?(): void;
 
-    /** Bind the current provider identity and commit a full share rotation. */
+    /**
+     * Bind the current provider identity. A pending PIN sign-in only links the login
+     * (no share change); any other pending recovery commits a full share rotation.
+     */
     completeIdentityRecovery?(params: {
         token: string;
         providerType: AuthProviderType;
         signDidAuthVp?: DidAuthVpSigner;
+        options?: { recoveryEmail?: string; recoveryLanguage?: string };
     }): Promise<RecoveryResult>;
+
+    /**
+     * "Secure my account": re-split the key and drop every older auth share version,
+     * which signs out other devices and turns off the old recovery methods. With a
+     * `pin`, escrow is re-enrolled with that PIN; `null` re-enrolls without one.
+     */
+    revokeOtherDevices?(params: {
+        token: string;
+        providerType: AuthProviderType;
+        privateKey: string;
+        did: string;
+        signDidAuthVp: DidAuthVpSigner;
+        pin: string | null;
+        options?: { recoveryEmail?: string; recoveryLanguage?: string };
+    }): Promise<RevokeOtherDevicesResult>;
 
     // --- Contact method management ---
 

@@ -11,6 +11,7 @@ import {
     handlePushNotificationActionPerformed,
     parseNotificationFromPushRaw,
     resolveNotificationRoute,
+    shouldToastNotification,
 } from './pushNotificationHelpers';
 
 /**
@@ -37,6 +38,52 @@ const refreshedNotification = (
         data: metadata === undefined ? {} : { metadata },
         ...overrides,
     }) as unknown as LCNNotification;
+
+describe('resolveNotificationRoute — Recognition', () => {
+    const draftId = '29cb50f1-7b3f-4bfd-9089-9934909ea024';
+    const batchId = 'a'.repeat(64);
+
+    it('uses only the expected metadata field for each signed-in Recognition entry', () => {
+        const metadata = { recognitionBatchId: batchId, recognitionDraftId: draftId };
+        const other = { data: { metadata, reviewUrl: 'https://elsewhere.example/' } };
+
+        expect(
+            resolveNotificationRoute(
+                refreshedNotification(metadata, {
+                    ...other,
+                    type: 'RECOGNITION_REVIEW_PENDING',
+                })
+            )
+        ).toBe(`/recognition/review/${batchId}`);
+        expect(
+            resolveNotificationRoute(
+                refreshedNotification(metadata, {
+                    ...other,
+                    type: 'RECOGNITION_AUTOMATIC_APPROVALS',
+                })
+            )
+        ).toBe(`/recognition/review/${batchId}`);
+        expect(
+            resolveNotificationRoute(
+                refreshedNotification(metadata, {
+                    ...other,
+                    type: 'RECOGNITION_CLAIM_READY',
+                })
+            )
+        ).toBe(`/recognition/claim/${draftId}`);
+    });
+
+    it.each([
+        ['RECOGNITION_REVIEW_PENDING', { recognitionBatchId: `${batchId}/claim?secret=invalid` }],
+        ['RECOGNITION_AUTOMATIC_APPROVALS', { recognitionDraftId: draftId }],
+        ['RECOGNITION_CLAIM_READY', { recognitionDraftId: `${draftId}?redirect=invalid` }],
+        ['RECOGNITION_CLAIM_READY', { recognitionBatchId: batchId }],
+    ])('falls back safely when %s has invalid or mismatched metadata', (type, metadata) => {
+        expect(resolveNotificationRoute(refreshedNotification(metadata, { type }))).toBe(
+            '/notifications'
+        );
+    });
+});
 
 describe('resolveNotificationRoute — CREDENTIAL_REFRESHED', () => {
     it('maps to the claim-free refresh route carrying only the encoded refreshId', () => {
@@ -165,7 +212,7 @@ describe('getNotificationToastCopy — CREDENTIAL_REFRESHED', () => {
 
 describe('handlePushNotificationActionPerformed — CREDENTIAL_REFRESHED', () => {
     it('pushes the encoded refresh route for a well-formed payload', () => {
-        const history = { push: vi.fn() };
+        const navigate = vi.fn();
 
         handlePushNotificationActionPerformed(
             {
@@ -176,23 +223,23 @@ describe('handlePushNotificationActionPerformed — CREDENTIAL_REFRESHED', () =>
                     },
                 },
             } as never,
-            history as never
+            navigate
         );
 
-        expect(history.push).toHaveBeenCalledWith(
+        expect(navigate).toHaveBeenCalledWith(
             `/notifications?refreshId=${encodeURIComponent('refresh-9?&')}&refresh=true`
         );
     });
 
     it('does nothing for a malformed push payload', () => {
-        const history = { push: vi.fn() };
+        const navigate = vi.fn();
 
         handlePushNotificationActionPerformed(
             { actionId: 'tap', notification: { data: { raw: '{not-json' } } } as never,
-            history as never
+            navigate
         );
 
-        expect(history.push).not.toHaveBeenCalled();
+        expect(navigate).not.toHaveBeenCalled();
     });
 });
 
@@ -206,3 +253,74 @@ describe('parseNotificationFromPushRaw', () => {
         expect(parsed?.data?.metadata).toMatchObject({ refreshId: 'r-1' });
     });
 });
+
+describe('campaign notification entry', () => {
+    it.each([
+        ['campaign-one', '/m/campaign-one'],
+        ['a/b ?#', '/m/a%2Fb%20%3F%23'],
+        ['', '/notifications'],
+        ['  ', '/notifications'],
+        [undefined, '/notifications'],
+        [42, '/notifications'],
+    ])('routes ID %s safely', (campaignId, route) => {
+        expect(
+            resolveNotificationRoute({
+                type: 'ANNOUNCEMENT',
+                data: { metadata: { campaignId, campaignHasInApp: true } },
+            } as unknown as LCNNotification)
+        ).toBe(route);
+    });
+});
+
+describe('CONSENT_FLOW_CONTRACT_UPDATED notification boundaries', () => {
+    const updateNotification = (data?: Record<string, unknown>): LCNNotification =>
+        ({
+            type: 'CONSENT_FLOW_CONTRACT_UPDATED',
+            to: HOLDER,
+            from: ISSUER,
+            data,
+        }) as unknown as LCNNotification;
+
+    it('routes native taps locally using only the encoded contract URI', () => {
+        expect(
+            resolveNotificationRoute(
+                updateNotification({
+                    contractUri: 'lc:contract/one?&',
+                    reviewUrl: 'https://attacker.example/steal',
+                })
+            )
+        ).toBe(`/consent-flow/review?uri=${encodeURIComponent('lc:contract/one?&')}`);
+    });
+
+    it('falls back to notifications when the contract URI is missing or malformed', () => {
+        expect(resolveNotificationRoute(updateNotification())).toBe('/notifications');
+        expect(resolveNotificationRoute(updateNotification({ contractUri: '' }))).toBe(
+            '/notifications'
+        );
+        expect(resolveNotificationRoute(updateNotification({ contractUri: 42 }))).toBe(
+            '/notifications'
+        );
+    });
+
+    it('keeps relaxed and optional expansions quiet but shows required updates', () => {
+        expect(shouldToastNotification(updateNotification({ kind: 'relaxed' }))).toBe(false);
+        expect(shouldToastNotification(updateNotification({ kind: 'expanded_optional' }))).toBe(
+            false
+        );
+        expect(shouldToastNotification(updateNotification({ kind: 'requires_consent' }))).toBe(
+            true
+        );
+    });
+});
+
+it.each([false, undefined, 'true'])(
+    'keeps announcements without a confirmed destination in the inbox (%s)',
+    campaignHasInApp => {
+        expect(
+            resolveNotificationRoute({
+                type: 'ANNOUNCEMENT',
+                data: { metadata: { campaignId: 'pilot', campaignHasInApp } },
+            } as unknown as LCNNotification)
+        ).toBe('/notifications');
+    }
+);

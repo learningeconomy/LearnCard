@@ -1,5 +1,4 @@
 ---
-"@learncard/create-http-bridge": patch
 "@learncard/credential-library": patch
 "@learncard/didkit-plugin": patch
 "@learncard/didkit-plugin-node": patch

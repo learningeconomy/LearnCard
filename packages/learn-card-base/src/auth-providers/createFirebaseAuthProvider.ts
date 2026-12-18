@@ -1,12 +1,13 @@
 /**
  * Firebase Auth Provider Factory
- * 
+ *
  * Creates an AuthProvider implementation for Firebase Authentication.
  */
 
 import { AuthSessionError } from '@learncard/types';
 
 import type { AuthProvider, AuthUser, AuthProviderType } from '../auth-coordinator/types';
+import { getContactEmail } from '../helpers/syntheticEmail';
 
 export interface FirebaseAuthConfig {
     /** Function that returns the Firebase Auth instance */
@@ -18,6 +19,7 @@ export interface FirebaseAuthConfig {
             displayName: string | null;
             photoURL: string | null;
             getIdToken: (forceRefresh?: boolean) => Promise<string>;
+            getIdTokenResult?: () => Promise<{ claims: Record<string, unknown> }>;
             metadata?: { creationTime?: string };
         } | null;
     };
@@ -44,18 +46,66 @@ export interface FirebaseAuthConfig {
     nativeGetIdToken?: (forceRefresh?: boolean) => Promise<string>;
 }
 
+type FirebaseCurrentUser = NonNullable<ReturnType<FirebaseAuthConfig['getAuth']>['currentUser']>;
+
+/** Longest the optional claim read may hold up `getCurrentUser` (sign-in has a 2.5 s budget). */
+export const RECOVERY_CONTACT_CLAIM_TIMEOUT_MS = 1000;
+
+/**
+ * The recovery claims lca-api puts in a ClassLink sign-in's custom token:
+ * `recoveryContactEmail` (used only when the account has no sign-in email) and
+ * `recoveryContactShared` (read for every account: a district account can carry the school
+ * email as its sign-in email and still have its sealed address become shared). Best effort:
+ * a failed or slow read never fails sign-in; a timeout is reported as `unread` so the
+ * coordinator asks again.
+ */
+type RecoveryClaims = { contact?: string; shared?: boolean; unread?: boolean };
+
+const readRecoveryClaims = async (cu: FirebaseCurrentUser): Promise<RecoveryClaims> => {
+    // Each call is a fresh read with its own bound (nothing is shared across calls or
+    // sessions, so a hung read never blocks a later one); the coordinator retries a miss.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<RecoveryClaims>(resolve => {
+        timer = setTimeout(() => resolve({ unread: true }), RECOVERY_CONTACT_CLAIM_TIMEOUT_MS);
+    });
+    const read = Promise.resolve(cu.getIdTokenResult?.())
+        .then((result): RecoveryClaims => {
+            const claim = result?.claims.recoveryContactEmail;
+            const contact =
+                typeof claim === 'string' ? getContactEmail(claim.trim().toLowerCase()) : undefined;
+            return {
+                ...(contact ? { contact } : {}),
+                ...(result?.claims.recoveryContactShared === true ? { shared: true } : {}),
+            };
+        })
+        .catch((): RecoveryClaims => ({ unread: true }));
+    try {
+        return await Promise.race([read, timeout]);
+    } finally {
+        clearTimeout(timer);
+    }
+};
+
 /** Map a live Firebase currentUser to a generic AuthUser. */
-const firebaseUserToAuthUser = (cu: NonNullable<ReturnType<FirebaseAuthConfig['getAuth']>['currentUser']>): AuthUser => ({
-    id: cu.uid,
-    email: cu.email || undefined,
-    phone: cu.phoneNumber || undefined,
-    displayName: cu.displayName || undefined,
-    photoUrl: cu.photoURL || undefined,
-    providerType: 'firebase' as AuthProviderType,
-    createdAt: cu.metadata?.creationTime
-        ? new Date(cu.metadata.creationTime)
-        : undefined,
-});
+const firebaseUserToAuthUser = async (cu: FirebaseCurrentUser): Promise<AuthUser> => {
+    // Synthetic ClassLink placeholders are not contact emails; expose them as no email.
+    const email = getContactEmail(cu.email);
+    const { contact, shared, unread } = await readRecoveryClaims(cu);
+    // The escrow-only contact matters only for an account with no sign-in email.
+    const recoveryContactEmail = email ? undefined : contact;
+    return {
+        id: cu.uid,
+        email,
+        ...(recoveryContactEmail ? { recoveryContactEmail } : {}),
+        ...(shared ? { recoveryContactShared: true } : {}),
+        ...(unread ? { recoveryClaimsUnread: true } : {}),
+        phone: cu.phoneNumber || undefined,
+        displayName: cu.displayName || undefined,
+        photoUrl: cu.photoURL || undefined,
+        providerType: 'firebase' as AuthProviderType,
+        createdAt: cu.metadata?.creationTime ? new Date(cu.metadata.creationTime) : undefined,
+    };
+};
 
 /**
  * Create an AuthProvider for Firebase Authentication.

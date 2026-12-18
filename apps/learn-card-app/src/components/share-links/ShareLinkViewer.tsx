@@ -1,11 +1,12 @@
 import { QRCodeSVG } from 'qrcode.react';
 import { useIsLoggedIn, useModal, useWallet, ModalTypes, redirectStore } from 'learn-card-base';
+import { switchedProfileStore, walletStore } from 'learn-card-base/stores/walletStore';
 import LearnCardBrandMark from '../../assets/images/lca-brandmark.png';
 import LearnCardTextLogo from '../svgs/LearnCardTextLogo';
 import { ShareCredentialsIllustration } from './ShareCredentialsIllustration';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useLocation, useHistory } from 'react-router-dom';
-import { IonIcon, IonPage, IonHeader, IonToolbar, IonContent } from '@ionic/react';
+import { useParams, useLocation, useNavigate } from 'react-router';
+import { AppIcon } from 'learn-card-base/ui/icon';
 import {
     checkmarkOutline,
     closeOutline,
@@ -15,19 +16,24 @@ import {
     qrCodeOutline,
     lockClosedOutline,
     bookmarkOutline,
-} from 'ionicons/icons';
+} from 'learn-card-base/icons/ionicons';
 import { Clipboard } from '@capacitor/clipboard';
-import type { ShareLinkPublicState, SharePayload } from '@learncard/types';
+import type {
+    ShareLinkPublicContentView,
+    ShareLinkPublicState,
+    SharePayload,
+    VC,
+} from '@learncard/types';
 import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
 import {
     buildShareLinkUrl,
     decryptSharePayload,
     validateShareManifest,
 } from 'learn-card-base/helpers/share-links';
+import { isClrCredential, unwrapBoostCredential } from 'learn-card-base/helpers/credentialHelpers';
 import * as m from '../../paraglide/messages.js';
 import {
-    createVerificationBudget,
-    parseSavedShareLinkMetadata,
+    findSavedSharePresentation,
     readShareAddress,
     SAVED_SHARE_METADATA_TYPE,
     shareWallet,
@@ -45,11 +51,33 @@ import {
     hasProtectedResumePdf,
     downloadProtectedResumePdf,
 } from '../../helpers/resume-publishing/protectedPdf';
+import {
+    createVerificationBudget,
+    boundedVerification,
+    createClrVerificationSnapshot,
+    createUnavailableClrVerificationSnapshot,
+    type ClrVerificationSnapshot,
+} from 'learn-card-base/helpers/credentials/clr/verification';
+import {
+    normalizeClrTranscriptDisplayModel,
+    type ClrTranscriptDisplayModel,
+    ClrTranscriptSurface,
+} from 'learn-card-base/helpers/credentials/clr/renderer';
+import { ClrRenderer } from '../clr-renderer/ClrRenderer';
+import type { ClrEndorsementView } from '../clr-renderer/ClrChildEndorsements';
+import { createClrEndorsementBatchLookup } from '../clr-renderer/clrChildEndorsementSharing';
+import {
+    createClrCertificationCheck,
+    getClrCredentialVerifier,
+} from '../clr-transcript/verifyClrCredential';
+import { AppContent, AppHeader, AppPage, AppToolbar } from 'learn-card-base/ui/chrome';
 
 type Ready = {
     payload: SharePayload;
     metadata: Extract<ShareLinkPublicState, { state: 'active' }>;
     receipt: string;
+    clrEndorsementAccess: ShareLinkPublicContentView['clrEndorsementAccess'];
+    endorsementEnvelopeIv?: string;
 };
 type ViewState =
     | 'loading'
@@ -88,7 +116,7 @@ const isRateLimited = (error: unknown): boolean =>
 const ShareLinkViewerContent = ({ id }: { id: string }) => {
     enterSharePrivacy();
     const location = useLocation();
-    const history = useHistory();
+    const navigate = useNavigate();
     const { hash } = location;
     const isLoggedIn = useIsLoggedIn();
     const { initWallet } = useWallet();
@@ -97,6 +125,35 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
     const [attempt, setAttempt] = useState(0);
     const [proofs, setProofs] = useState<ProofState[]>([]);
     const [holder, setHolder] = useState<ProofState>('checking');
+    const [verificationAttempt, setVerificationAttempt] = useState(0);
+    const [clrVerifications, setClrVerifications] = useState<
+        Record<number, ClrVerificationSnapshot>
+    >({});
+    const clrModels = useMemo(() => {
+        const models = new Map<
+            number,
+            {
+                model: ClrTranscriptDisplayModel;
+                boost: VC;
+                certifiedWrapper?: VC;
+                pending: ClrVerificationSnapshot;
+            }
+        >();
+        ready?.payload.presentation.verifiableCredential.forEach((credential, index) => {
+            const inner = unwrapBoostCredential(credential);
+            if (inner && isClrCredential(inner)) {
+                const model = normalizeClrTranscriptDisplayModel(inner);
+                const certifiedWrapper = inner === credential ? undefined : credential;
+                models.set(index, {
+                    model,
+                    boost: inner,
+                    certifiedWrapper,
+                    pending: createClrVerificationSnapshot(model.canonical, !!certifiedWrapper),
+                });
+            }
+        });
+        return models;
+    }, [ready]);
     const [link, setLink] = useState('');
     const { newModal, closeModal } = useModal({
         desktop: ModalTypes.Center,
@@ -108,9 +165,82 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
     const [actionError, setActionError] = useState<'copy' | 'download' | 'try_later'>();
     const [passcode, setPasscode] = useState('');
     const [submittedPasscode, setSubmittedPasscode] = useState<string>();
+    const endorsementView = useMemo<ClrEndorsementView | undefined>(() => {
+        if (!ready) return;
+        const { contentVersion } = ready.payload;
+        const { endorsementEnvelopeIv } = ready;
+        let access = ready.clrEndorsementAccess;
+        let renewal: Promise<string | undefined> | undefined;
+        const getAccessToken =
+            access &&
+            (async (rejectedToken?: string): Promise<string | undefined> => {
+                if (renewal) return renewal;
+                if (
+                    access &&
+                    access.token !== rejectedToken &&
+                    access.expiresAt > Date.now() + 15_000
+                )
+                    return access.token;
+                renewal = getBespokeLearnCard('a')
+                    .then(wallet =>
+                        shareWallet(wallet).invoke.getShareLinkContent(id, submittedPasscode)
+                    )
+                    .then(content => {
+                        if (
+                            content.id !== id ||
+                            content.contentVersion !== contentVersion ||
+                            (content.clrEndorsementsBound ? content.envelope.iv : undefined) !==
+                                endorsementEnvelopeIv ||
+                            !content.clrEndorsementAccess
+                        )
+                            throw new Error(
+                                'The shared credential or its endorsement access changed'
+                            );
+                        access = content.clrEndorsementAccess;
+                        return access.token;
+                    })
+                    .finally(() => {
+                        renewal = undefined;
+                    });
+                return renewal;
+            });
+        return {
+            kind: 'shared',
+            access: {
+                share: {
+                    kind: 'managed',
+                    id,
+                    contentVersion,
+                    ...(endorsementEnvelopeIv && { envelopeIv: endorsementEnvelopeIv }),
+                },
+                linkSecret: endorsementEnvelopeIv
+                    ? `${hash.slice(1)}:${endorsementEnvelopeIv}`
+                    : hash.slice(1),
+                passcode: submittedPasscode,
+                getAccessToken,
+                getBatches: createClrEndorsementBatchLookup(
+                    Array.from(clrModels.values(), clr => clr.model.canonical)
+                ),
+            },
+        };
+    }, [id, hash, ready, submittedPasscode, clrModels]);
     const [passcodeError, setPasscodeError] = useState(false);
     const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+    const saveButtonRef = useRef<HTMLButtonElement>(null);
+    const destinationButtonRef = useRef<HTMLButtonElement>(null);
+    const restoreSaveFocus = useRef(false);
     const visible = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (saveState !== 'saved' && saveState !== 'error') return;
+        const ownedFocus = restoreSaveFocus.current;
+        restoreSaveFocus.current = false;
+        // Do not take focus back if the user moved to another control while saving.
+        if (ownedFocus && document.activeElement === document.body) {
+            (saveState === 'saved' ? destinationButtonRef.current : saveButtonRef.current)?.focus({
+                preventScroll: true,
+            });
+        }
+    }, [saveState]);
     const acknowledged = useRef(new Set<string>());
     const currentReady = useRef(ready);
     currentReady.current = ready;
@@ -230,15 +360,14 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
     useEffect(() => {
         enterSharePrivacy();
         let cancelled = false;
-        // One budget bounds the holder proof plus every credential/endorsement
-        // check; cancelling on unmount/retry stops any further checks.
-        let budget: ReturnType<typeof createVerificationBudget> | undefined;
         currentReady.current = undefined;
         setReady(undefined);
         setState('loading');
         setProofs([]);
         setHolder('checking');
         setLink('');
+        setSaveState('idle');
+        restoreSaveFocus.current = false;
         setCopyState('idle');
         setActionError(undefined);
         if (!hash && id) {
@@ -252,7 +381,7 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                     readShareAddress(id, saved.hash)
                 ) {
                     sessionStorage.removeItem(PRIVATE_RETURN_KEY);
-                    history.replace({ pathname: location.pathname, hash: saved.hash });
+                    navigate({ pathname: location.pathname, hash: saved.hash }, { replace: true });
                     return () => {
                         cancelled = true;
                     };
@@ -272,7 +401,6 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
             setState('incomplete');
             return () => {
                 cancelled = true;
-                budget?.cancel();
             };
         }
         try {
@@ -339,30 +467,17 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                     if (cancelled) return;
                     const payload = validated.manifest;
                     const members = payload.presentation.verifiableCredential;
-                    budget = createVerificationBudget();
-                    setReady({ payload, metadata, receipt: content.receipt });
+                    setReady({
+                        payload,
+                        metadata,
+                        receipt: content.receipt,
+                        clrEndorsementAccess: content.clrEndorsementAccess,
+                        endorsementEnvelopeIv: content.clrEndorsementsBound
+                            ? content.envelope.iv
+                            : undefined,
+                    });
                     setProofs(members.map(() => 'checking'));
                     setState('ready');
-                    void verifySharedPresentation(wallet, payload, budget).then(result => {
-                        if (!cancelled) setHolder(result);
-                    });
-                    // Bounded sequential checks avoid flooding issuer/status endpoints.
-                    // The shared budget (not the wallet call) decides when to stop; a
-                    // late result from an already-cancelled pass is ignored.
-                    for (let index = 0; index < members.length; index++) {
-                        if (cancelled || budget.expired()) {
-                            if (!cancelled)
-                                setProofs(previous =>
-                                    previous.map((value, i) => (i >= index ? 'unavailable' : value))
-                                );
-                            break;
-                        }
-                        const result = await verifyCredentialTree(wallet, members[index], budget);
-                        if (cancelled) break;
-                        setProofs(previous =>
-                            previous.map((value, i) => (i === index ? result : value))
-                        );
-                    }
                 } catch {
                     if (!cancelled) setState('corrupt');
                 }
@@ -373,9 +488,93 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
         void load();
         return () => {
             cancelled = true;
-            budget?.cancel();
+            currentReady.current = undefined;
         };
-    }, [id, hash, attempt, submittedPasscode, history, location.pathname]);
+    }, [id, hash, attempt, submittedPasscode, navigate, location.pathname]);
+
+    useEffect(() => {
+        if (!ready || state !== 'ready') return;
+        let cancelled = false;
+        const budget = createVerificationBudget();
+        const members = ready.payload.presentation.verifiableCredential;
+        setProofs(members.map(() => 'checking'));
+        setHolder('checking');
+        setClrVerifications(
+            Object.fromEntries([...clrModels].map(([index, { pending }]) => [index, pending]))
+        );
+        const verify = async (): Promise<void> => {
+            try {
+                const wallet = shareWallet(
+                    await boundedVerification(getBespokeLearnCard('a'), budget)
+                );
+                if (cancelled) return;
+                void verifySharedPresentation(wallet, ready.payload, budget).then(result => {
+                    if (!cancelled) setHolder(result);
+                });
+                for (let index = 0; index < members.length; index++) {
+                    if (cancelled) return;
+                    const clr = clrModels.get(index);
+                    const verifyClr = clr
+                        ? await boundedVerification(getClrCredentialVerifier(), budget).catch(
+                              () => undefined
+                          )
+                        : undefined;
+                    if (cancelled) return;
+                    if (clr && !verifyClr) {
+                        setProofs(previous =>
+                            previous.map((value, i) => (i === index ? 'unavailable' : value))
+                        );
+                        setClrVerifications(previous => ({
+                            ...previous,
+                            [index]: createUnavailableClrVerificationSnapshot(
+                                clr.model.canonical,
+                                !!clr.certifiedWrapper
+                            ),
+                        }));
+                        continue;
+                    }
+                    const result = await verifyCredentialTree(
+                        verifyClr ?? (value => wallet.invoke.verifyCredential(value)),
+                        clr?.boost ?? members[index],
+                        budget,
+                        snapshot => {
+                            if (!cancelled)
+                                setClrVerifications(previous => ({
+                                    ...previous,
+                                    [index]: snapshot,
+                                }));
+                        },
+                        clr?.certifiedWrapper && createClrCertificationCheck(clr.certifiedWrapper)
+                    );
+                    if (!cancelled)
+                        setProofs(previous =>
+                            previous.map((value, i) => (i === index ? result : value))
+                        );
+                }
+            } catch {
+                if (!cancelled) {
+                    setHolder('unavailable');
+                    setProofs(members.map(() => 'unavailable'));
+                    setClrVerifications(
+                        Object.fromEntries(
+                            [...clrModels].map(([index, { model, certifiedWrapper }]) => [
+                                index,
+                                createUnavailableClrVerificationSnapshot(
+                                    model.canonical,
+                                    !!certifiedWrapper
+                                ),
+                            ])
+                        )
+                    );
+                }
+            }
+        };
+        void verify();
+        return () => {
+            cancelled = true;
+            budget.cancel();
+        };
+    }, [ready, state, clrModels, verificationAttempt]);
 
     useEffect(() => {
         if (state !== 'ready' || !ready || !visible.current) return;
@@ -482,30 +681,36 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
 
     const saveToLearnCard = useCallback(async () => {
         if (!ready || !isLoggedIn || saveState === 'saving' || saveState === 'saved') return;
+        restoreSaveFocus.current = document.activeElement === saveButtonRef.current;
         setSaveState('saving');
         try {
             const wallet = shareWallet(await initWallet());
-            const alreadySaved = (await wallet.invoke.getReceivedPresentations()).some(
-                item =>
-                    item.from === item.to &&
-                    parseSavedShareLinkMetadata(item.metadata)?.shareId === ready.payload.shareId
+            const profile = await wallet.invoke.getProfile();
+            if (!profile?.profileId) throw new Error('profile');
+            const alreadySaved = await findSavedSharePresentation(
+                wallet,
+                await wallet.invoke.getReceivedPresentations(),
+                ready.payload,
+                profile.profileId
             );
+            if (currentReady.current !== ready) return;
             if (alreadySaved) {
                 setSaveState('saved');
                 return;
             }
-            const pendingSave = (await wallet.invoke.getIncomingPresentations()).find(
-                item =>
-                    item.from === item.to &&
-                    parseSavedShareLinkMetadata(item.metadata)?.shareId === ready.payload.shareId
+            const pendingSave = await findSavedSharePresentation(
+                wallet,
+                await wallet.invoke.getIncomingPresentations(),
+                ready.payload,
+                profile.profileId
             );
+            if (currentReady.current !== ready) return;
             if (pendingSave) {
-                await wallet.invoke.acceptPresentation(pendingSave.uri);
-                setSaveState('saved');
+                if (!(await wallet.invoke.acceptPresentation(pendingSave.uri)))
+                    throw new Error('accept');
+                if (currentReady.current === ready) setSaveState('saved');
                 return;
             }
-            const profile = await wallet.invoke.getProfile();
-            if (!profile?.profileId) throw new Error('profile');
             const savedMetadata = {
                 type: SAVED_SHARE_METADATA_TYPE,
                 shareId: ready.payload.shareId,
@@ -522,10 +727,10 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                 savedMetadata,
                 true
             );
-            await wallet.invoke.acceptPresentation(uri);
-            setSaveState('saved');
+            if (!(await wallet.invoke.acceptPresentation(uri))) throw new Error('accept');
+            if (currentReady.current === ready) setSaveState('saved');
         } catch {
-            setSaveState('error');
+            if (currentReady.current === ready) setSaveState('error');
         }
     }, [initWallet, isLoggedIn, ready, saveState]);
 
@@ -533,18 +738,17 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
         if (!ready || !isLoggedIn || saveState !== 'idle') return;
         let cancelled = false;
         void initWallet()
-            .then(wallet => shareWallet(wallet).invoke.getReceivedPresentations())
-            .then(received => {
-                if (
-                    !cancelled &&
-                    received.some(
-                        item =>
-                            item.from === item.to &&
-                            parseSavedShareLinkMetadata(item.metadata)?.shareId ===
-                                ready.payload.shareId
-                    )
-                )
-                    setSaveState('saved');
+            .then(async rawWallet => {
+                const wallet = shareWallet(rawWallet);
+                const profile = await wallet.invoke.getProfile();
+                if (!profile?.profileId || cancelled) return;
+                const saved = await findSavedSharePresentation(
+                    wallet,
+                    await wallet.invoke.getReceivedPresentations(),
+                    ready.payload,
+                    profile.profileId
+                );
+                if (!cancelled && saved) setSaveState('saved');
             })
             .catch(() => undefined);
         return () => {
@@ -582,9 +786,9 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
         ready: ['', ''],
     }[state];
     return (
-        <IonPage className="sentry-block ph-no-capture font-poppins" data-html2canvas-ignore>
-            <IonHeader className="ion-no-border border-b border-grayscale-200">
-                <IonToolbar style={{ '--background': 'white' }}>
+        <AppPage className="sentry-block ph-no-capture font-poppins" data-html2canvas-ignore>
+            <AppHeader className="ion-no-border border-b border-grayscale-200">
+                <AppToolbar style={{ '--background': 'white' }}>
                     <div className="max-w-3xl mx-auto px-6 py-4 flex items-center justify-between gap-4 text-xs font-medium text-grayscale-600">
                         <a
                             href="/login"
@@ -601,7 +805,7 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                         </a>
                         <div className="flex items-center gap-4">
                             <span className="hidden sm:flex items-center gap-2 text-right">
-                                <IonIcon icon={lockClosedOutline} className="shrink-0" />
+                                <AppIcon icon={lockClosedOutline} className="shrink-0" />
                                 {m['shareLinks.sharedCredentials']()}
                             </span>
                             <a
@@ -610,7 +814,7 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                 className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-[20px] border border-grayscale-300 px-4 py-3 text-sm font-medium text-grayscale-700 transition-colors hover:bg-grayscale-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
                             >
                                 <span>{m['shareLinks.close']()}</span>
-                                <IonIcon
+                                <AppIcon
                                     icon={closeOutline}
                                     aria-hidden="true"
                                     className="h-4 w-4 shrink-0"
@@ -618,9 +822,9 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                             </a>
                         </div>
                     </div>
-                </IonToolbar>
-            </IonHeader>
-            <IonContent>
+                </AppToolbar>
+            </AppHeader>
+            <AppContent>
                 <main className="bg-grayscale-100 text-grayscale-900 min-h-full">
                     <div className="max-w-3xl mx-auto px-5 py-8 md:py-14 space-y-v3-5">
                         {state !== 'ready' || !ready ? (
@@ -629,7 +833,7 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                 className="bg-white rounded-[20px] p-8 md:p-12 text-center space-y-v3-4"
                             >
                                 <span className="inline-flex p-4 rounded-2xl bg-grayscale-100 text-grayscale-600">
-                                    <IonIcon
+                                    <AppIcon
                                         icon={
                                             state === 'loading'
                                                 ? documentTextOutline
@@ -722,8 +926,32 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                         expiresAt={ready.metadata.expiresAt}
                                         proofs={proofRecord}
                                         showOriginal
-                                        renderCredential={(credential, _index, proof) =>
-                                            hasProtectedResumePdf(credential) ? (
+                                        showCustomCredentialDetails={(_credential, index) =>
+                                            clrModels.has(index)
+                                        }
+                                        renderCredential={(credential, index, proof) => {
+                                            const clr = clrModels.get(index);
+                                            if (clr)
+                                                return (
+                                                    <ClrRenderer
+                                                        model={clr.model}
+                                                        boost={clr.boost}
+                                                        options={{
+                                                            viewer: 'employer',
+                                                            surface: ClrTranscriptSurface.Full,
+                                                        }}
+                                                        verification={
+                                                            clrVerifications[index] ?? clr.pending
+                                                        }
+                                                        endorsementView={endorsementView}
+                                                        onRetryVerification={() =>
+                                                            setVerificationAttempt(
+                                                                value => value + 1
+                                                            )
+                                                        }
+                                                    />
+                                                );
+                                            return hasProtectedResumePdf(credential) ? (
                                                 <ProtectedResumePreview
                                                     credential={credential}
                                                     onDownload={downloadPdf}
@@ -734,8 +962,8 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                                         ) : undefined
                                                     }
                                                 />
-                                            ) : undefined
-                                        }
+                                            ) : undefined;
+                                        }}
                                         summaryExtra={
                                             <>
                                                 <section
@@ -743,7 +971,7 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                                     className="pt-4 border-t border-grayscale-100 space-y-v3-3"
                                                 >
                                                     <div className="flex items-start gap-3">
-                                                        <IonIcon
+                                                        <AppIcon
                                                             icon={bookmarkOutline}
                                                             className="mt-0.5 text-grayscale-600 shrink-0"
                                                         />
@@ -751,27 +979,51 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                                             {m['shareLinks.saveHint']()}
                                                         </p>
                                                     </div>
-                                                    {isLoggedIn ? (
+                                                    {isLoggedIn && saveState === 'saved' ? (
+                                                        <div
+                                                            role="status"
+                                                            className="flex flex-col gap-4 text-sm text-grayscale-700"
+                                                        >
+                                                            <div className="space-y-1">
+                                                                <p>
+                                                                    {m[
+                                                                        'shareLinks.savedCollectionStatus'
+                                                                    ]()}
+                                                                </p>
+                                                                <p>
+                                                                    {m[
+                                                                        'shareLinks.savedCollectionDestination'
+                                                                    ]()}
+                                                                </p>
+                                                            </div>
+                                                            <button
+                                                                ref={destinationButtonRef}
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    navigate(
+                                                                        '/privacy-and-data?view=saved'
+                                                                    )
+                                                                }
+                                                                className="w-full rounded-[20px] bg-grayscale-900 px-5 py-3 text-sm font-medium text-white transition-opacity hover:opacity-90"
+                                                            >
+                                                                {m[
+                                                                    'shareLinks.viewSavedCollections'
+                                                                ]()}
+                                                            </button>
+                                                        </div>
+                                                    ) : isLoggedIn ? (
                                                         <button
+                                                            ref={saveButtonRef}
                                                             type="button"
                                                             onClick={() => void saveToLearnCard()}
-                                                            disabled={
-                                                                saveState === 'saving' ||
-                                                                saveState === 'saved'
-                                                            }
+                                                            disabled={saveState === 'saving'}
                                                             className="w-full rounded-[20px] bg-grayscale-900 px-5 py-3 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
                                                         >
                                                             {saveState === 'saving'
                                                                 ? m[
                                                                       'shareLinks.savingToLearnCard'
                                                                   ]()
-                                                                : saveState === 'saved'
-                                                                  ? m[
-                                                                        'shareLinks.savedToLearnCard'
-                                                                    ]()
-                                                                  : m[
-                                                                        'shareLinks.saveToLearnCard'
-                                                                    ]()}
+                                                                : m['shareLinks.saveToLearnCard']()}
                                                         </button>
                                                     ) : (
                                                         <button
@@ -799,7 +1051,7 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                                                 redirectStore.set.authRedirect(
                                                                     location.pathname
                                                                 );
-                                                                history.push('/login');
+                                                                navigate('/login');
                                                             }}
                                                             className="block w-full rounded-[20px] bg-grayscale-900 px-5 py-3 text-center text-sm font-medium text-white transition-opacity hover:opacity-90"
                                                         >
@@ -840,7 +1092,7 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                                             }
                                                             onClick={() => void copyLink()}
                                                         >
-                                                            <IonIcon
+                                                            <AppIcon
                                                                 icon={
                                                                     copyState === 'copied'
                                                                         ? checkmarkOutline
@@ -859,7 +1111,7 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                                             disabled={downloading}
                                                             onClick={() => void download()}
                                                         >
-                                                            <IonIcon icon={downloadOutline} />
+                                                            <AppIcon icon={downloadOutline} />
                                                             {downloading
                                                                 ? m['shareLinks.downloading']()
                                                                 : m['shareLinks.download']()}
@@ -908,7 +1160,7 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                                                 )
                                                             }
                                                         >
-                                                            <IonIcon icon={qrCodeOutline} />
+                                                            <AppIcon icon={qrCodeOutline} />
                                                             {m['shareLinks.showQr']()}
                                                         </button>
                                                         <button
@@ -917,7 +1169,7 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                                                             disabled={pdfDownloading}
                                                             onClick={() => void downloadPdf()}
                                                         >
-                                                            <IonIcon icon={downloadOutline} />
+                                                            <AppIcon icon={downloadOutline} />
                                                             {pdfDownloading
                                                                 ? m['shareLinks.preparingPdf']()
                                                                 : protectedResume
@@ -953,16 +1205,40 @@ const ShareLinkViewerContent = ({ id }: { id: string }) => {
                         )}
                     </div>
                 </main>
-            </IonContent>
-        </IonPage>
+            </AppContent>
+        </AppPage>
     );
 };
 
-// A route-param change must discard the previous link's passcode and all other
-// private viewer state before any request for the next link can start.
+// Discard private link state and in-flight save results when the route or
+// active account changes, including organization/profile switches.
 const ShareLinkViewer = () => {
-    const { id } = useParams<{ id: string }>();
-    return <ShareLinkViewerContent key={id} id={id} />;
+    const { id } = useParams() as { id: string };
+    const isLoggedIn = useIsLoggedIn();
+    const wallet = walletStore.use.wallet();
+    const switchedDid = switchedProfileStore.use.switchedDid();
+    // Login state is restored before the wallet. Do not accept a passcode in a
+    // viewer that would be discarded when that wallet supplies its identity.
+    if (isLoggedIn && !wallet) {
+        return (
+            <AppPage className="sentry-block ph-no-capture font-poppins">
+                <AppContent>
+                    <main className="min-h-full bg-grayscale-100 px-5 py-14 text-center">
+                        <section role="status" className="mx-auto max-w-3xl space-y-4">
+                            <h1 className="text-xl font-semibold text-grayscale-900">
+                                {m['shareLinks.opening']()}
+                            </h1>
+                            <p className="text-sm text-grayscale-600">
+                                {m['shareLinks.openingHint']()}
+                            </p>
+                        </section>
+                    </main>
+                </AppContent>
+            </AppPage>
+        );
+    }
+    const account = isLoggedIn ? `${wallet?.id.did() ?? ''}:${switchedDid ?? ''}` : 'anonymous';
+    return <ShareLinkViewerContent key={`${id}:${account}`} id={id} />;
 };
 
 export default ShareLinkViewer;

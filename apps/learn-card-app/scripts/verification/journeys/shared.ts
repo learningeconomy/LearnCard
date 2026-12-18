@@ -34,7 +34,8 @@ export const assertProfile = async (page: Page, actor: VerificationActor): Promi
 
 /** Boost a Friend → pick the stock "Vibe Curator" badge → personalize its title. */
 export const personalizeBadge = async (page: Page, title: string): Promise<void> => {
-    await openBoostAFriendBadgePicker(page);
+    // The owned dev stack can need the full cold-load budget after navigating to Launchpad.
+    await openBoostAFriendBadgePicker(page, 120_000);
     await page.getByPlaceholder('Search badges...').fill('Vibe Curator');
     await page.getByRole('button', { name: /Vibe Curator/ }).click();
     await page.getByPlaceholder('e.g. Trailblazer').fill(title);
@@ -56,19 +57,35 @@ export const issueSelfBadge = async (page: Page, title: string): Promise<void> =
     await expect(page.getByText(title, { exact: true }).first()).toBeVisible();
 };
 
-/** Reload from /wallet, open Badges, and open the stored credential's detail card. */
-export const openStoredBadge = async (page: Page, title: string): Promise<Locator> => {
-    await page.goto('/wallet');
-    await page.reload();
-    await expect(page).toHaveURL(WALLET);
-    await page.getByRole('button', { name: /Badges/i }).click();
-    await page.waitForURL(BADGES);
-    await page.getByText(title, { exact: true }).first().click();
-    const card = page.getByRole('dialog').getByRole('group', { name: title, exact: true });
+/** Open the badge whose visible title is an exact match, then verify its detail dialog. */
+export const openEarnedBadge = async (
+    page: Page,
+    title: string
+): Promise<{ dialog: Locator; card: Locator }> => {
+    await page
+        .locator('.boost-generic-card-wrapper')
+        .filter({ has: page.getByText(title, { exact: true }) })
+        .getByRole('button', { name: title })
+        .click();
+    const detailGroup = page.getByRole('group', { name: title, exact: true });
+    const dialog = page.getByRole('dialog').filter({ has: detailGroup });
+    const card = dialog.getByRole('group', { name: title, exact: true });
     await expect(card).toBeVisible({ timeout: UI_TIMEOUT });
     // The card heading reads "<category> <title>", e.g. "Social Badge Verify self 1a2b".
     await expect(card.getByRole('heading', { level: 1, name: title })).toBeVisible();
     await expect(card.locator('.issued-by')).toBeVisible();
+    return { dialog, card };
+};
+
+/** Use the app's Passport link, then reload before checking the persisted credential. */
+export const openStoredBadge = async (page: Page, title: string): Promise<Locator> => {
+    await page.getByRole('link', { name: 'Passport', exact: true }).click();
+    await expect(page).toHaveURL(/\/(?:wallet|passport)(?:[?#]|$)/, { timeout: UI_TIMEOUT });
+    await page.reload();
+    await expect(page).toHaveURL(/\/(?:wallet|passport)(?:[?#]|$)/, { timeout: UI_TIMEOUT });
+    await page.getByRole('button', { name: /Badges/i }).click();
+    await page.waitForURL(BADGES);
+    const { card } = await openEarnedBadge(page, title);
     return card;
 };
 

@@ -1,5 +1,137 @@
 # learn-card-core
 
+## 2.0.6
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.6
+    - @learncard/vc-plugin@2.0.6
+
+## 2.0.5
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.5
+    - @learncard/vc-plugin@2.0.5
+
+## 2.0.4
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.4
+    - @learncard/vc-plugin@2.0.4
+
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.3
+    - @learncard/vc-plugin@2.0.3
+
+## 2.0.2
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.2
+    - @learncard/vc-plugin@2.0.2
+
+## 2.0.1
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@11.0.1
+    - @learncard/vc-plugin@2.0.1
+
+## 2.0.0
+
+### Major Changes
+
+- [#2201](https://github.com/learningeconomy/LearnCard/pull/2201) [`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7) Thanks [@goblincore](https://github.com/goblincore)! - Require Node.js 24 or later for npm installation and use in Node.js. The LearnCard CLI and the CommonJS bundles for the Brain, LearnCloud, and LCA API clients now target Node.js 24. Upgrade Node.js before installing these releases.
+
+### Patch Changes
+
+- Updated dependencies [[`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7)]:
+    - @learncard/core@11.0.0
+    - @learncard/vc-plugin@2.0.0
+
+## 1.2.48
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@10.0.1
+    - @learncard/vc-plugin@1.7.4
+
+## 1.2.47
+
+### Patch Changes
+
+- Updated dependencies [[`acda1d1bd362add238a7c6ff8096c295e844e586`](https://github.com/learningeconomy/LearnCard/commit/acda1d1bd362add238a7c6ff8096c295e844e586)]:
+    - @learncard/core@10.0.0
+    - @learncard/vc-plugin@1.7.3
+
+## 1.2.46
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@9.4.46
+    - @learncard/vc-plugin@1.7.2
+
+## 1.2.45
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@9.4.45
+    - @learncard/vc-plugin@1.7.1
+
+## 1.2.44
+
+### Patch Changes
+
+- Updated dependencies [[`751579d9c14116dbf6d0e7f7d62f489c81c39db2`](https://github.com/learningeconomy/LearnCard/commit/751579d9c14116dbf6d0e7f7d62f489c81c39db2), [`2c60b1a760958cbfe2525bc951d2381332e1aa48`](https://github.com/learningeconomy/LearnCard/commit/2c60b1a760958cbfe2525bc951d2381332e1aa48)]:
+    - @learncard/vc-plugin@1.7.0
+    - @learncard/core@9.4.44
+
+## 1.2.43
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@9.4.43
+    - @learncard/vc-plugin@1.6.9
+
+## 1.2.42
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@9.4.42
+    - @learncard/vc-plugin@1.6.8
+
+## 1.2.41
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@9.4.41
+    - @learncard/vc-plugin@1.6.7
+
+## 1.2.40
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/core@9.4.40
+    - @learncard/vc-plugin@1.6.6
+
 ## 1.2.39
 
 ### Patch Changes

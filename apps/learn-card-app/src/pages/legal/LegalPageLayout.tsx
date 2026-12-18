@@ -1,9 +1,8 @@
 import React from 'react';
 
-import { IonPage, IonContent } from '@ionic/react';
-
 import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
 import { useTenantBrandingAssets } from '../../config/brandingAssets';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 interface LegalPageLayoutProps {
     title: string;
@@ -16,8 +15,8 @@ const LegalPageLayout: React.FC<LegalPageLayoutProps> = ({ title, lastUpdated, c
     const assets = useTenantBrandingAssets();
 
     return (
-        <IonPage>
-            <IonContent
+        <AppPage>
+            <AppContent
                 fullscreen
                 className="font-poppins"
                 style={{ '--background': '#ffffff' } as React.CSSProperties}
@@ -36,10 +35,10 @@ const LegalPageLayout: React.FC<LegalPageLayoutProps> = ({ title, lastUpdated, c
                     </div>
                 </header>
 
-                <main className="max-w-3xl mx-auto px-6 py-10">
+                <div className="max-w-3xl mx-auto px-6 py-10">
                     <h1 className="text-2xl font-semibold text-grayscale-900 mb-1">{title}</h1>
 
-                    <p className="text-xs text-grayscale-500 mb-8">Last Updated: {lastUpdated}</p>
+                    <p className="text-xs text-grayscale-600 mb-8">Last Updated: {lastUpdated}</p>
 
                     <div className="legal-content text-sm text-grayscale-700 leading-relaxed space-y-v3-6">
                         {children}
@@ -62,9 +61,9 @@ const LegalPageLayout: React.FC<LegalPageLayoutProps> = ({ title, lastUpdated, c
                             </a>
                         </p>
                     </footer>
-                </main>
-            </IonContent>
-        </IonPage>
+                </div>
+            </AppContent>
+        </AppPage>
     );
 };
 

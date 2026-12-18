@@ -26,6 +26,15 @@ import LockBroken from 'learn-card-base/svgs/LockBroken';
 import BrokenLink from '../../components/svgs/BrokenLink';
 import SlimCaretRight from '../../components/svgs/SlimCaretRight';
 import ConsentFlowPrivacyAndData from './ConsentFlowPrivacyAndData';
+import ConsentFlowHcpAccess from './ConsentFlowHcpAccess';
+import OAuthClientNotice, { type OAuthClientInfo } from './OAuthClientNotice';
+import HcpNamedAppConnect from './HcpNamedAppConnect';
+import { hasHcpSection, isOAuthClientContract, needsHcpChoice } from './hcpTerms';
+import {
+    DEFAULT_GRANT_DURATION,
+    initialGrantDuration,
+    type GrantDuration,
+} from 'learn-card-base/hcp/grantDuration';
 import AiInsightsConsentFlowHeader from './AiInsights/AiInsightsConsentFlowHeader';
 import ContractPermissionsAndDetailsText from './ContractPermissionsAndDetailsText';
 import AiInsightsInlineConsentFlowRequest from './AiInsights/AiInsightsInlineConsentFlowRequest';
@@ -45,11 +54,22 @@ type ConsentFlowConfirmationProps = {
     contractDetails: ConsentFlowContractDetails;
     handleAccept: (
         terms: ConsentFlowTerms,
-        shareDuration: { oneTimeShare: boolean; customDuration: string }
+        shareDuration: { oneTimeShare: boolean; customDuration: string },
+        /** LC-2462: how long the HCP grant lasts, as the person picked. */
+        hcpDuration?: GrantDuration
     ) => void;
     app?: LaunchPadAppListItem;
     isPreview?: boolean;
     isPostConsent?: boolean;
+    /**
+     * LC-2421 review: the named app of an `/hcp/connect?contract=` link. In the
+     * existing-terms view, Connect is offered for it when it has no active grant.
+     */
+    hcpConnectClient?: string | null;
+    /** LC-2461: the existing-terms view's main action, e.g. finishing an MCP sign-in. */
+    onContinue?: (hcpDuration: GrantDuration) => void;
+    /** LC-2461: the MCP host signing in, shown before Accept or Continue. */
+    oauthClient?: OAuthClientInfo;
     hideProfileButton?: boolean;
     insightsProfile?: LCNProfile;
     childInsightsProfile?: LCNProfile;
@@ -70,6 +90,9 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
     app,
     isPreview,
     isPostConsent,
+    hcpConnectClient,
+    onContinue,
+    oauthClient,
     hideProfileButton,
     insightsProfile,
     isInlineInsightsRequest,
@@ -108,6 +131,16 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
         oneTimeShare: boolean;
         customDuration: string;
     }>({ oneTimeShare: false, customDuration: '' });
+    // LC-2462: the HCP grant's length, picked in the "Your info" box. Each sign-in picks
+    // again: Continue issues a new grant too.
+    const hcpMaxDuration = contractDetails?.contract?.hcp?.duration;
+    const [hcpDuration, setHcpDuration] = useState<GrantDuration>(() =>
+        hcpMaxDuration
+            ? initialGrantDuration(hcpMaxDuration, {
+                  oauthClient: isOAuthClientContract(contractDetails),
+              })
+            : DEFAULT_GRANT_DURATION
+    );
 
     const openPrivacyAndData = () => {
         newModal(
@@ -246,7 +279,10 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
 
     if (!isPostConsent) {
         mainFooterButtonText = m['common.accept']();
-        mainFooterButtonAction = () => handleAccept(terms, shareDuration);
+        mainFooterButtonAction = () => handleAccept(terms, shareDuration, hcpDuration);
+    } else if (onContinue) {
+        mainFooterButtonText = m['common.continue']();
+        mainFooterButtonAction = () => onContinue(hcpDuration);
     } else if (
         isPostConsent &&
         contractDetails.needsGuardianConsent &&
@@ -260,7 +296,7 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
 
     if (insightsProfile) {
         mainFooterButtonText = m['consentFlow.shareInsights']();
-        mainFooterButtonAction = () => handleAccept(terms, shareDuration);
+        mainFooterButtonAction = () => handleAccept(terms, shareDuration, hcpDuration);
         showBackButton = true;
         showCloseButtonAlt = !showFullBackButton;
         secondaryButtonText = undefined;
@@ -278,7 +314,7 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
             <AiInsightsInlineConsentFlowRequest
                 contractDetails={contractDetails}
                 handleOpenPrivacyAndData={openPrivacyAndData}
-                handleAccept={() => handleAccept(terms, shareDuration)}
+                handleAccept={() => handleAccept(terms, shareDuration, hcpDuration)}
                 insightsProfile={insightsProfile}
                 options={aiInsightsRequestOptions}
             />
@@ -334,12 +370,42 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
                             </div>
                         )}
 
+                        {oauthClient && <OAuthClientNotice client={oauthClient} />}
                         <ContractAudience contract={contractDetails} testId="consent-shared-with" />
                         <ContractPermissionsAndDetailsText
                             contractDetails={contractDetails}
                             app={app}
                             isPostConsent={isPostConsent}
                         />
+                        {!isPostConsent && hasHcpSection(contractDetails.contract) && (
+                            <ConsentFlowHcpAccess
+                                contractDetails={contractDetails}
+                                terms={terms}
+                                setTerms={setTerms}
+                                duration={hcpDuration}
+                                onDurationChange={setHcpDuration}
+                            />
+                        )}
+                        {isPostConsent &&
+                            onContinue &&
+                            hasHcpSection(contractDetails.contract) &&
+                            consentedContract?.terms && (
+                                <ConsentFlowHcpAccess
+                                    contractDetails={contractDetails}
+                                    terms={consentedContract.terms}
+                                    setTerms={setTerms}
+                                    readOnly
+                                    duration={hcpDuration}
+                                    onDurationChange={setHcpDuration}
+                                />
+                            )}
+                        {isPostConsent && hcpConnectClient && (
+                            <HcpNamedAppConnect
+                                contractDetails={contractDetails}
+                                terms={consentedContract?.terms}
+                                client={hcpConnectClient}
+                            />
+                        )}
                     </div>
                 )}
 
@@ -395,7 +461,8 @@ const ConsentFlowConfirmation: React.FC<ConsentFlowConfirmationProps> = ({
                 actionButtonDisabled={
                     isPreview ||
                     loadingShareAllCredentials ||
-                    (isSwitchedProfile && account.isLoading)
+                    (isSwitchedProfile && account.isLoading) ||
+                    (!isPostConsent && needsHcpChoice(terms, contractDetails.contract))
                 }
                 secondaryButtonText={secondaryButtonText}
                 onSecondaryButtonClick={closeModal}

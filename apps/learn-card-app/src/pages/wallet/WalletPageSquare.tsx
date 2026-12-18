@@ -7,10 +7,11 @@ import DotIcon from 'learn-card-base/svgs/DotIcon';
 import { QualificationsIconSolidColor } from 'learn-card-base/svgs/wallet/QualificationsIcon';
 
 import { CredentialCategoryEnum } from 'learn-card-base';
-import { IonSkeletonText, IonSpinner } from '@ionic/react';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 import { useTheme } from '../../theme/hooks/useTheme';
 import { StyleSetEnum } from '../../theme/styles';
+import { AppSkeletonText } from 'learn-card-base/ui/feedback/AppSkeletonText';
 
 /**
  * Maps each CredentialCategoryEnum value to the existing translated tile
@@ -40,7 +41,7 @@ interface WalletPageSquareProps {
         categoryId: CredentialCategoryEnum;
         labels: { singular: string; plural: string };
     };
-    count: number;
+    count: number | null;
     showNewItemIndicator?: boolean;
     loading?: boolean;
 }
@@ -73,7 +74,7 @@ const WalletPageSquare: React.FC<WalletPageSquareProps> = ({
 
     let metaData: React.ReactNode | null = (
         <p className={`${countTextColor} font-poppins font-semibold text-base`}>
-            {numeral(count).format('0a')}
+            {count === null ? '—' : numeral(count).format('0a')}
         </p>
     );
 
@@ -105,6 +106,7 @@ const WalletPageSquare: React.FC<WalletPageSquareProps> = ({
 
     return (
         <button
+            data-iam-anchor={`wallet.category.${categoryType.toLowerCase().replaceAll(' ', '-')}`}
             type="button"
             key={walletPageItem.categoryId}
             aria-label={categoryTitle}
@@ -146,9 +148,9 @@ const WalletPageSquare: React.FC<WalletPageSquareProps> = ({
                         )}
                         {loading ? (
                             <div className="relative w-full h-full rounded-full overflow-hidden">
-                                <IonSkeletonText className="h-full m-0" animated />
+                                <AppSkeletonText className="h-full m-0" animated />
                                 <div className="absolute inset-0 flex items-center justify-center">
-                                    <IonSpinner
+                                    <AppSpinner
                                         name="crescent"
                                         role="status"
                                         aria-label={m['common.loading']()}

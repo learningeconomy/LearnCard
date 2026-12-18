@@ -1,6 +1,11 @@
 import { environment } from '@environment';
 import { neogma } from '@instance';
 import { contractEventMaintenanceSchema } from '@helpers/contract-event-maintenance.helpers';
+import {
+    LEGACY_GOOGLE_SKILL_EMBEDDING_VECTOR_INDEX_QUERY,
+    buildSkillEmbeddingVectorIndexQuery,
+    resolveSkillEmbeddingGeneration,
+} from '../config/skillEmbedding';
 
 import { Boost } from './Boost';
 import { Profile } from './Profile';
@@ -17,7 +22,10 @@ import { CredentialActivity } from './CredentialActivity';
 import { CredentialRefresh } from './CredentialRefresh';
 import { StatusList } from './StatusList';
 import { ContactMethod } from './ContactMethod';
+import { Campaign } from './Campaign';
 import { ensureCredentialRefreshConstraints } from './credential-refresh-constraints';
+import { ensureClrChildEndorsementConstraints } from './clr-child-endorsement-constraints';
+import { ensureRecognitionApprovalAuditConstraint } from './recognition-approval-audit-schema';
 
 // Ensure CredentialActivity model is registered by referencing it
 void CredentialActivity;
@@ -139,14 +147,28 @@ ContactMethod.addRelationships({
     profile: { model: Profile, direction: 'in', name: 'HAS_CONTACT_METHOD' },
 });
 
+Campaign.addRelationships({
+    audience: { model: Profile, direction: 'in', name: 'IN_CAMPAIGN_AUDIENCE' },
+    state: { model: Profile, direction: 'in', name: 'CAMPAIGN_STATE' },
+});
+
 const shouldCreateIndices =
     environment.NODE_ENV === 'production' || !environment.NEO4J_SKIP_INDICES;
 
 const indexQueries = [
+    'CREATE CONSTRAINT campaign_id_unique IF NOT EXISTS FOR (c:Campaign) REQUIRE c.id IS UNIQUE',
+    'CREATE CONSTRAINT claim_link_request_id_unique IF NOT EXISTS FOR (r:ClaimLinkRequest) REQUIRE r.id IS UNIQUE',
+    'CREATE INDEX campaign_status_idx IF NOT EXISTS FOR (c:Campaign) ON (c.status)',
     'CREATE CONSTRAINT consent_event_id IF NOT EXISTS FOR (e:ConsentFlowEvent) REQUIRE e.id IS UNIQUE',
     'CREATE CONSTRAINT consent_delivery_id IF NOT EXISTS FOR (d:ConsentFlowEventDelivery) REQUIRE d.id IS UNIQUE',
+    'CREATE CONSTRAINT contract_request_invite_id IF NOT EXISTS FOR (i:ContractRequestInvite) REQUIRE i.id IS UNIQUE',
+    'CREATE INDEX contract_request_invite_email_idx IF NOT EXISTS FOR (i:ContractRequestInvite) ON (i.email)',
+    'CREATE INDEX contract_request_invite_status_idx IF NOT EXISTS FOR (i:ContractRequestInvite) ON (i.status, i.expiresAt)',
+    'CREATE INDEX contract_request_invite_delivery_idx IF NOT EXISTS FOR (i:ContractRequestInvite) ON (i.deliveryPending, i.deliveryNextAt)',
     ...contractEventMaintenanceSchema,
     'CREATE INDEX profileId_idx IF NOT EXISTS FOR (p:Profile) ON (p.profileId)',
+    'CREATE CONSTRAINT credential_share_preview_id_unique IF NOT EXISTS FOR (p:CredentialSharePreview) REQUIRE p.id IS UNIQUE',
+    'CREATE CONSTRAINT personal_recognition_template_id_unique IF NOT EXISTS FOR (t:PersonalRecognitionTemplate) REQUIRE t.id IS UNIQUE',
     'CREATE INDEX profile_did_idx IF NOT EXISTS FOR (p:Profile) ON (p.did)',
     'CREATE TEXT INDEX profileId_text_idx IF NOT EXISTS FOR (n:Profile) ON (n.profileId)',
     'CREATE TEXT INDEX profile_displayname_text_idx IF NOT EXISTS FOR (n:Profile) ON (n.displayName)',
@@ -166,9 +188,18 @@ const indexQueries = [
     'CREATE INDEX inbox_credential_created_idx IF NOT EXISTS FOR (i:InboxCredential) ON (i.createdAt)',
     'CREATE INDEX auth_grant_created_idx IF NOT EXISTS FOR (a:AuthGrant) ON (a.createdAt)',
     'CREATE INDEX auth_grant_challenge_idx IF NOT EXISTS FOR (a:AuthGrant) ON (a.challenge)',
+    // A delegate grant is looked up by its challenge and by its id: neither may be ambiguous.
+    'CREATE CONSTRAINT delegate_auth_grant_id_unique IF NOT EXISTS FOR (g:DelegateAuthGrant) REQUIRE g.id IS UNIQUE',
+    'CREATE CONSTRAINT delegate_auth_grant_challenge_unique IF NOT EXISTS FOR (g:DelegateAuthGrant) REQUIRE g.challenge IS UNIQUE',
+    'CREATE INDEX delegate_auth_grant_created_idx IF NOT EXISTS FOR (g:DelegateAuthGrant) ON (g.createdAt)',
+    // The record of a delegated request is completed by its id and reviewed by grant and by time.
+    'CREATE CONSTRAINT delegate_grant_audit_id_unique IF NOT EXISTS FOR (a:DelegateGrantAudit) REQUIRE a.id IS UNIQUE',
+    'CREATE INDEX delegate_grant_audit_grant_idx IF NOT EXISTS FOR (a:DelegateGrantAudit) ON (a.grantId)',
+    'CREATE INDEX delegate_grant_audit_timestamp_idx IF NOT EXISTS FOR (a:DelegateGrantAudit) ON (a.timestamp)',
     'CREATE INDEX contract_updated_idx IF NOT EXISTS FOR (c:ConsentFlowContract) ON (c.updatedAt)',
     'CREATE INDEX terms_updated_idx IF NOT EXISTS FOR (t:ConsentFlowTerms) ON (t.updatedAt)',
     'CREATE INDEX terms_status_idx IF NOT EXISTS FOR (t:ConsentFlowTerms) ON (t.status)',
+    'CREATE INDEX consent_autoboost_claim_identity_idx IF NOT EXISTS FOR (c:ConsentFlowAutoBoostClaim) ON (c.termsId, c.boostId)',
     'CREATE INDEX claim_hook_updated_idx IF NOT EXISTS FOR (c:ClaimHook) ON (c.updatedAt)',
     'CREATE INDEX integration_id_idx IF NOT EXISTS FOR (i:Integration) ON (i.id)',
     'CREATE INDEX integration_publishablekey_idx IF NOT EXISTS FOR (i:Integration) ON (i.publishableKey)',
@@ -180,7 +211,19 @@ const indexQueries = [
     'CREATE TEXT INDEX skill_framework_name_text_idx IF NOT EXISTS FOR (f:SkillFramework) ON (f.name)',
     'CREATE INDEX skill_id_idx IF NOT EXISTS FOR (s:Skill) ON (s.id)',
     'CREATE TEXT INDEX skill_statement_text_idx IF NOT EXISTS FOR (s:Skill) ON (s.statement)',
-    "CREATE VECTOR INDEX skill_embedding_vector_idx IF NOT EXISTS FOR (s:Skill) ON (s.embedding) OPTIONS {indexConfig: {`vector.dimensions`: 768, `vector.similarity_function`: 'cosine'}}",
+    // LC-2206: the legacy Google 768-dim index (main's DDL, unchanged) stays because semantic
+    // search reads it until SKILL_EMBEDDING_BEDROCK_READ_ENABLED is on, and flipping the flag
+    // back off is the rollback. The post-rollback-window cleanup drops it.
+    LEGACY_GOOGLE_SKILL_EMBEDDING_VECTOR_INDEX_QUERY,
+    // One vector index per Nova embedding generation (1024 dims by default), written regardless
+    // of the read flag.
+    buildSkillEmbeddingVectorIndexQuery(
+        resolveSkillEmbeddingGeneration({
+            modelId: environment.SKILL_EMBEDDING_BEDROCK_MODEL_ID,
+            dimension: environment.SKILL_EMBEDDING_DIMENSION,
+            region: environment.SKILL_EMBEDDING_BEDROCK_REGION,
+        })
+    ),
     'CREATE CONSTRAINT tag_slug_unique IF NOT EXISTS FOR (t:Tag) REQUIRE (t.slug) IS UNIQUE',
     'CREATE TEXT INDEX tag_name_text_idx IF NOT EXISTS FOR (t:Tag) ON (t.name)',
     'CREATE INDEX has_role_id_idx IF NOT EXISTS FOR ()-[r:HAS_ROLE]-() ON (r.roleId)',
@@ -245,30 +288,56 @@ const runIndexQuery = async (query: string): Promise<void> => {
     }
 };
 
-if (shouldCreateIndices) {
-    (async function createIndices() {
-        // Constraints first, then indexes, one schema statement at a time. Running the two
-        // lists concurrently made every cold start contend with itself for schema locks.
-        // The readiness promise is memoized, so refresh routes awaiting it later reuse this run.
-        try {
-            await ensureCredentialRefreshConstraints();
-        } catch (err) {
-            console.error('Error creating credential refresh constraints:', err);
-        }
+// Serverless writes share startup's attempt, or retry if that attempt failed.
+export const ensureClrChildEndorsementSchema = shouldCreateIndices
+    ? ensureClrChildEndorsementConstraints
+    : () => Promise.resolve();
 
-        try {
-            for (const query of indexQueries) {
-                await runIndexQuery(query);
-            }
+const createIndices = async (): Promise<void> => {
+    // Constraints first, then indexes, one schema statement at a time. Running the two
+    // lists concurrently made every cold start contend with itself for schema locks.
+    // The credential refresh readiness promise is memoized for routes that need it later.
+    try {
+        await ensureClrChildEndorsementSchema();
+    } catch (err) {
+        console.error('Error creating CLR endorsement constraints:', err);
+    }
 
-            if (environment.NODE_ENV !== 'test') console.log('Ensured indices!');
-        } catch (err) {
-            console.error('Error creating indices:', err);
+    try {
+        await ensureCredentialRefreshConstraints();
+    } catch (err) {
+        console.error('Error creating credential refresh constraints:', err);
+    }
+
+    try {
+        for (const query of indexQueries) {
+            await runIndexQuery(query);
         }
-    })();
-}
+        await ensureRecognitionApprovalAuditConstraint();
+
+        if (environment.NODE_ENV !== 'test') console.log('Ensured indices!');
+    } catch (err) {
+        console.error('Error creating indices:', err);
+    }
+};
+
+// Preserve eager initialization for serverless consumers, while allowing Docker startup
+// to wait for the exact same attempt instead of compiling migration queries concurrently.
+export const modelSchemaInitialization: Promise<void> = shouldCreateIndices
+    ? createIndices()
+    : Promise.resolve();
+
+export const waitForModelIndexes = async (): Promise<void> => {
+    if (shouldCreateIndices) {
+        await neogma.queryRunner.run('CALL db.awaitIndexes(120)');
+    }
+};
+
+export { ensureRecognitionApprovalAuditConstraint };
 
 export * from './AuthGrant';
+export * from './DelegateAuthGrant';
+export * from './DelegateGrantAudit';
 export * from './Role';
 export * from './Boost';
 export * from './Profile';
@@ -280,6 +349,7 @@ export * from './DidMetadata';
 export * from './SigningAuthority';
 export * from './ConsentFlowTerms';
 export * from './ConsentFlowContract';
+export * from './ConsentFlowContractVersion';
 export * from './ConsentFlowTransaction';
 export * from './ContactMethod';
 export * from './InboxCredential';
@@ -291,5 +361,7 @@ export * from './AppManifestVersion';
 export * from './AppStoreListing';
 export * from './CredentialActivity';
 export * from './CredentialRefresh';
+export * from './CredentialSharePreview';
 export * from './ShareLink';
 export * from './StatusList';
+export * from './Campaign';

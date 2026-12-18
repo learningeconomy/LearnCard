@@ -22,22 +22,28 @@ import React, {
     useContext,
     useState,
     useEffect,
+    useLayoutEffect,
     useMemo,
     useCallback,
     useRef,
 } from 'react';
 import { Capacitor } from '@capacitor/core';
+import { useLocation } from 'react-router';
+import { getClassLinkPage, type ClassLinkPage } from '../auth/classlink/classlinkPkce';
+import { useClassLinkDestinationProgress } from '../pages/auth/useClassLinkDestinationProgress';
+import { clearClassLinkDisplayName } from '../auth/classlink/classlinkDisplayName';
 
 import type { LCNProfile } from '@learncard/types';
 import { getLocale } from '../paraglide/runtime.js';
 
+import { MigrationKeyDerivationError, resolveMigrationKey } from './resolveMigrationKey';
 import {
     AuthCoordinatorProvider as BaseAuthCoordinatorProvider,
     useAuthCoordinator as useBaseAuthCoordinator,
     useAuthCoordinatorAutoSetup,
     useIdleAuthCleanup,
+    ACCOUNT_LOOKUP_STATUS_TIMEOUT_MS,
     createWeb3AuthStrategy,
-    deriveWeb3AuthKey,
     registerKeyDerivationFactory,
     resolveKeyDerivation,
     resolveAuthProvider,
@@ -49,7 +55,8 @@ import {
     SocialLoginTypes,
     getAuthConfig,
     getSSSConfig,
-    getEscrowStrategyConfig,
+    getTenantEscrowStrategyConfig,
+    getEscrowEmailSender,
     getLogger,
     useToast,
     ToastTypeEnum,
@@ -58,11 +65,13 @@ import {
     type AuthUser,
     type DebugEventLevel,
     type KeyDerivationStrategy,
+    type EscrowEmailSenderNote,
     isEmailRelayConfigured,
 } from 'learn-card-base';
 
 import currentUserStore from 'learn-card-base/stores/currentUserStore';
 import { walletStore, switchedProfileStore } from 'learn-card-base/stores/walletStore';
+import { clearInAppMessageRequest } from 'learn-card-base/in-app-messages/deepLinkRequestStore';
 import { pushUtilities } from 'learn-card-base/utils/pushUtilities';
 import { getRandomBaseColor } from 'learn-card-base/helpers/colorHelpers';
 import { getCurrentUserPrivateKey } from 'learn-card-base/helpers/privateKeyHelpers';
@@ -82,13 +91,13 @@ import firstStartupStore from 'learn-card-base/stores/firstStartupStore';
 import type { BespokeLearnCard } from 'learn-card-base/types/learn-card';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { IonIcon } from '@ionic/react';
-import { alertCircleOutline } from 'ionicons/icons';
+import { alertCircleOutline } from 'learn-card-base/icons/ionicons';
 
 import {
     createSSSStrategy,
     generateEd25519PrivateKey,
     isPublicComputerMode,
+    isWebAuthnSupported,
 } from '@learncard/sss-key-manager';
 import type {
     RecoveryConfirmationInput,
@@ -97,7 +106,9 @@ import type {
 } from '@learncard/sss-key-manager';
 import useSQLiteStorage from 'learn-card-base/hooks/useSQLiteStorage';
 import { createDeviceShareStorage } from 'learn-card-base/security/deviceShareStorage';
+import { networkStore } from 'learn-card-base/stores/NetworkStore';
 
+import { deriveDidKeyFromPrivateKey } from './didFromPrivateKey';
 import { getBespokeLearnCard, getSigningLearnCard } from 'learn-card-base/helpers/walletHelpers';
 import {
     withDeadline,
@@ -120,11 +131,23 @@ import {
     countUserConfiguredRecoveryMethods,
     mergeAuthUserIntoCurrentUser,
     shouldResetWalletOnStatus,
+    isWalletReadyForAccount,
+    clearSwitchedProfileSelection,
     decidePinPromptAfterReady,
+    settleEscrowRecoveryMarker,
+    secureFlowOffersPin,
+    pinChangePromptOpens,
+    isProviderOverlayOpen,
     type EscrowRecoveryKind,
 } from './authCoordinator.helpers';
 import { getTenantHeaders, getResolvedTenantConfig } from '../config/bootstrapTenantConfig';
 import { createRecoveryPinActions } from './recoveryPinActions';
+import { requestPersonalEmailSignIn } from '../pages/login/personalEmailSignIn';
+import {
+    createMigrationIdentityVerifier,
+    deriveLegacyMigrationKey,
+    hasNetworkProfile,
+} from './migrationIdentity';
 import { runPasskeyRecoverySetup } from './passkeyRecoverySetup';
 
 import {
@@ -139,6 +162,11 @@ import { Overlay, ErrorOverlay, StalledMigrationOverlay, EmailLinkOverlay } from
 import { RecoveryFlowModal } from '../components/recovery/RecoveryFlowModal';
 import { EscrowRecoveryHoldBanner } from '../components/recovery/EscrowRecoveryHoldBanner';
 import { RecoveryPinResetBanner } from '../components/recovery/RecoveryPinResetBanner';
+import { PinSignInReviewSheet } from '../components/recovery/PinSignInReviewSheet';
+import {
+    SecureAccountFlow,
+    SecureAccountSessionError,
+} from '../components/recovery/SecureAccountFlow';
 import { clearAllPendingEscrowRecovery } from '../components/recovery/escrowRecoveryStorage';
 import {
     readRecoveryPinPromptFlag,
@@ -146,20 +174,55 @@ import {
 } from '../components/recovery/recoveryPinPromptFlag';
 import {
     RecoverySetupModal,
+    type RecoverySetupReason,
     type RecoverySetupType,
 } from '../components/recovery/RecoverySetupModal';
 import { DeviceLinkModal } from '../components/device-link/DeviceLinkModal';
 import { PENDING_SEED_STORAGE_KEY } from '../pages/developer/pendingSeedStorage';
 import ReAuthOverlay from '../components/auth/ReAuthOverlay';
+import { checkRecoverySession } from '../components/recovery/recoverySessionCheck';
 import { m } from '../paraglide/messages.js';
 
 const log = getLogger('auth-coordinator');
 
 export interface RecoverySetupOptions {
     initialMethod?: RecoverySetupType;
+    /** Set when the app opened setup by itself: shows the user why. */
+    reason?: RecoverySetupReason;
+    /**
+     * Start `initialMethod` right away (the passkey OS prompt, or generating the recovery
+     * phrase) for a caller whose own button already asked for it. The modal stays open
+     * on its usual screen if that fails, so the user can retry there.
+     */
+    autoStart?: boolean;
     onCompleted?: (method: RecoverySetupType) => void;
     onClosed?: () => void;
 }
+
+/** Options for `openPinSetup`. */
+export interface PinSetupOptions {
+    /**
+     * `first-time` for a missing or stale PIN; `pin-locked` for one locked after too many
+     * wrong entries; `pin-reset-required` for one retired by a recovery.
+     */
+    reason?: Extract<RecoveryPinSetupReason, 'first-time' | 'pin-locked' | 'pin-reset-required'>;
+    /** The new PIN is saved. */
+    onComplete?: () => void;
+    /** The overlay closed without a new PIN. */
+    onSkip?: () => void;
+}
+
+/**
+ * Whether this tenant signs people in with a school login (ClassLink), so the lost-login
+ * screens can say what to do when a school account gets no code.
+ */
+const isSchoolLoginTenant = (): boolean => {
+    try {
+        return getResolvedTenantConfig().features.classlinkSso === true;
+    } catch {
+        return false;
+    }
+};
 
 // ---------------------------------------------------------------------------
 // DeviceLinkOverlay — fetches the device share then renders the approver modal
@@ -276,6 +339,19 @@ const DeviceLinkOverlay: React.FC<{
 // Firebase SDK directly.
 // ---------------------------------------------------------------------------
 
+/**
+ * Option A for apps sharing another tenant's escrow enclave (VetPass on LearnCard's): the
+ * enclave brands the emails it sends (code, recovery started, release warning) from its own
+ * authority tenant, so tell the user who they will hear from. `undefined` when the brands match.
+ */
+const resolveEscrowEmailSender = (): EscrowEmailSenderNote | undefined => {
+    try {
+        return getEscrowEmailSender(getResolvedTenantConfig(), getSSSConfig());
+    } catch {
+        return undefined;
+    }
+};
+
 registerKeyDerivationFactory('sss', () => {
     const sss = getSSSConfig();
 
@@ -283,23 +359,26 @@ registerKeyDerivationFactory('sss', () => {
     // lca-api are branded for the tenant the user signed up under.
     // The factory runs after bootstrapTenantConfig() resolves, but we
     // guard defensively for test / edge-case paths.
-    let tenantId: string | undefined;
+    let tenant: ReturnType<typeof getResolvedTenantConfig> | undefined;
 
     try {
-        tenantId = getResolvedTenantConfig().tenantId;
+        tenant = getResolvedTenantConfig();
     } catch {
-        tenantId = undefined;
+        tenant = undefined;
     }
 
     return createSSSStrategy({
         serverUrl: sss.serverUrl,
         escrowRelayPublicKey: sss.escrowRelayPublicKey,
         escrowRelayKeyId: sss.escrowRelayKeyId,
-        escrow: getEscrowStrategyConfig(sss),
+        // D21: seals `branding.name` as the enclave email brand when the tenant turns on
+        // `auth.sss.escrowSealEmailBrand`.
+        escrow: getTenantEscrowStrategyConfig(sss, tenant),
         onEscrowError: err => log.warn('escrow.enrollment.failed', err),
+        onEscrowPinAutoCleared: event => log.warn('escrow.pin.auto_cleared', event),
         storage: createDeviceShareStorage(),
         enableEmailBackupShare: sss.enableEmailBackupShare,
-        tenantId,
+        tenantId: tenant?.tenantId,
     });
 });
 
@@ -307,11 +386,22 @@ registerKeyDerivationFactory('web3auth', () => {
     const { providerConfig } = getAuthConfig();
     const w3a = providerConfig.web3Auth ?? {};
 
+    let tenant: ReturnType<typeof getResolvedTenantConfig> | undefined;
+
+    try {
+        tenant = getResolvedTenantConfig();
+    } catch {
+        tenant = undefined;
+    }
+
     return createWeb3AuthStrategy({
         clientId: (w3a.clientId as string) ?? '',
         web3AuthNetwork: (w3a.network as string) ?? '',
         verifier: (w3a.verifierId as string) ?? '',
         chainConfig: w3a.rpcTarget ? { rpcTarget: w3a.rpcTarget as string } : undefined,
+        // An account that already signs in with SSS must never get a Web3Auth key:
+        // this build may predate the switch, or the config may have been rolled back.
+        accountLookup: { serverUrl: getSSSConfig().serverUrl, tenantId: tenant?.tenantId },
         isSessionCurrent: async uid => {
             const provider = resolveAuthProvider(getAuthConfig());
             if (!provider) return false;
@@ -336,6 +426,12 @@ export interface AppAuthContextValue extends AuthCoordinatorContextValue {
 
     /** Whether the wallet has been initialized */
     walletReady: boolean;
+
+    /** Shared presentation state for the ClassLink account handoff. */
+    classLinkPage: ClassLinkPage | null;
+    classLinkSignInHandoff: boolean;
+    classLinkDestinationProgress: boolean;
+    onClassLinkSignInComplete: () => void;
 
     /** Whether the user is fully logged in (has a wallet) */
     isLoggedIn: boolean;
@@ -366,6 +462,25 @@ export interface AppAuthContextValue extends AuthCoordinatorContextValue {
 
     /** Open the recovery setup modal */
     openRecoverySetup: (options?: RecoverySetupOptions) => void;
+
+    /**
+     * Open the PIN setup overlay. It sits below the app's modal stack, so a host sheet
+     * must close itself first. Never replaces a PIN prompt already on screen.
+     */
+    openPinSetup: (options?: PinSetupOptions) => void;
+
+    /**
+     * True while a provider-owned overlay is on screen (PIN setup or change, the PIN
+     * sign-in review, recovery setup, "Secure my account", device link, email link
+     * gate). Other prompts should wait for it rather than stack on top.
+     */
+    providerOverlayOpen: boolean;
+
+    /**
+     * Open "Secure my account" (also "Sign out of all other devices"): signs out every
+     * other device and turns off the old recovery methods. Only shown while ready.
+     */
+    openSecureAccount: () => void;
 
     /** Provider-agnostic auth provider for token/user operations (null if no session) */
     authProvider: AuthProvider | null;
@@ -427,17 +542,47 @@ const AuthSessionManager: React.FC<{
     authProvider: AuthProvider | null;
 }> = ({ children, authProvider }) => {
     const coordinator = useBaseAuthCoordinator();
+    const { pathname, search } = useLocation();
+    // Keep the callback intent stable even after its stored attempt is consumed.
+    const classLinkPage = useMemo(() => getClassLinkPage(pathname, search), [pathname, search]);
+    const classLinkSignInRoute = classLinkPage === 'start' || classLinkPage === 'signIn';
     const { presentToast } = useToast();
     const signInAdapter = useSignInAdapter();
     const queryClient = useQueryClient();
     const authConfig = getAuthConfig();
 
     // --- Enriched state ---
-    const [wallet, setWallet] = useState<BespokeLearnCard | null>(null);
+    const [walletSession, setWalletSession] = useState<{
+        wallet: BespokeLearnCard;
+        accountDid: string;
+    } | null>(null);
+    const wallet = walletSession?.wallet ?? null;
+    // Bind readiness to the account that constructed the wallet, not the active
+    // profile DID (a managed profile has its own DID).
+    const classLinkWalletReady = isWalletReadyForAccount(
+        coordinator.state,
+        walletSession?.accountDid
+    );
+    const classLinkInitializing =
+        !classLinkWalletReady &&
+        coordinator.state.status !== 'idle' &&
+        coordinator.state.status !== 'needs_setup' &&
+        coordinator.state.status !== 'needs_recovery' &&
+        coordinator.state.status !== 'error';
+    const {
+        onSignInComplete: onClassLinkSignInComplete,
+        showDestinationProgress: classLinkDestinationProgress,
+    } = useClassLinkDestinationProgress(
+        classLinkPage,
+        classLinkInitializing,
+        coordinator.state.status === 'idle'
+    );
+    const classLinkSignIn = classLinkSignInRoute || classLinkDestinationProgress;
+
     const [lcnProfile, setLcnProfile] = useState<LCNProfile | null>(null);
     const [lcnProfileLoading, setLcnProfileLoading] = useState(false);
 
-    const walletInitRef = useRef(false);
+    const walletInitAccountRef = useRef<string | null>(null);
     // Monotonic token guarding against a slow/stale wallet init resolving late
     // and clobbering a newer attempt (e.g. after logout or a profile switch).
     const walletInitGenerationRef = useRef(0);
@@ -483,6 +628,9 @@ const AuthSessionManager: React.FC<{
     const recoverySetupOptionsRef = useRef<RecoverySetupOptions>({});
     const recoveryRequestCloseRef = useRef<(() => void) | null>(null);
     const wasNewUserRef = useRef(false);
+    // Unlike wasNewUserRef (cleared after wallet setup), stays set for the whole
+    // session so a new account is never also offered the returning-user prompt.
+    const sawNeedsSetupRef = useRef(false);
     // Set when a PIN-based recovery just succeeded, proving the user had a PIN
     // even on a new/forgotten device where the local prompt flag is absent.
     const recoveredViaEscrowRef = useRef<EscrowRecoveryKind | null>(null);
@@ -503,6 +651,28 @@ const AuthSessionManager: React.FC<{
         setShowRecoverySetup(false);
         onClosed?.();
     }, []);
+
+    // --- "Secure my account" (post-PIN-sign-in review, settings, emailed link) ---
+    const [secureAccountOpen, setSecureAccountOpen] = useState(false);
+    // Opened from the post-PIN-sign-in review: the account certainly has a PIN, even
+    // before the async escrow refresh publishes `ready.escrowPin`.
+    const [secureAfterPinSignIn, setSecureAfterPinSignIn] = useState(false);
+    // Opened from a review that asked for a new PIN: the review's answer clears
+    // `ready.escrowPinChangeRequired` for this session, so remember it for the flow.
+    const [secureNeedsNewPin, setSecureNeedsNewPin] = useState(false);
+    // null = session check pending; mirrors the recovery-setup check below.
+    const [secureSessionValid, setSecureSessionValid] = useState<boolean | null>(null);
+
+    const openSecureAccount = useCallback(() => {
+        setSecureAccountOpen(true);
+    }, []);
+
+    useEffect(() => {
+        if (!secureAccountOpen) {
+            setSecureAfterPinSignIn(false);
+            setSecureNeedsNewPin(false);
+        }
+    }, [secureAccountOpen]);
 
     const completeRecoverySetup = useCallback((method: RecoverySetupType) => {
         const onCompleted = recoverySetupOptionsRef.current.onCompleted;
@@ -583,18 +753,87 @@ const AuthSessionManager: React.FC<{
 
     const [recoveryPinSetupReason, setRecoveryPinSetupReason] =
         useState<RecoveryPinSetupReason | null>(null);
+    // Callbacks of the caller that opened the PIN overlay through `openPinSetup`, if any.
+    const pinSetupCallbacksRef = useRef<Pick<PinSetupOptions, 'onComplete' | 'onSkip'>>({});
+    const recoveryPinSetupReasonRef = useRef(recoveryPinSetupReason);
+    recoveryPinSetupReasonRef.current = recoveryPinSetupReason;
+    const openPinSetup = useCallback((options: PinSetupOptions = {}) => {
+        if (recoveryPinSetupReasonRef.current) return;
+        const { reason = 'first-time', onComplete, onSkip } = options;
+        pinSetupCallbacksRef.current = { onComplete, onSkip };
+        recoveryPinSetupReasonRef.current = reason;
+        setRecoveryPinSetupReason(reason);
+    }, []);
     const [showRecoveryPinReset, setShowRecoveryPinReset] = useState(false);
     const readyDid = coordinator.state.status === 'ready' ? coordinator.state.did : undefined;
+    const previousReadyDid = useRef(readyDid);
+    const previousClassLinkHandoff = useRef(classLinkSignIn);
+    useLayoutEffect(() => {
+        const previous = previousReadyDid.current;
+        const wasHandoff = previousClassLinkHandoff.current;
+        previousReadyDid.current = readyDid;
+        previousClassLinkHandoff.current = classLinkSignIn;
+        if ((!classLinkSignIn && !wasHandoff) || !previous || previous === readyDid) return;
+        // The previous account has actually left. Discard prompt-owned callbacks;
+        // never carry them into the school account after the handoff.
+        setDeviceLinkVisible(false);
+        setSecureAccountOpen(false);
+        setRecoveryPinSetupReason(null);
+        recoveryPinSetupReasonRef.current = null;
+        pinSetupCallbacksRef.current = {};
+        recoveredViaEscrowRef.current = null;
+        wasNewUserRef.current = false;
+        sawNeedsSetupRef.current = false;
+        setShowRecoveryPinReset(false);
+        setShowRecoverySetup(false);
+        recoverySetupOptionsRef.current = {};
+        recoveryRequestCloseRef.current = null;
+    }, [classLinkSignIn, readyDid]);
+
     const readyPinEnabled =
         coordinator.state.status === 'ready' ? coordinator.state.escrowPin?.enabled : undefined;
     const readyEnrollment =
         coordinator.state.status === 'ready' ? coordinator.state.escrowEnrollment : undefined;
+    const readyPinResetRequired =
+        coordinator.state.status === 'ready' && coordinator.state.escrowPinResetRequired === true;
+    const readyPinSignIn =
+        coordinator.state.status === 'ready' ? coordinator.state.pinSignIn : undefined;
+    const readyPinChangeRequired =
+        coordinator.state.status === 'ready' && coordinator.state.escrowPinChangeRequired === true;
+    // "Choose a new PIN": the current PIN has recorded wrong entries, so only a different
+    // PIN gets a fresh attempt budget. Latched so the prompt can show its own success
+    // step after the coordinator clears `escrowPinChangeRequired`.
+    const [pinChangeOpen, setPinChangeOpen] = useState(false);
+    // Signing out or switching accounts closes it (declared first so a new account's
+    // own requirement below can reopen it in the same pass).
+    useEffect(() => {
+        setPinChangeOpen(false);
+    }, [readyDid]);
+    useEffect(() => {
+        // The post-sign-in review asks first; on later starts the prompt opens directly.
+        if (
+            pinChangePromptOpens({
+                did: readyDid,
+                changeRequired: readyPinChangeRequired,
+                pinSignInPending: !!readyPinSignIn,
+            })
+        ) {
+            setPinChangeOpen(true);
+        }
+    }, [readyDid, readyPinChangeRequired, readyPinSignIn]);
+    useEffect(() => {
+        // "Secure my account" asks for its own PIN, and securing resolves the prompt.
+        if (secureAccountOpen) setPinChangeOpen(false);
+    }, [secureAccountOpen]);
+    // Once per DID per app start: a dismissal must not re-prompt on every refresh.
+    const pinResetPromptedRef = useRef<string | null>(null);
 
     // Identity recovery only completes through the escrow hold, and initialize()
     // re-derives this status after a reload, unlike the in-memory onRecover signal.
     useEffect(() => {
         if (coordinator.state.status === 'identity_recovery_success') {
-            recoveredViaEscrowRef.current = 'hold';
+            // A PIN sign-in after the recovery-email code also lands here.
+            recoveredViaEscrowRef.current = coordinator.state.pinSignIn ? 'pin' : 'hold';
         }
     }, [coordinator.state.status]);
 
@@ -602,6 +841,7 @@ const AuthSessionManager: React.FC<{
     useEffect(() => {
         if (coordinator.state.status === 'needs_setup') {
             wasNewUserRef.current = true;
+            sawNeedsSetupRef.current = true;
         }
     }, [coordinator.state.status]);
 
@@ -622,15 +862,22 @@ const AuthSessionManager: React.FC<{
                 setRecoveryPinSetupReason('first-time');
             }
 
-            if (readyPinEnabled === true) recoveredViaEscrowRef.current = null;
-
             const prompt = decidePinPromptAfterReady({
                 recoveredVia: recoveredViaEscrowRef.current,
                 pinEnabled: readyPinEnabled,
                 enrollment: readyEnrollment,
                 promptFlag: flag,
+                pinResetRequired: readyPinResetRequired && pinResetPromptedRef.current !== did,
+                newUserThisSession: sawNeedsSetupRef.current,
+                pinSignInReview: !!readyPinSignIn,
             });
-            if (prompt.kind === 'after-recovery') {
+            // The review sheet renders from state; keep the marker until it is answered.
+            if (prompt.kind === 'pin-sign-in-review') return;
+            if (prompt.kind === 'pin-reset-required') {
+                pinResetPromptedRef.current = did;
+                setRecoveryPinSetupReason('pin-reset-required');
+                recoveredViaEscrowRef.current = null;
+            } else if (prompt.kind === 'after-recovery') {
                 writeRecoveryPinPromptFlag(did, 'set');
                 setRecoveryPinSetupReason('after-recovery');
                 recoveredViaEscrowRef.current = null;
@@ -638,11 +885,28 @@ const AuthSessionManager: React.FC<{
                 // No flag write, so skipping never shows the "PIN was reset" banner.
                 setRecoveryPinSetupReason('after-hold-recovery');
                 recoveredViaEscrowRef.current = null;
+            } else if (prompt.kind === 'first-time') {
+                // Never replace a prompt already on screen (e.g. after a hold recovery).
+                setRecoveryPinSetupReason(current => current ?? 'first-time');
             } else if (prompt.kind === 'reset-banner') {
                 setShowRecoveryPinReset(true);
             }
+
+            // The first published PIN status decides the post-recovery prompt;
+            // a later status (e.g. a deliberate removal) must not re-trigger it.
+            recoveredViaEscrowRef.current = settleEscrowRecoveryMarker(
+                recoveredViaEscrowRef.current,
+                readyPinEnabled
+            );
         }
-    }, [coordinator.state.status, readyDid, readyPinEnabled, readyEnrollment]);
+    }, [
+        coordinator.state.status,
+        readyDid,
+        readyPinEnabled,
+        readyEnrollment,
+        readyPinResetRequired,
+        readyPinSignIn,
+    ]);
 
     // --- QR login device share pickup from sessionStorage ---
     // When Device B completes Firebase auth after a QR login, the coordinator
@@ -706,6 +970,40 @@ const AuthSessionManager: React.FC<{
         }
     }, [coordinator.state.status]);
 
+    // --- Auth session check for "Secure my account" (same pattern as below) ---
+    useEffect(() => {
+        if (!secureAccountOpen || !authProvider) {
+            setSecureSessionValid(null);
+            return;
+        }
+
+        let cancelled = false;
+
+        const check = async () => {
+            if (await refreshAuthSession()) {
+                if (!cancelled) setSecureSessionValid(true);
+                return;
+            }
+            try {
+                await authProvider.getIdToken();
+                if (!cancelled) setSecureSessionValid(true);
+            } catch {
+                if (!cancelled) setSecureSessionValid(false);
+            }
+        };
+
+        check();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [secureAccountOpen, authProvider, refreshAuthSession]);
+
+    // Leaving `ready` (logout, account switch) closes the flow.
+    useEffect(() => {
+        if (coordinator.state.status !== 'ready') setSecureAccountOpen(false);
+    }, [coordinator.state.status]);
+
     // --- Proactive auth session check for recovery setup ---
     // Before showing the recovery setup modal, verify the auth session is
     // still valid. Tries silent refresh (force-refreshes the JWT) first.
@@ -718,27 +1016,13 @@ const AuthSessionManager: React.FC<{
 
         let cancelled = false;
 
-        const check = async () => {
-            // Try a force-refresh first via the coordinator
-            const refreshed = await refreshAuthSession();
-
-            if (cancelled) return;
-
-            if (refreshed) {
-                setRecoverySessionValid(true);
-            } else {
-                // Fallback: try plain getIdToken (may still work if Firebase SDK has a valid session)
-                try {
-                    await authProvider.getIdToken();
-
-                    if (!cancelled) setRecoverySessionValid(true);
-                } catch {
-                    if (!cancelled) setRecoverySessionValid(false);
-                }
-            }
-        };
-
-        check();
+        // Bounded: a stalled refresh falls through to the (cancellable) re-auth screen.
+        void checkRecoverySession({
+            refreshAuthSession,
+            getIdToken: () => authProvider.getIdToken(),
+        }).then(valid => {
+            if (!cancelled) setRecoverySessionValid(valid);
+        });
 
         return () => {
             cancelled = true;
@@ -746,13 +1030,9 @@ const AuthSessionManager: React.FC<{
     }, [showRecoverySetup, authProvider, refreshAuthSession]);
 
     // --- DID derivation (shared between auto-setup and recovery) ---
-    // Uses getSigningLearnCard (no network) so lc.id.did() returns did:key,
-    // which is deterministic and directly tied to the private key.
-    // Must match the server's stored primaryDid (also did:key, from VP auth).
-    const didFromPrivateKey = useCallback(async (privateKey: string): Promise<string> => {
-        const lc = await getSigningLearnCard(privateKey);
-        return lc?.id.did() || '';
-    }, []);
+    // did:key is deterministic and tied to the private key; it must match the
+    // server's stored primaryDid (also did:key, from VP auth).
+    const didFromPrivateKey = useCallback(deriveDidKeyFromPrivateKey, []);
 
     // --- DID-Auth VP signing (for recovery setup write ops) ---
     // Uses getSigningLearnCard (no network) so lc.id.did() returns did:key,
@@ -784,6 +1064,7 @@ const AuthSessionManager: React.FC<{
     // When coordinator enters needs_migration, extract the Web3Auth key and
     // inject it as migrationData so the auto-setup hook can trigger migration.
     const migrationKeyFetchedRef = useRef(false);
+    const migrationAttemptRef = useRef(0);
     const migrationCoordinatorRef = useRef(coordinator);
     migrationCoordinatorRef.current = coordinator;
 
@@ -792,47 +1073,102 @@ const AuthSessionManager: React.FC<{
             return;
         if (!authProvider) return;
 
+        const migrationData = coordinator.state.migrationData ?? {};
+        // A cached key is already being migrated (and checked against Web3Auth).
+        if (migrationData.web3AuthKey) return;
+
         migrationKeyFetchedRef.current = true;
+        const migrationAttempt = migrationAttemptRef.current;
+        const migrationUserId = coordinator.state.authUser?.id;
+        const isCurrentAttempt = (): boolean => {
+            const latestState = migrationCoordinatorRef.current.state;
+            return (
+                migrationAttemptRef.current === migrationAttempt &&
+                latestState.status === 'needs_migration' &&
+                latestState.authUser?.id === migrationUserId
+            );
+        };
+
+        // A provisional account re-derives only when nothing better is at hand:
+        // a QR-delivered share is picked up from recovery, and a failed derivation
+        // returns to recovery instead of the stalled-upgrade screen.
+        const canFallBack = migrationData.provisionalRederive === true;
+
+        if (canFallBack && window.sessionStorage.getItem('qr_login_device_share')) {
+            coordinator.fallBackToRecovery();
+            return;
+        }
+
+        const fallBack = (): void => {
+            const latestCoordinator = migrationCoordinatorRef.current;
+            if (canFallBack && isCurrentAttempt()) {
+                latestCoordinator.fallBackToRecovery();
+            }
+        };
 
         const extractAndInject = async (): Promise<void> => {
             try {
-                const w3a = authConfig.providerConfig.web3Auth ?? {};
-                // Preserve each app's existing token refresh policy, including
-                // native token retrieval through the provider abstraction.
-                const token = await authProvider.getIdToken(true);
-                if (!token) {
+                emitAuthDebugEvent('web3auth:migration_key', 'Extracting account upgrade key');
+                const resolved = await resolveMigrationKey({
+                    fetchArchivedKey: async () => {
+                        if (!coordinator.keyDerivation.fetchArchivedKey) {
+                            return { status: 'failed' };
+                        }
+                        const token = await authProvider.getIdToken(true);
+                        return coordinator.keyDerivation.fetchArchivedKey(
+                            token,
+                            authProvider.getProviderType()
+                        );
+                    },
+                    deriveLegacyKey: () => deriveLegacyMigrationKey(authProvider),
+                    getExistingExpectedDid: () => {
+                        const latestState = migrationCoordinatorRef.current.state;
+                        const expectedDid =
+                            latestState.status === 'needs_migration'
+                                ? latestState.migrationData?.expectedDid
+                                : undefined;
+                        return typeof expectedDid === 'string' ? expectedDid : undefined;
+                    },
+                    isCurrentAttempt,
+                });
+                if (!resolved) {
+                    if (!isCurrentAttempt()) return;
                     emitAuthError('web3auth:migration_key', 'No sign-in session available');
+                    fallBack();
                     return;
                 }
 
-                emitAuthDebugEvent('web3auth:migration_key', 'Extracting account upgrade key');
-                const privateKey = await deriveWeb3AuthKey(
-                    {
-                        clientId: (w3a.clientId as string) ?? '',
-                        web3AuthNetwork: (w3a.network as string) ?? '',
-                        verifier: (w3a.verifierId as string) ?? '',
-                        usePnPKey: true,
-                        chainConfig: {
-                            rpcTarget: (w3a.rpcTarget as string) ?? 'https://rpc.ankr.com/eth',
-                        },
-                        isSessionCurrent: async uid => {
-                            const provider = resolveAuthProvider(getAuthConfig());
-                            if (!provider) return false;
-                            return (await provider.getCurrentUser())?.id === uid;
-                        },
-                    },
-                    token
-                );
-
                 // A sign-out or completed upgrade may occur while this tab waits.
                 const latestCoordinator = migrationCoordinatorRef.current;
-                if (latestCoordinator.state.status !== 'needs_migration') return;
+                if (!isCurrentAttempt()) return;
+                if (resolved.source === 'archive') {
+                    emitAuthSuccess('web3auth:migration_key', 'Account upgrade key restored');
+                    latestCoordinator.setMigrationData({
+                        web3AuthKey: resolved.privateKey,
+                        source: 'archive',
+                        expectedDid: resolved.expectedDid,
+                    });
+                    return;
+                }
                 emitAuthSuccess('web3auth:migration_key', 'Account upgrade key extracted');
-                latestCoordinator.setMigrationData({ web3AuthKey: privateKey });
-            } catch {
+                latestCoordinator.setMigrationData({
+                    web3AuthKey: resolved.privateKey,
+                    source: 'derived',
+                });
+            } catch (error) {
                 // Provider and Torus errors can embed credentials. Shared strategy
                 // diagnostics retain safe outcome metadata; never forward raw errors.
                 emitAuthError('web3auth:migration_key', 'Could not prepare account upgrade');
+                if (isCurrentAttempt()) {
+                    if (error instanceof MigrationKeyDerivationError) {
+                        migrationCoordinatorRef.current.handleMigrationKeyError(
+                            error.derivationError,
+                            error.archivedKey
+                        );
+                    } else {
+                        migrationCoordinatorRef.current.handleMigrationKeyError(error, 'failed');
+                    }
+                }
             }
         };
 
@@ -843,6 +1179,7 @@ const AuthSessionManager: React.FC<{
     useEffect(() => {
         if (coordinator.state.status !== 'needs_migration') {
             migrationKeyFetchedRef.current = false;
+            migrationAttemptRef.current += 1;
         }
     }, [coordinator.state.status]);
 
@@ -878,14 +1215,13 @@ const AuthSessionManager: React.FC<{
         // explicit "reconnect" tap) while running the offline fallback — never
         // spin doomed rebuilds on unrelated re-renders or while still offline.
         const shouldUpgrade = inOfflineMode && !isOffline && (justReconnected || upgradeRequested);
-        if (walletInitRef.current && !shouldUpgrade) return;
+        const { privateKey, did } = coordinator.state;
+        if (walletInitAccountRef.current === did && !shouldUpgrade) return;
 
         // Block wallet init until phone-only user has linked an email
         if (showEmailLinkGate) return;
 
-        const { privateKey, did } = coordinator.state;
-
-        walletInitRef.current = true;
+        walletInitAccountRef.current = did;
         const generation = ++walletInitGenerationRef.current;
         const isStale = () => walletInitGenerationRef.current !== generation;
 
@@ -920,7 +1256,7 @@ const AuthSessionManager: React.FC<{
                     mode = 'offline';
                 } catch (e2) {
                     log.error('Offline wallet init also failed', e2);
-                    if (!isStale()) walletInitRef.current = false;
+                    if (!isStale()) walletInitAccountRef.current = null;
                     return;
                 }
             }
@@ -930,7 +1266,7 @@ const AuthSessionManager: React.FC<{
 
             if (!newWallet) {
                 log.error('Failed to initialize wallet from private key');
-                walletInitRef.current = false;
+                walletInitAccountRef.current = null;
                 return;
             }
 
@@ -938,7 +1274,7 @@ const AuthSessionManager: React.FC<{
             // methods) must never gate the app shell, or a stalled call offline
             // would leave the user stuck on the loader with a valid wallet.
             walletStore.set.wallet(newWallet);
-            setWallet(newWallet);
+            setWalletSession({ wallet: newWallet, accountDid: did });
             walletModeRef.current = mode;
             walletModeStore.set.mode(mode);
 
@@ -1035,12 +1371,16 @@ const AuthSessionManager: React.FC<{
     // flash the full-screen loader over the already-rendered app and rebuild an
     // identical wallet.
     useEffect(() => {
-        if (shouldResetWalletOnStatus(coordinator.state.status) && wallet) {
-            setWallet(null);
+        if (
+            shouldResetWalletOnStatus(coordinator.state.status) &&
+            (wallet || walletInitAccountRef.current)
+        ) {
+            walletInitGenerationRef.current += 1;
+            setWalletSession(null);
             setLcnProfile(null);
             setRecoveryMethodCount(null);
             recoveryMethodReadRef.current += 1;
-            walletInitRef.current = false;
+            walletInitAccountRef.current = null;
             walletModeRef.current = null;
             walletModeStore.set.mode(null);
             recoveredViaEscrowRef.current = null;
@@ -1126,6 +1466,8 @@ const AuthSessionManager: React.FC<{
         [signInAdapter]
     );
     const clearCachedAccount = useCallback(() => {
+        clearInAppMessageRequest();
+        clearSwitchedProfileSelection();
         authUserStore.set.setUser(null);
         authStore.set.typeOfLogin(null);
         currentUserStore.set.currentUser(null);
@@ -1216,6 +1558,13 @@ const AuthSessionManager: React.FC<{
         status === 'identity_recovery' ||
         status === 'identity_recovery_success';
 
+    // A stable note per open overlay: tenant config is fixed after bootstrap, so resolve it
+    // once when recovery opens instead of handing the modal a new object every render.
+    const escrowEmailSender = useMemo(
+        () => (showRecovery ? resolveEscrowEmailSender() : undefined),
+        [showRecovery]
+    );
+
     const showMigrationLoading = status === 'needs_migration' && !migrationStallVisible;
 
     const showStalledMigration =
@@ -1246,7 +1595,11 @@ const AuthSessionManager: React.FC<{
                     setEscrowPin: coordinator.setEscrowPin,
                     clearEscrowPin: coordinator.clearEscrowPin,
                 },
-                readyDid
+                readyDid,
+                () => {
+                    // A user-initiated PIN change supersedes any post-recovery prompt.
+                    recoveredViaEscrowRef.current = null;
+                }
             ),
         [
             coordinator.runRecoverySetup,
@@ -1257,6 +1610,36 @@ const AuthSessionManager: React.FC<{
         ]
     );
 
+    // LC-2409: after a sign-in email change, also publish the refreshed user to the app's
+    // auth-user store (the coordinator's `ready.authUser` is updated by the coordinator).
+    const coordinatorRefreshAccountContact = coordinator.refreshAccountContact;
+    const refreshAccountContact = useCallback<AppAuthContextValue['refreshAccountContact']>(
+        async params => {
+            const result = await coordinatorRefreshAccountContact(params);
+            if (result === 'ok' && authProvider) {
+                try {
+                    const freshUser = await authProvider.getCurrentUser();
+                    if (freshUser) authUserStore.set.setUser(freshUser);
+                } catch {
+                    // The coordinator already holds the refreshed user; the store catches up
+                    // on the next auth-state event.
+                }
+            }
+            return result;
+        },
+        [coordinatorRefreshAccountContact, authProvider]
+    );
+
+    const providerOverlayOpen = isProviderOverlayOpen({
+        recoverySetup: showRecoverySetup,
+        secureAccount: secureAccountOpen,
+        pinChange: pinChangeOpen,
+        pinSetupReason: recoveryPinSetupReason,
+        deviceLink: deviceLinkVisible,
+        emailLinkGate: showEmailLinkGate,
+        pinSignInReview: coordinator.state.status === 'ready' && !!coordinator.state.pinSignIn,
+    });
+
     const enrichedValue: AppAuthContextValue = useMemo(
         () => ({
             // Spread all base coordinator fields
@@ -1265,6 +1648,10 @@ const AuthSessionManager: React.FC<{
             // Layer 0: Wallet
             wallet,
             walletReady,
+            classLinkPage,
+            classLinkSignInHandoff: classLinkSignIn,
+            classLinkDestinationProgress,
+            onClassLinkSignInComplete,
             isLoggedIn,
 
             // Layer 2: LCN Profile
@@ -1281,8 +1668,15 @@ const AuthSessionManager: React.FC<{
             recoveryMethodCount,
             recoveryActivationPending: coordinator.needsActivation,
             openRecoverySetup,
+            openPinSetup,
+            providerOverlayOpen,
+            openSecureAccount,
             setEscrowPin,
             clearEscrowPin,
+
+            // LC-2409 sign-in email: `confirmEscrowPin`, `resealEscrowContact`,
+            // `rememberConfirmedContact` and `getConfirmedContact` come from the coordinator.
+            refreshAccountContact,
 
             // Provider-agnostic auth provider (consumers should use this
             // instead of importing Firebase directly)
@@ -1292,6 +1686,10 @@ const AuthSessionManager: React.FC<{
             coordinator,
             wallet,
             walletReady,
+            classLinkPage,
+            classLinkSignIn,
+            classLinkDestinationProgress,
+            onClassLinkSignInComplete,
             isLoggedIn,
             lcnProfile,
             lcnProfileLoading,
@@ -1301,8 +1699,12 @@ const AuthSessionManager: React.FC<{
             deviceLinkVisible,
             recoveryMethodCount,
             openRecoverySetup,
+            openPinSetup,
+            providerOverlayOpen,
+            openSecureAccount,
             setEscrowPin,
             clearEscrowPin,
+            refreshAccountContact,
             authProvider,
         ]
     );
@@ -1310,7 +1712,7 @@ const AuthSessionManager: React.FC<{
     return (
         <AppAuthContext.Provider value={enrichedValue}>
             {children}
-            {coordinator.state.status === 'ready' && (
+            {!classLinkSignIn && coordinator.state.status === 'ready' && (
                 <div
                     className="fixed inset-x-4 z-[10000] max-w-md mx-auto space-y-v3-2"
                     style={{ top: 'calc(1.5rem + var(--ion-safe-area-top, 0px))' }}
@@ -1340,11 +1742,15 @@ const AuthSessionManager: React.FC<{
             )}
 
             {/* ── Recovery overlay ─────────────────────────────── */}
-            {showRecovery && (
+            {showRecovery && (!classLinkSignInRoute || status !== 'needs_recovery') && (
                 <RecoveryFlowModal
                     escrowRecovery={{
+                        // PIN sign-in is offered with a bound login and, for a lost login,
+                        // once the recovery-email code is verified.
                         pinAvailable:
-                            coordinator.state.status === 'needs_recovery' &&
+                            (coordinator.state.status === 'needs_recovery' ||
+                                (coordinator.state.status === 'identity_recovery' &&
+                                    coordinator.state.phase === 'choose_method')) &&
                             coordinator.state.escrowPin?.enabled === true,
                         scope: JSON.stringify([
                             getSSSConfig().serverUrl,
@@ -1354,17 +1760,26 @@ const AuthSessionManager: React.FC<{
                                   ? coordinator.state.email
                                   : undefined,
                         ]),
+                        emailSender: escrowEmailSender,
                         onStart: coordinator.startEscrowRecovery,
                         onStatus: coordinator.getEscrowRecoveryStatus,
                         onConfirmCode: coordinator.confirmEscrowRecovery,
                         onResendCode: coordinator.resendEscrowRecoveryCode,
                         onRecover: async input => {
-                            await coordinator.recover(input);
-
+                            // Mark before `ready` renders: the first published PIN status
+                            // (kept or cleared) consumes the marker, so it must not be set
+                            // after that ready render has run.
+                            const previous = recoveredViaEscrowRef.current;
                             if (input.method === 'escrow-pin') {
                                 recoveredViaEscrowRef.current = 'pin';
                             } else if (input.method === 'escrow') {
                                 recoveredViaEscrowRef.current = 'hold';
+                            }
+                            try {
+                                await coordinator.recover(input);
+                            } catch (error) {
+                                recoveredViaEscrowRef.current = previous;
+                                throw error;
                             }
                         },
                         canResumeCompleted: () =>
@@ -1410,6 +1825,18 @@ const AuthSessionManager: React.FC<{
                     onFinishIdentityRecovery={() => {
                         coordinator.finishIdentityRecovery();
                     }}
+                    schoolLoginRecovery={isSchoolLoginTenant()}
+                    // The personal email is the sign-in email: back to the login page, which
+                    // switches to the email form and focuses its field.
+                    onSignInWithEmail={() => {
+                        requestPersonalEmailSignIn();
+                        if (coordinator.state.status === 'identity_recovery')
+                            coordinator.cancelIdentityRecovery();
+                    }}
+                    identityKeptAccount={
+                        coordinator.state.status === 'identity_recovery_success' &&
+                        !!coordinator.state.pinSignIn
+                    }
                     onRecoverWithPasskey={async (credentialId: string) => {
                         if (coordinator.state.status === 'identity_recovery') {
                             await coordinator.prepareIdentityRecovery({
@@ -1646,22 +2073,138 @@ const AuthSessionManager: React.FC<{
                 />
             )}
 
-            {recoveryPinSetupReason && coordinator.state.status === 'ready' && (
-                <RecoveryPinSetupOverlay
-                    setPin={setEscrowPin}
-                    reason={recoveryPinSetupReason}
-                    onComplete={() => {
-                        if (!readyDid) return;
-                        writeRecoveryPinPromptFlag(readyDid, 'set');
-                        setRecoveryPinSetupReason(null);
-                    }}
-                    onSkip={() => {
-                        if (!readyDid) return;
-                        writeRecoveryPinPromptFlag(readyDid, 'skipped');
-                        setRecoveryPinSetupReason(null);
-                    }}
-                />
-            )}
+            {/* ── Post-PIN-sign-in review (once; before any PIN prompt) ── */}
+            {!classLinkSignIn &&
+                coordinator.state.status === 'ready' &&
+                coordinator.state.pinSignIn &&
+                !secureAccountOpen && (
+                    <PinSignInReviewSheet
+                        priorWrongAttempts={coordinator.state.pinSignIn.priorWrongAttempts}
+                        newPinRequired={coordinator.state.pinSignIn.newPinRequired}
+                        // "Not now" keeps the PIN with its reduced budget; the coordinator
+                        // asks again on the next start while wrong entries remain recorded.
+                        onFine={coordinator.acknowledgePinSignIn}
+                        onChooseNewPin={() => {
+                            coordinator.acknowledgePinSignIn();
+                            setPinChangeOpen(true);
+                        }}
+                        onSecure={() => {
+                            const needsNewPin =
+                                coordinator.state.status === 'ready' &&
+                                coordinator.state.pinSignIn?.newPinRequired === true;
+                            coordinator.acknowledgePinSignIn();
+                            setSecureAfterPinSignIn(true);
+                            setSecureNeedsNewPin(needsNewPin);
+                            openSecureAccount();
+                        }}
+                    />
+                )}
+
+            {/* ── Secure my account / sign out of all other devices ── */}
+            {!classLinkSignIn &&
+                secureAccountOpen &&
+                authProvider &&
+                coordinator.state.status === 'ready' &&
+                (secureSessionValid === null ? (
+                    <Overlay
+                        aria-label={m['recovery.verifyingSession']()}
+                        onDismiss={() => setSecureAccountOpen(false)}
+                    >
+                        <div className="p-8 flex flex-col items-center">
+                            <div className="w-8 h-8 border-2 border-grayscale-200 border-t-emerald-600 rounded-full animate-spin mb-3" />
+                            <p className="text-sm text-grayscale-500">
+                                {m['recovery.verifyingSession']()}
+                            </p>
+                        </div>
+                    </Overlay>
+                ) : secureSessionValid === false ? (
+                    <Overlay onDismiss={() => setSecureAccountOpen(false)}>
+                        <ReAuthOverlay
+                            resumeAction="secure-account"
+                            onSuccess={() => setSecureSessionValid(true)}
+                            onCancel={() => setSecureAccountOpen(false)}
+                        />
+                    </Overlay>
+                ) : (
+                    <SecureAccountFlow
+                        hasPin={secureFlowOffersPin({
+                            afterPinSignIn: secureAfterPinSignIn,
+                            pinEnabled: coordinator.state.escrowPin?.enabled,
+                            escrowEnrollment: coordinator.state.escrowEnrollment,
+                        })}
+                        newPinRequired={
+                            secureNeedsNewPin || coordinator.state.escrowPinChangeRequired === true
+                        }
+                        passkeyAvailable={!Capacitor.isNativePlatform() && isWebAuthnSupported()}
+                        onSecure={async pin => {
+                            if (!coordinator.authSessionValid && !(await refreshAuthSession())) {
+                                throw new SecureAccountSessionError();
+                            }
+                            // A deliberate revoke supersedes any post-recovery PIN prompt.
+                            recoveredViaEscrowRef.current = null;
+                            const result = await coordinator.secureAccount({ pin });
+                            // Record the user's PIN choice so no "PIN was reset" banner follows.
+                            if (readyDid) {
+                                writeRecoveryPinPromptFlag(
+                                    readyDid,
+                                    pin !== null && result.pinKept ? 'set' : 'skipped'
+                                );
+                            }
+                            return result;
+                        }}
+                        onSetUpRecovery={method => {
+                            setSecureAccountOpen(false);
+                            openRecoverySetup(method ? { initialMethod: method } : {});
+                        }}
+                        onClose={() => setSecureAccountOpen(false)}
+                    />
+                ))}
+
+            {/* ── Choose a new PIN (wrong entries recorded against the current PIN) ── */}
+            {!classLinkSignIn &&
+                pinChangeOpen &&
+                !recoveryPinSetupReason &&
+                coordinator.state.status === 'ready' &&
+                !coordinator.state.pinSignIn &&
+                !secureAccountOpen && (
+                    <RecoveryPinSetupOverlay
+                        setPin={setEscrowPin}
+                        reason="new-pin-required"
+                        onComplete={() => setPinChangeOpen(false)}
+                        onSkip={() => {
+                            // Keeps the reduced budget; asked again on the next start.
+                            coordinator.dismissEscrowPinChange();
+                            setPinChangeOpen(false);
+                        }}
+                    />
+                )}
+
+            {!classLinkSignIn &&
+                recoveryPinSetupReason &&
+                coordinator.state.status === 'ready' &&
+                !coordinator.state.pinSignIn &&
+                !secureAccountOpen && (
+                    <RecoveryPinSetupOverlay
+                        setPin={setEscrowPin}
+                        reason={recoveryPinSetupReason}
+                        onComplete={() => {
+                            if (!readyDid) return;
+                            writeRecoveryPinPromptFlag(readyDid, 'set');
+                            setRecoveryPinSetupReason(null);
+                            const { onComplete } = pinSetupCallbacksRef.current;
+                            pinSetupCallbacksRef.current = {};
+                            onComplete?.();
+                        }}
+                        onSkip={() => {
+                            if (!readyDid) return;
+                            writeRecoveryPinPromptFlag(readyDid, 'skipped');
+                            setRecoveryPinSetupReason(null);
+                            const { onSkip } = pinSetupCallbacksRef.current;
+                            pinSetupCallbacksRef.current = {};
+                            onSkip?.();
+                        }}
+                    />
+                )}
 
             {/* ── Migration in-progress overlay ──────────────────── */}
             {showMigrationLoading && (
@@ -1700,7 +2243,7 @@ const AuthSessionManager: React.FC<{
             )}
 
             {/* ── Device link overlay (approver) ────────────── */}
-            {deviceLinkVisible && coordinator.state.status === 'ready' && (
+            {!classLinkSignIn && deviceLinkVisible && coordinator.state.status === 'ready' && (
                 <DeviceLinkOverlay
                     did={coordinator.state.did}
                     keyDerivation={keyDerivation}
@@ -1712,7 +2255,8 @@ const AuthSessionManager: React.FC<{
             )}
 
             {/* ── Recovery setup prompt (new users) ───────────── */}
-            {showRecoverySetup &&
+            {!classLinkSignIn &&
+                showRecoverySetup &&
                 authProvider &&
                 coordinator.state.status === 'ready' &&
                 keyDerivation.setupRecoveryMethod &&
@@ -1724,11 +2268,19 @@ const AuthSessionManager: React.FC<{
                                 aria-label={m['recovery.verifyingSession']()}
                                 onDismiss={closeRecoverySetup}
                             >
-                                <div className="p-8 flex flex-col items-center">
+                                <div className="p-8 flex flex-col items-center justify-center min-h-[100dvh] sm:min-h-0">
                                     <div className="w-8 h-8 border-2 border-grayscale-200 border-t-emerald-600 rounded-full animate-spin mb-3" />
                                     <p className="text-sm text-grayscale-500">
                                         {m['recovery.verifyingSession']()}
                                     </p>
+                                    {/* Touch users have no Escape key: always a way out. */}
+                                    <button
+                                        type="button"
+                                        onClick={closeRecoverySetup}
+                                        className="mt-5 py-3 px-4 rounded-[20px] border border-grayscale-300 text-grayscale-700 font-medium text-sm hover:bg-grayscale-10 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                    >
+                                        {m['common.cancel']()}
+                                    </button>
                                 </div>
                             </Overlay>
                         );
@@ -1856,9 +2408,22 @@ const AuthSessionManager: React.FC<{
                                 onEnableEscrowRecovery={coordinator.enableEscrowRecovery}
                                 onSetEscrowPin={setEscrowPin}
                                 onClearEscrowPin={clearEscrowPin}
+                                onSignOutOtherDevices={() => {
+                                    closeRecoverySetup();
+                                    openSecureAccount();
+                                }}
+                                // Existing signal only: wrong PIN entries recorded
+                                // against the current PIN, minus this session's own
+                                // typing excused by a PIN sign-in (own-typos rule).
+                                signOutAttention={
+                                    coordinator.state.status === 'ready' &&
+                                    coordinator.state.escrowPinAttention === true
+                                }
                                 existingMethods={[]}
                                 maskedRecoveryEmail={null}
                                 initialMethod={recoverySetupOptionsRef.current.initialMethod}
+                                reason={recoverySetupOptionsRef.current.reason}
+                                autoStart={recoverySetupOptionsRef.current.autoStart}
                                 onCompleted={completeRecoverySetup}
                                 onSetupPasskey={async () => {
                                     const authUser = await authProvider.getCurrentUser();
@@ -2008,11 +2573,25 @@ const AuthCoordinatorSessionProvider: React.FC<AppAuthCoordinatorProviderProps> 
     const clearDBRef = useRef(clearDB);
     clearDBRef.current = clearDB;
 
-    // DID derivation helper — uses getSigningLearnCard (no network) for deterministic did:key
-    const didFromPrivateKey = useCallback(async (privateKey: string): Promise<string> => {
-        const lc = await getSigningLearnCard(privateKey);
-        return lc?.id.did() || '';
-    }, []);
+    // DID derivation helper: deterministic did:key, no wallet or WASM (cold-start path)
+    const didFromPrivateKey = useCallback(deriveDidKeyFromPrivateKey, []);
+
+    // Confirms a legacy key belongs to this account before migration writes it.
+    const verifyMigrationIdentity = useMemo(
+        () =>
+            createMigrationIdentityVerifier({
+                didFromPrivateKey,
+                deriveLegacyKey: async () =>
+                    authProvider ? deriveLegacyMigrationKey(authProvider) : null,
+                hasProfile: privateKey =>
+                    hasNetworkProfile({
+                        privateKey,
+                        networkUrl: networkStore.get.networkUrl(),
+                        headers: getTenantHeaders(),
+                    }),
+            }),
+        [didFromPrivateKey, authProvider]
+    );
 
     // DID-Auth VP signing — proves private key ownership to the server on write ops.
     // Uses getSigningLearnCard (no network) so did:key is used deterministically.
@@ -2048,6 +2627,11 @@ const AuthCoordinatorSessionProvider: React.FC<AppAuthCoordinatorProviderProps> 
     // Unified logout cleanup — called by the coordinator after its own signOut + clearLocalKeys.
     // Consolidates all app-specific store/DB/storage clearing in one place.
     const handleAppLogout = useCallback(async () => {
+        clearClassLinkDisplayName();
+        // Unlike IndexedDB teardown, this memory-only intent can be cleared
+        // synchronously as soon as account logout begins.
+        clearInAppMessageRequest();
+        clearSwitchedProfileSelection();
         try {
             await queryClient.clear();
         } catch (e) {
@@ -2139,6 +2723,14 @@ const AuthCoordinatorSessionProvider: React.FC<AppAuthCoordinatorProviderProps> 
             clearPendingEscrowRecovery={clearAllPendingEscrowRecovery}
             onDebugEvent={handleDebugEvent}
             legacyAccountThresholdMs={5 * 60 * 1000}
+            // The Web3Auth account lookup runs its own escalating deadlines and must
+            // fail visibly (retryable) rather than hit the coordinator's default.
+            serverStatusTimeoutMs={
+                authConfig.keyDerivation === 'web3auth'
+                    ? ACCOUNT_LOOKUP_STATUS_TIMEOUT_MS
+                    : undefined
+            }
+            verifyMigrationIdentity={verifyMigrationIdentity}
             // The coordinator is always enabled. To switch key derivation
             // backends, set VITE_KEY_DERIVATION=web3auth or VITE_KEY_DERIVATION=sss.
             // The old `coordinatorEnabled` kill-switch has been removed because

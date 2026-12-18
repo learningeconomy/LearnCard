@@ -3,11 +3,10 @@ import { formatLocaleDate } from '../../../i18n/formatters';
 
 import { m } from '../../../paraglide/messages.js';
 
-import { IonSpinner } from '@ionic/react';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 import VerifiedBadge from 'learn-card-base/svgs/VerifiedBadge';
 import AiSessionAssessmentPreviewContainer from '../../ai-assessment/AiSessionAssessmentPreviewContainer';
-import { ellipsisVertical } from 'ionicons/icons';
-import { IonIcon } from '@ionic/react';
+import { ellipsisVertical } from 'learn-card-base/icons/ionicons';
 
 import { VC } from '@learncard/types';
 import { getAiSessionTitle } from '../aiSessions.helpers';
@@ -54,6 +53,7 @@ export const AiSessionItem: React.FC<{
         if (forceSingleView || !app) {
             newModal(
                 <AiSessionAssessmentPreviewContainer
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
                     app={app as any}
                     topicRecord={topicRecord}
                     topicVc={topicVc}
@@ -112,6 +112,7 @@ export const AiSessionItem: React.FC<{
                 </div>
                 <div className="flex flex-col items-start w-full min-w-0">
                     <p className="w-full text-grayscale-900 text-[17px] leading-tight font-poppins font-semibold text-left line-clamp-1 ml-3">
+                        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR */}
                         {getAiSessionTitle(sessionCredential as any) || m['ai.untitledSession']()}
                     </p>
                     <p className="text-grayscale-600 text-sm font-poppins text-left line-clamp-1 ml-3">
@@ -127,7 +128,7 @@ export const AiSessionItem: React.FC<{
 
             <span className="flex items-center justify-end text-grayscale-600 font-poppins text-sm ml-2 shrink-0 gap-3">
                 {isLoading ? (
-                    <IonSpinner name="crescent" color="dark" className="scale-[0.9] mr-1" />
+                    <AppSpinner name="crescent" color="dark" className="scale-[0.9] mr-1" />
                 ) : isCompleted ? (
                     <VerifiedBadge size="20" />
                 ) : (

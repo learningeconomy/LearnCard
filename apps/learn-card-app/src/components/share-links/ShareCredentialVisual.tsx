@@ -1,6 +1,6 @@
 import React, { lazy, Suspense } from 'react';
-import { IonIcon } from '@ionic/react';
-import { arrowForwardOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { arrowForwardOutline } from 'learn-card-base/icons/ionicons';
 import type { VC } from '@learncard/types';
 import { ModalTypes, useModal, type BoostCategoryOptionsEnum } from 'learn-card-base';
 import {
@@ -20,10 +20,12 @@ const CredentialBadgeNew = lazy(
 /** Render the shared original without applying issuer edits or exposing owner actions. */
 export const ShareCredentialVisual = ({
     credential,
+    category,
     proof,
     endorsements,
 }: {
     credential: VC;
+    category?: string;
     proof?: ProofState;
     endorsements: VC[];
 }) => {
@@ -38,6 +40,8 @@ export const ShareCredentialVisual = ({
               ? m['shareLinks.failed']()
               : m['shareLinks.unavailable']();
     const displayCredential = unwrapBoostCredential(credential);
+    const resolvedCategory = (category ||
+        getDefaultCategoryForCredential(credential)) as BoostCategoryOptionsEnum;
     return (
         <button
             type="button"
@@ -48,11 +52,7 @@ export const ShareCredentialVisual = ({
                         <CredentialPreview
                             credential={credential}
                             sharedOriginal
-                            categoryType={
-                                getDefaultCategoryForCredential(
-                                    credential
-                                ) as BoostCategoryOptionsEnum
-                            }
+                            categoryType={resolvedCategory}
                             titleOverride={credentialText(credential).name}
                             issuerOverride={credentialText(credential).issuer}
                             customThumbComponent={
@@ -61,11 +61,7 @@ export const ShareCredentialVisual = ({
                                     backgroundImage=""
                                     backgroundColor=""
                                     credential={displayCredential}
-                                    boostType={
-                                        getDefaultCategoryForCredential(
-                                            credential
-                                        ) as BoostCategoryOptionsEnum
-                                    }
+                                    boostType={resolvedCategory}
                                     achievementType={getAchievementType(credential)}
                                     badgeThumbnail={getImageUrlFromCredential(credential)}
                                     fallbackCircleText={credentialText(credential).name}
@@ -98,7 +94,7 @@ export const ShareCredentialVisual = ({
             }
         >
             <span>{m['alerts.viewCredential']()}</span>
-            <IonIcon
+            <AppIcon
                 icon={arrowForwardOutline}
                 aria-hidden="true"
                 className="block h-4 w-4 shrink-0"

@@ -1,4 +1,5 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useReducer } from 'react';
+import { useClrVerification } from '../clr-transcript/useClrVerification';
 import type { VC } from '@learncard/types';
 import { ModalTypes, useModal, CredentialCategoryEnum } from 'learn-card-base';
 import {
@@ -17,9 +18,11 @@ import ShareBoostLink from '../boost/boost-options-menu/ShareBoostLink';
 import { ClrCollectionFrame } from './ClrCollectionFrame';
 import { ClrCollectionHeader } from './ClrCollectionHeader';
 import { ClrRecordSections } from './ClrRecordSections';
+import { ClrRecordEndorsementCounts } from './ClrRecordEndorsementCount';
 import { createClrRecordNavigator } from './recordNavigation';
 import type { ClrPresentation, ClrRendererProps } from './types';
 import * as m from '../../paraglide/messages.js';
+import { isClrPublisherVerified } from 'learn-card-base/helpers/credentials/clr/verification';
 
 const ACADEMIC_ONLY_WARNINGS = new Set([
     'MISSING_GPA',
@@ -31,6 +34,27 @@ const ACADEMIC_ONLY_WARNINGS = new Set([
 /** One collection-layout decision for every CLR surface; normalization remains upstream. */
 export const ClrRenderer = (props: ClrRendererProps) => {
     const { model, options } = props;
+    const walletVerification = useClrVerification(
+        model,
+        props.verification,
+        props.verificationSession,
+        props.certifiedWrapper
+    );
+    const verification = props.verificationSession
+        ? walletVerification.snapshot
+        : (props.verification ?? walletVerification.snapshot);
+    const onRetryVerification = props.onRetryVerification ?? walletVerification.retry;
+    const displayModel = useMemo(
+        () => ({
+            ...model,
+            verification: {
+                ...model.verification,
+                credentialVerified: isClrPublisherVerified(verification),
+                snapshot: verification,
+            },
+        }),
+        [model, verification]
+    );
     const presentation = useMemo<ClrPresentation>(() => {
         const { kind } = inferClrLayout(model.canonical);
         return {
@@ -40,7 +64,7 @@ export const ClrRenderer = (props: ClrRendererProps) => {
         };
     }, [model]);
     if (options.surface === ClrTranscriptSurface.Embed) {
-        if (presentation.kind === 'academic') return <AcademicClrEmbed model={model} />;
+        if (presentation.kind === 'academic') return <AcademicClrEmbed model={displayModel} />;
         const adminMode = options.viewer === 'admin' || options.viewer === 'registrar';
         const warnings = model.warnings.filter(
             warning => !ACADEMIC_ONLY_WARNINGS.has(warning.code)
@@ -52,17 +76,26 @@ export const ClrRenderer = (props: ClrRendererProps) => {
                         <ClrTranscriptWarningsPanel warnings={warnings} />
                     )}
                     <ClrCollectionHeader
-                        model={model}
+                        model={displayModel}
                         layout={presentation.kind}
                         sections={presentation.sections}
-                        compact
+                        verification={verification}
+                        onRetryVerification={onRetryVerification}
                     />
-                    <ClrTranscriptEvidenceList evidence={model.evidence} compact />
                 </div>
             </ClrCollectionFrame>
         );
     }
-    return <InteractiveClrRenderer {...props} presentation={presentation} />;
+    return (
+        <InteractiveClrRenderer
+            {...props}
+            model={displayModel}
+            verification={verification}
+            verificationSession={walletVerification.session}
+            onRetryVerification={onRetryVerification}
+            presentation={presentation}
+        />
+    );
 };
 
 /** Modal-dependent interactions are only mounted for card and full surfaces. */
@@ -73,6 +106,20 @@ const InteractiveClrRenderer = (props: ClrRendererProps & { presentation: ClrPre
     const adminMode = options.viewer === 'admin' || options.viewer === 'registrar';
     const full = options.surface === ClrTranscriptSurface.Full;
     const { newModal } = useModal({ desktop: ModalTypes.Right, mobile: ModalTypes.Right });
+    const [endorsementRevision, onEndorsementDeleted] = useReducer(revision => revision + 1, 0);
+    const withEndorsementCounts = (content: React.ReactElement) =>
+        full && props.endorsementView ? (
+            <ClrRecordEndorsementCounts
+                records={model.canonical.records}
+                learnerDid={model.canonical.collection.subjectId?.value}
+                view={props.endorsementView}
+                revision={endorsementRevision}
+            >
+                {content}
+            </ClrRecordEndorsementCounts>
+        ) : (
+            content
+        );
     const navigator = useMemo(
         () =>
             createClrRecordNavigator({
@@ -82,8 +129,20 @@ const InteractiveClrRenderer = (props: ClrRendererProps & { presentation: ClrPre
                 boost,
                 adminMode,
                 openPanel: panel => newModal(panel),
+                verificationSession: props.verificationSession,
+                endorsementView: props.endorsementView,
+                onEndorsementDeleted,
             }),
-        [model, kind, records, boost, adminMode, newModal]
+        [
+            model,
+            kind,
+            records,
+            boost,
+            adminMode,
+            newModal,
+            props.verificationSession,
+            props.endorsementView,
+        ]
     );
     const openDetails = (): void => {
         if (onViewDetails) {
@@ -96,16 +155,23 @@ const InteractiveClrRenderer = (props: ClrRendererProps & { presentation: ClrPre
                 boost={boost}
                 boostUri={boostUri}
                 options={{ ...options, surface: ClrTranscriptSurface.Full }}
+                verificationSession={props.verificationSession}
+                onRetryVerification={props.onRetryVerification}
+                endorsementView={props.endorsementView}
             />
         );
     };
     if (kind === 'academic') {
-        if (options.surface === ClrTranscriptSurface.Card)
-            return <AcademicClrCard model={model} onViewDetails={openDetails} />;
-        return <AcademicClrFullPage {...props} boost={boost} recordNavigator={navigator} />;
+        const content =
+            options.surface === ClrTranscriptSurface.Card ? (
+                <AcademicClrCard model={model} onViewDetails={openDetails} />
+            ) : (
+                <AcademicClrFullPage {...props} boost={boost} recordNavigator={navigator} />
+            );
+        return withEndorsementCounts(content);
     }
     const warnings = model.warnings.filter(warning => !ACADEMIC_ONLY_WARNINGS.has(warning.code));
-    return (
+    return withEndorsementCounts(
         <ClrCollectionFrame layout={kind} insetTop={full && insetTop}>
             <div
                 className={`mx-auto w-full space-y-v3-5 ${full ? 'max-w-[800px] p-4 sm:p-8' : ''}`}
@@ -119,7 +185,9 @@ const InteractiveClrRenderer = (props: ClrRendererProps & { presentation: ClrPre
                     sections={sections}
                     compact={!full}
                     boost={full ? boost : undefined}
-                    verificationItems={props.verificationItems}
+                    verification={props.verification}
+                    onRetryVerification={props.onRetryVerification}
+                    onSelectRecord={navigator.selectRecord}
                     actions={
                         full && props.boost ? (
                             <ShareBoostLink
@@ -137,6 +205,8 @@ const InteractiveClrRenderer = (props: ClrRendererProps & { presentation: ClrPre
                         records={records}
                         layout={kind}
                         onSelectRecord={navigator.selectRecord}
+                        verification={props.verification}
+                        publisherDid={model.canonical.collection.publisher?.id?.value}
                     />
                 )}
                 <ClrTranscriptEvidenceList evidence={model.evidence} compact={!full} />

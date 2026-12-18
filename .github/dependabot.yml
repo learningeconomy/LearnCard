@@ -1,5 +1,40 @@
 version: 2
 updates:
+    # One root job follows package.json workspaces and updates the shared bun.lock.
+    - package-ecosystem: bun
+      directory: /
+      schedule:
+          interval: weekly
+      open-pull-requests-limit: 3
+      groups:
+          bun-patch-updates:
+              patterns: ['*']
+              update-types: ['patch']
+    - package-ecosystem: github-actions
+      directories:
+          - /
+          - /.github/actions/*
+      schedule:
+          interval: weekly
+      open-pull-requests-limit: 3
+    - package-ecosystem: docker
+      directories:
+          - / # Dockerfile.monorepo
+          - /apps/scouts
+          - /services/ai-passport-backend
+          - /services/learn-card-network/ai-agent
+          - /services/playwright-delete-service
+      schedule:
+          interval: weekly
+      open-pull-requests-limit: 2
+      ignore:
+          # ScoutPass and the workspace require Node 24.
+          - dependency-name: node
+            update-types: ['version-update:semver-major']
+      groups:
+          bun-images:
+              patterns: ['oven/bun']
+              group-by: dependency-name
     - package-ecosystem: docker
       directory: /infra/keycloak
       schedule:

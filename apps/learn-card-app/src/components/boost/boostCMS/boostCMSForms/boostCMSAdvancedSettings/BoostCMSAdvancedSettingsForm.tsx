@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
 import moment from 'moment';
 
-import { IonRow, IonCol, IonTextarea, IonToggle, IonDatetime, useIonModal } from '@ionic/react';
+import AppDatetime from 'learn-card-base/ui/datetime/AppDatetime';
+import { useAppOverlayModal } from 'learn-card-base/ui/overlays/useAppOverlayModal';
+import { AppCol, AppRow } from 'learn-card-base/ui/layout';
+import { AppTextarea } from 'learn-card-base/ui/controls/AppTextarea';
+import { AppToggle } from 'learn-card-base/ui/controls/AppToggle';
 import Calendar from '../../../../svgs/Calendar';
 import CaretLeft from 'learn-card-base/svgs/CaretLeft';
 import LocationIcon from 'learn-card-base/svgs/LocationIcon';
@@ -36,6 +40,7 @@ const BoostCMSAdvancedSettingsForm: React.FC<{
 
     const [showAbout, setShowAbout] = useState<boolean>(false);
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     const handleStateChange = (propName: string, value: any) => {
         setState(prevState => {
             return {
@@ -59,9 +64,9 @@ const BoostCMSAdvancedSettingsForm: React.FC<{
         });
     };
 
-    const [presentDatePicker, dismissDatePicker] = useIonModal(
+    const [presentDatePicker, dismissDatePicker] = useAppOverlayModal(
         <div className="w-full h-full transparent flex items-center justify-center">
-            <IonDatetime
+            <AppDatetime
                 onIonChange={e => {
                     handleStateChange('expirationDate', moment(e.detail.value).toISOString());
                 }}
@@ -82,13 +87,13 @@ const BoostCMSAdvancedSettingsForm: React.FC<{
         </div>
     );
 
-    const [presentCenterModal, dismissCenterModal] = useIonModal(LocationSearch, {
+    const [presentCenterModal, dismissCenterModal] = useAppOverlayModal(LocationSearch, {
         showCloseButton: true,
         handleLocationStateChange: handleAddressStateChange,
         handleCloseModal: () => dismissCenterModal(),
     });
 
-    const [presentSheetModal, dismissSheetModal] = useIonModal(LocationSearch, {
+    const [presentSheetModal, dismissSheetModal] = useAppOverlayModal(LocationSearch, {
         handleLocationStateChange: handleAddressStateChange,
         handleCloseModal: () => dismissSheetModal(),
     });
@@ -97,8 +102,8 @@ const BoostCMSAdvancedSettingsForm: React.FC<{
     const isMembership = boostType === BoostCategoryOptionsEnum.membership;
 
     return (
-        <IonRow className="w-full bg-white flex flex-col items-center justify-center max-w-[600px] ion-padding mt-4 rounded-[20px]">
-            <IonCol size="12" className="w-full bg-white flex items-center justify-between">
+        <AppRow className="w-full bg-white flex flex-col items-center justify-center max-w-[600px] ion-padding mt-4 rounded-[20px]">
+            <AppCol size="12" className="w-full bg-white flex items-center justify-between">
                 <h1 className="text-black text-2xl p-0 m-0">{m['boost.cms.advanced.title']()}</h1>
                 <button onClick={() => setShowAbout(!showAbout)}>
                     <CaretLeft
@@ -107,15 +112,15 @@ const BoostCMSAdvancedSettingsForm: React.FC<{
                         }`}
                     />
                 </button>
-            </IonCol>
+            </AppCol>
             {showAbout && (
-                <IonCol size="12" className="w-full bg-white">
+                <AppCol size="12" className="w-full bg-white">
                     {(isID || isMembership) && (
                         <div className="flex flex-col items-start justify-center w-full mt-2 bg-grayscale-100 px-[16px] py-[8px] rounded-[15px]">
-                            <IonTextarea
+                            <AppTextarea
                                 autocapitalize="on"
                                 value={basicInfo?.issuerName}
-                                onIonInput={e => handleStateChange('issuerName', e.detail.value)}
+                                onValueInput={value => handleStateChange('issuerName', value)}
                                 placeholder={m['boost.cms.advanced.issuerNamePlaceholder']()}
                                 className="bg-grayscale-100 text-grayscale-800 rounded-[15px] font-medium text-base"
                                 rows={2}
@@ -124,10 +129,10 @@ const BoostCMSAdvancedSettingsForm: React.FC<{
                         </div>
                     )}
                     <div className="flex flex-col items-start justify-center w-full mt-2 bg-grayscale-100 px-[16px] py-[8px] rounded-[15px]">
-                        <IonTextarea
+                        <AppTextarea
                             autocapitalize="on"
                             value={basicInfo?.description}
-                            onIonInput={e => handleStateChange('description', e.detail.value)}
+                            onValueInput={value => handleStateChange('description', value)}
                             placeholder={m['boost.cms.advanced.descriptionPlaceholder']({ title })}
                             className="bg-grayscale-100 text-grayscale-800 rounded-[15px] font-medium text-base"
                             rows={3}
@@ -135,10 +140,10 @@ const BoostCMSAdvancedSettingsForm: React.FC<{
                         />
                     </div>
                     <div className="flex flex-col items-start justify-center w-full mt-2 bg-grayscale-100 px-[16px] py-[8px] rounded-[15px]">
-                        <IonTextarea
+                        <AppTextarea
                             autocapitalize="on"
                             value={basicInfo?.narrative}
-                            onIonInput={e => handleStateChange('narrative', e.detail.value)}
+                            onValueInput={value => handleStateChange('narrative', value)}
                             placeholder={m['boost.cms.advanced.narrativePlaceholder']({ title })}
                             className="bg-grayscale-100 text-grayscale-800 rounded-[15px] font-medium text-base"
                             rows={10}
@@ -188,10 +193,10 @@ const BoostCMSAdvancedSettingsForm: React.FC<{
                             <p className="text-grayscale-900 font-medium w-10/12">
                                 {m['boost.cms.advanced.credentialExpires']()}
                             </p>
-                            <IonToggle
+                            <AppToggle
                                 mode="ios"
                                 color="indigo-700"
-                                onIonChange={() => {
+                                onCheckedChange={() => {
                                     const expiresValue = !basicInfo?.credentialExpires;
                                     handleStateChange('credentialExpires', expiresValue);
                                     //if we are toggling the value to false (eg does not expire, clear expiration date if exists)
@@ -224,9 +229,9 @@ const BoostCMSAdvancedSettingsForm: React.FC<{
                             )}
                         </div>
                     </>
-                </IonCol>
+                </AppCol>
             )}
-        </IonRow>
+        </AppRow>
     );
 };
 

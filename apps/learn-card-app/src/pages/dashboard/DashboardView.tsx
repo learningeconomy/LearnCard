@@ -8,6 +8,7 @@ import GenericErrorBoundary from '../../components/generic/GenericErrorBoundary'
 
 import DashboardHeaderCard from './components/DashboardHeaderCard';
 import CurrentGoalCard from './components/CurrentGoalCard';
+import HeroCardSkeleton from './components/HeroCardSkeleton';
 import QuickActionsRow from './components/QuickActionsRow';
 import GetStartedChecklist from './components/GetStartedChecklist';
 import ActivityCard from './components/ActivityCard';
@@ -15,6 +16,8 @@ import LearningProfileCard from './components/LearningProfileCard';
 import AppsCard from './components/AppsCard';
 import DataTrustCard from './components/DataTrustCard';
 import RecoveryBanner from '../../components/recovery/RecoveryBanner';
+import PendingApprovalBanner from '../../components/pending-approval-banner/PendingApprovalBanner';
+import { ClassLinkKeepAccountBanner } from '../../components/classlink/ClassLinkKeepAccountBanner';
 import type { DashboardViewModel } from './DashboardView.types';
 
 type DashboardViewProps = {
@@ -24,8 +27,10 @@ type DashboardViewProps = {
 const DashboardView: React.FC<DashboardViewProps> = ({ vm }) => {
     const {
         brandName,
+        collection,
         header,
         heroSlot,
+        heroLoading = false,
         checklistItems,
         onDismissGetStarted,
         goalSummary,
@@ -36,6 +41,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({ vm }) => {
         primaryButtonClass,
         slots,
         recoveryPrompt,
+        pendingGuardianApproval = false,
+        keepAccount,
+        keepAccountPending = false,
         dataTrust,
         activity,
         learningProfile,
@@ -55,9 +63,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({ vm }) => {
                         shortBio={header.shortBio}
                         professionalTitle={header.professionalTitle}
                         onAvatarClick={header.onAvatarClick}
+                        onAvatarIntent={header.onAvatarIntent}
                         onNotificationsClick={header.onNotificationsClick}
                         unreadCount={header.unreadCount}
                         roleSwitcher={header.roleSwitcher}
+                        profileLoading={header.profileLoading}
                         qrCodeAction={
                             <button
                                 type="button"
@@ -71,17 +81,64 @@ const DashboardView: React.FC<DashboardViewProps> = ({ vm }) => {
                     />
                 </GenericErrorBoundary>
 
+                {/* Keep the empty live region mounted so later failures can be announced. */}
+                {collection && (
+                    <section
+                        aria-label={
+                            collection.isError ? m['credentialCollection.totalsAria']() : undefined
+                        }
+                        className={
+                            collection.isError
+                                ? 'text-sm rounded-2xl border border-red-100 bg-red-50 p-3 text-red-700'
+                                : 'sr-only'
+                        }
+                    >
+                        <p role="status" aria-live="polite" aria-atomic="true">
+                            {collection.isError ? m['credentialCollection.totalsError']() : ''}
+                        </p>
+                        {collection.isError && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (!collection.isFetching) void collection.retry();
+                                }}
+                                aria-disabled={collection.isFetching}
+                                className="mt-2 py-2 px-4 rounded-[20px] border border-grayscale-300 text-grayscale-700 focus-visible:ring-2 focus-visible:ring-emerald-500 aria-disabled:opacity-40"
+                            >
+                                {collection.isFetching
+                                    ? m['credentialCollection.retrying']()
+                                    : m['credentialCollection.retryTotals']()}
+                            </button>
+                        )}
+                    </section>
+                )}
+
                 <GenericErrorBoundary>
                     <QuickActionsRow slots={slots} />
                 </GenericErrorBoundary>
 
                 <GenericErrorBoundary>
-                    <RecoveryBanner {...recoveryPrompt} />
+                    {pendingGuardianApproval ? (
+                        <PendingApprovalBanner />
+                    ) : keepAccount ? (
+                        <ClassLinkKeepAccountBanner
+                            step={keepAccount.step}
+                            pinLocked={keepAccount.pinLocked}
+                            phrase={keepAccount.phrase}
+                            title={keepAccount.title}
+                            onStart={keepAccount.onStart}
+                            onSnooze={keepAccount.onSnooze}
+                        />
+                    ) : keepAccountPending ? null : (
+                        <RecoveryBanner {...recoveryPrompt} />
+                    )}
                 </GenericErrorBoundary>
 
                 <div className="grid grid-cols-1 desktop:grid-cols-12 gap-5">
                     <div className="flex flex-col gap-5 desktop:col-span-7 min-w-0">
-                        {heroSlot === 'getStarted' ? (
+                        {heroLoading ? (
+                            <HeroCardSkeleton />
+                        ) : heroSlot === 'getStarted' ? (
                             <GenericErrorBoundary>
                                 <GetStartedChecklist
                                     brandName={brandName}

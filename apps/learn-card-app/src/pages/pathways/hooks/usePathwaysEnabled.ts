@@ -14,7 +14,7 @@
  *      whole tenant on and supports gradual percentage rollout.
  *
  * Used by:
- *   - `Routes.tsx` to conditionally mount the `/pathways` route.
+ *   - `AppRoutes.tsx` to conditionally mount the `/pathways` route.
  *   - `SideMenuSecondaryLinks.tsx` to conditionally render the
  *     "Journey" entry in the side menu.
  *

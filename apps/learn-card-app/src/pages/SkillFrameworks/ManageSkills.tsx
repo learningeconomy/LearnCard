@@ -4,9 +4,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('manage-skills');
 
-import { useModal, ModalTypes, useWallet, useGetSkillFrameworkById } from 'learn-card-base';
+import {
+    useModal,
+    ModalTypes,
+    useWallet,
+    useGetSkillFrameworkById,
+    generateIconsInBatches,
+} from 'learn-card-base';
 
-import { IonFooter, IonSpinner } from '@ionic/react';
 import X from 'learn-card-base/svgs/X';
 import Pencil from '../../components/svgs/Pencil';
 import CodeIcon from 'learn-card-base/svgs/CodeIcon';
@@ -36,6 +41,8 @@ import {
     generateSkillId,
 } from '../../helpers/skillFramework.helpers';
 import { ReplaceSkillFrameworkSkillsResult } from '@learncard/types';
+import { AppFooter } from 'learn-card-base/ui/chrome';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 // Define the base schema for SkillFrameworkNode
 const BaseSkillFrameworkNodeSchema = z.object({
@@ -253,7 +260,9 @@ const ManageSkills: React.FC<ManageSkillsProps> = ({
                 if (names.length === 0) return framework;
 
                 const wallet = await initWallet();
-                const iconMap = await wallet.invoke.generateSkillIcons(names);
+                const iconMap = await generateIconsInBatches(names, batch =>
+                    wallet.invoke.generateSkillIcons(batch)
+                );
                 const skillsWithIcons = applyIcons(framework.skills, iconMap) ?? framework.skills;
 
                 return { ...framework, skills: skillsWithIcons };
@@ -339,7 +348,9 @@ const ManageSkills: React.FC<ManageSkillsProps> = ({
                         setFrameworkApproved(false);
 
                         // Recursively add IDs to all skills and subskills
-                        const addIdsToNodes = (nodes: any[]): any[] => {
+                        const addIdsToNodes = (
+                            nodes: SkillFrameworkNode[]
+                        ): SkillFrameworkNode[] => {
                             return nodes.map(node => ({
                                 ...node,
                                 id: node.id || generateSkillId(),
@@ -591,7 +602,7 @@ const ManageSkills: React.FC<ManageSkillsProps> = ({
             {isSaving && (
                 <div className="absolute top-0 left-0 w-full h-full bg-white/30  backdrop-blur-[2px] z-50 flex items-center justify-center">
                     <div className="flex flex-col items-center gap-[15px]">
-                        <IonSpinner name="crescent" color="dark" className="h-[60px] w-[60px]" />
+                        <AppSpinner name="crescent" color="dark" className="h-[60px] w-[60px]" />
                         <span className="text-grayscale-900 font-poppins font-[600] text-[16px]">
                             Saving...
                         </span>
@@ -695,7 +706,7 @@ const ManageSkills: React.FC<ManageSkillsProps> = ({
                 </div>
             </section>
 
-            <IonFooter
+            <AppFooter
                 mode="ios"
                 className="w-full flex justify-center items-center ion-no-border  backdrop-blur-[10px] p-[20px] absolute bottom-0 left-0 bg-white/60"
             >
@@ -768,7 +779,7 @@ const ManageSkills: React.FC<ManageSkillsProps> = ({
                         </button>
                     </div>
                 </div>
-            </IonFooter>
+            </AppFooter>
         </div>
     );
 };

@@ -17,7 +17,7 @@ import {
     useNetworkConsentMutation,
 } from 'learn-card-base';
 
-import { IonInput } from '@ionic/react';
+import { AppInput } from 'learn-card-base/ui/controls/AppInput';
 import { ProfilePicture } from 'learn-card-base';
 import RejectNetworkPrompt from './RejectNetworkPrompt';
 import PushNotificationsPrompt from '../push-notifications-prompt/PushNotificationsPrompt';
@@ -39,6 +39,11 @@ const StateValidator = z.object({
 });
 
 import { getLogger } from 'learn-card-base';
+import {
+    getClassLinkProfileDefaults,
+    isClassLinkLogin,
+} from '../../auth/classlink/classlinkProfileDefaults';
+import { generateRandomSuffix } from '../onboarding/v2/handleGenerator';
 const log = getLogger('join-network-prompt');
 
 export const JoinNetworkPrompt: React.FC<{
@@ -59,7 +64,10 @@ export const JoinNetworkPrompt: React.FC<{
     const brandingConfig = useBrandingConfig();
 
     const [step, setStep] = useState<number>(1);
-    const [profileId, setProfileId] = useState<string | null | undefined>('');
+    const classlink = isClassLinkLogin();
+    const [profileId, setProfileId] = useState<string | null | undefined>(() =>
+        classlink ? `learner-${generateRandomSuffix()}` : ''
+    );
     const [error, setError] = useState<string>('');
     const [errors, setErrors] = useState<Record<string, string[]>>({});
     const [loading, setLoading] = useState<boolean>(false);
@@ -113,6 +121,7 @@ export const JoinNetworkPrompt: React.FC<{
                     bio: '',
                     image: currentUser?.profileImage ?? '',
                     notificationsWebhook: getNotificationsEndpoint(),
+                    ...(await getClassLinkProfileDefaults()),
                 });
 
                 if (didWeb) {
@@ -204,13 +213,14 @@ export const JoinNetworkPrompt: React.FC<{
                     {step === 2 && (
                         <div className="flex flex-col items-center justify-center w-full px-4">
                             <div className="flex flex-col items-center justify-center max-w-[375px] w-full mb-4">
-                                <IonInput
+                                <AppInput
                                     autocapitalize="on"
                                     className={`bg-grayscale-100 text-grayscale-800 rounded-[15px] ion-padding font-medium tracking-widest text-base text-left ${
                                         error || errors?.profileId ? 'login-input-email-error' : ''
                                     }`}
-                                    onIonInput={e => setProfileId(e.detail.value)}
+                                    onValueInput={value => setProfileId(value)}
                                     value={profileId}
+                                    readonly={classlink}
                                     placeholder="User ID"
                                     type="text"
                                 />

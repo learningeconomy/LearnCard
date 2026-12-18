@@ -1,10 +1,10 @@
 import React, { useEffect } from 'react';
-import { useRouteMatch } from 'react-router-dom';
+import { useLocation } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('address-book-pending-connections');
 
-import { IonSpinner } from '@ionic/react';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 import * as m from '../../../paraglide/messages.js';
 
 import AddressBookContactList from '../addressBook-contact-list/AddressBookContactList';
@@ -24,7 +24,7 @@ const AddressBookPendingConnections: React.FC<{
     setConnectionCount: React.Dispatch<React.SetStateAction<number>>;
 }> = ({ activeTab, connectionCount, setConnectionCount }) => {
     const queryClient = useQueryClient();
-    const { url } = useRouteMatch();
+    const { pathname: url } = useLocation();
 
     const { data, isLoading, error, refetch } = useGetPendingConnections();
     const { mutate } = useCancelConnectionRequestMutation();
@@ -53,8 +53,10 @@ const AddressBookPendingConnections: React.FC<{
 
                     queryClient.setQueryData(
                         ['getPendingConnections'],
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
                         (prevPendingConnections: any) => {
                             const updatedPendingConnections = prevPendingConnections?.filter(
+                                // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
                                 (connection: any) => connection.profileId !== profileId
                             );
                             setConnectionCount(updatedPendingConnections?.length);
@@ -65,6 +67,7 @@ const AddressBookPendingConnections: React.FC<{
                 onError(error, variables, context) {
                     refetch();
                     presentToast(
+                        // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
                         // @ts-ignore
                         error?.message || 'An error occurred, unable to cancel request',
                         {
@@ -75,10 +78,12 @@ const AddressBookPendingConnections: React.FC<{
                 },
             }
         );
+        // eslint-disable-next-line no-empty -- existing intentionally empty block
         try {
         } catch (err) {
             log.info('canceledConnectionReq::error', err);
             presentToast(
+                // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
                 // @ts-ignore
                 err?.message || 'An error occurred, unable to cancel request',
                 {
@@ -105,6 +110,7 @@ const AddressBookPendingConnections: React.FC<{
                     onError(error, variables, context) {
                         refetch();
                         presentToast(
+                            // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
                             // @ts-ignore
                             error?.message || 'An error occurred, unable to block user',
                             {
@@ -118,6 +124,7 @@ const AddressBookPendingConnections: React.FC<{
         } catch (err) {
             log.info('blockProfile::error', err);
             presentToast(
+                // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- existing suppression of a real type error; changing it can fail typecheck
                 // @ts-ignore
                 err?.message || 'An error occurred, unable to block user',
                 {
@@ -132,7 +139,7 @@ const AddressBookPendingConnections: React.FC<{
         <>
             {isLoading && (
                 <section className="relative loading-spinner-container flex flex-col items-center justify-center h-[80%] w-full mt-4">
-                    <IonSpinner color="black" />
+                    <AppSpinner color="black" />
                     <p className="mt-2 font-bold text-lg">{m['common.loading']()}</p>
                 </section>
             )}

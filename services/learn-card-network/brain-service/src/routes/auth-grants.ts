@@ -19,6 +19,18 @@ import { deleteAuthGrant } from '@accesslayer/auth-grant/delete';
 import { associateAuthGrantWithProfile } from '@accesslayer/auth-grant/relationships/create';
 import { v4 as uuid } from 'uuid';
 import { AUTH_GRANT_READ_ONLY_SCOPE } from 'src/constants/auth-grant';
+import {
+    getRecognitionDraftTemplateIds,
+    getRecognitionSessionDesignScope,
+    getStagingOptInSessionDesignScope,
+    hasRecognitionScope,
+    isRecognitionAuthorScope,
+    RECOGNITION_AUTHOR_GRANT_PREFIX,
+    RECOGNITION_DRAFT_GRANT_PREFIX,
+    RECOGNITION_SESSION_DESIGN_GRANT_PREFIX,
+    RECOGNITION_STAGING_OPT_IN_SESSION_DESIGN_GRANT_PREFIX,
+} from 'src/recognition/grants';
+import { isSessionDesignEnvironment } from 'src/recognition/sessionDesignPolicy';
 
 export const authGrantsRouter = t.router({
     addAuthGrant: profileRoute
@@ -43,13 +55,67 @@ export const authGrantsRouter = t.router({
         )
         .output(z.string())
         .mutation(async ({ input, ctx }) => {
+            const scope = input.scope ?? AUTH_GRANT_READ_ONLY_SCOPE;
+            const isRecognition = hasRecognitionScope(scope);
+            const isRecognitionAuthor = isRecognitionAuthorScope(scope);
+            const stagingOptInSessionDesign = getStagingOptInSessionDesignScope(scope);
+            const sessionDesign =
+                stagingOptInSessionDesign ?? getRecognitionSessionDesignScope(scope);
+            if (isRecognition) {
+                if (
+                    (!isRecognitionAuthor &&
+                        !sessionDesign &&
+                        !getRecognitionDraftTemplateIds(scope)) ||
+                    input.actAs
+                ) {
+                    throw new TRPCError({
+                        code: 'BAD_REQUEST',
+                        message:
+                            'Recognition requires a dedicated author, exact badge draft, or dedicated session design scope',
+                    });
+                }
+                if (!ctx.user.isHolderVerified || ctx.user.isAuthGrant || ctx.user.onBehalfOf) {
+                    throw new TRPCError({
+                        code: 'FORBIDDEN',
+                        message: 'Sign in as the issuer to create a Recognition grant',
+                    });
+                }
+                if (
+                    sessionDesign &&
+                    (!isSessionDesignEnvironment() ||
+                        ctx.actAs ||
+                        ctx.user.delegate ||
+                        !ctx.user.profile.isServiceProfile ||
+                        (ctx.user.profile.type !== undefined &&
+                            ctx.user.profile.type !== 'organization'))
+                ) {
+                    throw new TRPCError({
+                        code: 'FORBIDDEN',
+                        message:
+                            'Sign in directly as the provider to authorize session badge design',
+                    });
+                }
+            }
+
+            const challengePrefix = isRecognitionAuthor
+                ? RECOGNITION_AUTHOR_GRANT_PREFIX
+                : stagingOptInSessionDesign
+                  ? RECOGNITION_STAGING_OPT_IN_SESSION_DESIGN_GRANT_PREFIX
+                  : sessionDesign
+                    ? RECOGNITION_SESSION_DESIGN_GRANT_PREFIX
+                    : isRecognition
+                      ? RECOGNITION_DRAFT_GRANT_PREFIX
+                      : AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX;
+
+            // Recognition's backing Brain grant ends at its configured expiry or on revocation.
+            // MCP OAuth access tokens expire independently.
             try {
                 const authGrant = await createAuthGrant({
-                    scope: AUTH_GRANT_READ_ONLY_SCOPE,
                     ...input,
+                    scope,
                     status: AuthGrantStatusValidator.enum.active,
                     createdAt: new Date().toISOString(),
-                    challenge: `${AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX}${uuid()}`,
+                    challenge: `${challengePrefix}${uuid()}`,
                 });
 
                 await associateAuthGrantWithProfile(authGrant.id, ctx.user.profile.profileId);

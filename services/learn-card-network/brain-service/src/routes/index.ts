@@ -1,4 +1,5 @@
-import { environment } from '@environment';
+import { logSendDenial, type SendDenialReason } from '@helpers/send-denial-diagnostics';
+import { environment, getRecognitionOAuthRuntimeEnvironment } from '@environment';
 import http from 'node:http';
 
 import { initTRPC, TRPCError } from '@trpc/server';
@@ -9,7 +10,15 @@ import { CreateFastifyContextOptions } from '@trpc/server/adapters/fastify';
 import { OpenApiMeta } from 'trpc-to-openapi';
 import jwtDecode from 'jwt-decode';
 import * as Sentry from '@sentry/serverless';
-import { ACT_AS_HEADER, AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX } from '@learncard/types';
+import {
+    ACT_AS_HEADER,
+    AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX,
+    CONTRACT_APPROVAL_REQUIRED,
+    RECOGNITION_AUTHOR_GRANT_HEADER,
+    RECOGNITION_DRAFT_GRANT_HEADER,
+    RECOGNITION_FRIDAY_RUN_HEADER,
+    RECOGNITION_SESSION_DESIGN_GRANT_HEADER,
+} from '@learncard/types';
 import { ContactMethodType } from '@learncard/types';
 import { MAX_SHARE_LINK_REQUEST_BYTES, utf8ByteLength } from '@learncard/types';
 
@@ -28,11 +37,53 @@ import { invalidateChallengeForDid, isChallengeValidForDid } from '@cache/challe
 import { ProfileType } from 'types/profile';
 import { getProfileManagerById } from '@accesslayer/profile-manager/read';
 import { isAuthGrantChallengeValidForDID } from '@accesslayer/auth-grant/read';
+import {
+    completeDelegateGrantAudit,
+    createDelegateGrantAudit,
+} from '@accesslayer/delegate-grant-audit/create';
 import { AUTH_GRANT_FULL_ACCESS_SCOPE, AUTH_GRANT_NO_ACCESS_SCOPE } from 'src/constants/auth-grant';
 import { userHasRequiredScopes } from '@helpers/auth-grant.helpers';
 import { getContactMethodById } from '@accesslayer/contact-method/read';
 import { VC } from '@learncard/types';
 import { CONTACT_METHOD_SESSION_PREFIX } from '@helpers/contact-method.helpers';
+import {
+    readDelegatePresentation,
+    type DelegatePresentation,
+} from '@helpers/delegate-auth-presentation.helpers';
+import {
+    delegateAuditRecord,
+    delegateResultRef,
+    isDelegateUser,
+    resolveDelegateRequest,
+} from '@helpers/delegate-auth-request.helpers';
+import {
+    getRecognitionDraftTemplateIds,
+    getRecognitionSessionDesignScope,
+    isRecognitionAuthorScope,
+    RECOGNITION_AUTHOR_GRANT_PREFIX,
+    RECOGNITION_DRAFT_GRANT_PREFIX,
+    RECOGNITION_SESSION_DESIGN_GRANT_PREFIX,
+    RECOGNITION_STAGING_OPT_IN_SESSION_DESIGN_GRANT_PREFIX,
+} from 'src/recognition/grants';
+import { verifyRecognitionFridayRun } from 'src/recognition/fridayRun';
+import {
+    RECOGNITION_BROKER_PREFIX,
+    RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX,
+    resolveRecognitionBrokerGrant,
+} from 'src/recognition/oauth/bindings';
+import {
+    RECOGNITION_SESSION_BROKER_PREFIX,
+    readRecognitionSessionBrokerSubject,
+} from 'src/recognition/oauth/sessionDesignBroker';
+import {
+    readRecognitionPersonalSendAssertion,
+    RECOGNITION_PERSONAL_SEND_HEADER,
+    type RecognitionPersonalSendAssertion,
+} from 'src/recognition/oauth/personalSendBroker';
+import {
+    getConfiguredSessionDesignGrantId,
+    readSessionDesignGrant,
+} from 'src/recognition/sessionDesignPolicy';
 
 export type DidAuthVP = {
     iss: string;
@@ -46,16 +97,43 @@ export type DidAuthVP = {
 };
 
 export type Context = {
+    /** Server-provided request ID, never derived from a client header. */
+    requestId?: string;
+    sendAuthFailure?: SendDenialReason;
     user?: {
         did: string;
         isChallengeValid: boolean;
+        /** The VP holder equals the signing identity after JWS verification. */
+        isHolderVerified?: boolean;
         scope?: string;
         isAuthGrant?: boolean;
         actAsPolicy?: string;
         onBehalfOf?: string;
+        /**
+         * Set only by the delegate boundary: the request is made by `actorDid` under the grant
+         * `grantId` and runs as that grant's owner profile.
+         */
+        delegate?: { actorDid: string; grantId: string; ownerProfileId: string };
     };
+    recognitionDraftGrant?: {
+        id: string;
+        profileId: string;
+        templateIds: ReadonlySet<string>;
+        subject?: string;
+    };
+    recognitionFridayRunHeaders?: readonly unknown[];
+    /** A draft grant alone never authorizes automatic Friday approvals. */
+    recognitionFridayRunVerified?: boolean;
+    recognitionAuthorGrant?: { id: string; profileId: string };
+    recognitionSessionDesignGrant?: { id: string; profileId: string; learnerDid?: string };
+    recognitionPersonalSend?: RecognitionPersonalSendAssertion;
     actAs?: string;
     contactMethod?: ContactMethodType;
+    /**
+     * Set only for a bearer token that carries the delegate challenge prefix, with the
+     * presentation only when the token verifies. Such a request never has `user`.
+     */
+    delegateRequest?: { presentation?: DelegatePresentation };
     domain: string;
     tenant: ResolvedTenant;
     _guardianApprovalToken?: string;
@@ -72,6 +150,15 @@ export type RequiredScope = { requiredScope?: string };
 
 export type RouteMetadata = OpenApiMeta & RequiredScope;
 
+/**
+ * HCP routes throw a TRPCError carrying the HCP Core error (`{ type, detail }`,
+ * Draft 3 §5.5) as `hcp`; it is surfaced as `data.hcp`. Other routes are unchanged.
+ */
+const hcpErrorData = (error: TRPCError): { hcp?: { type: string; detail: string } } =>
+    'hcp' in error && typeof error.hcp === 'object' && error.hcp !== null
+        ? { hcp: error.hcp as { type: string; detail: string } }
+        : {};
+
 export const t = initTRPC
     .context<Context>()
     .meta<RouteMetadata>()
@@ -80,9 +167,22 @@ export const t = initTRPC
             input: RegExpTransformer,
             output: { serialize: o => o, deserialize: o => o },
         },
+        errorFormatter: ({ shape, error }) => ({
+            ...shape,
+            data: {
+                ...shape.data,
+                reason:
+                    error.cause &&
+                    'code' in error.cause &&
+                    error.cause.code === CONTRACT_APPROVAL_REQUIRED
+                        ? CONTRACT_APPROVAL_REQUIRED
+                        : undefined,
+                ...hcpErrorData(error),
+            },
+        }),
     });
 
-export const createContext = async (
+const createContextInternal = async (
     options:
         | CreateAWSLambdaContextOptions<APIGatewayProxyEventV2>
         | CreateFastifyContextOptions
@@ -91,7 +191,7 @@ export const createContext = async (
 ): Promise<Context> => {
     const event = 'event' in options ? options.event : options.req;
     const headerEntries =
-        'get' in event.headers
+        event.headers instanceof Map
             ? Array.from(event.headers as Map<string, string>)
             : Object.entries(event.headers);
     const rawActAs = headerEntries.find(
@@ -99,11 +199,11 @@ export const createContext = async (
     )?.[1];
     const actAs = Array.isArray(rawActAs) ? rawActAs.join(',') : rawActAs;
     const authHeader =
-        'get' in event.headers
+        event.headers instanceof Map
             ? (event.headers as Map<string, string>).get('authorization')
             : event.headers.authorization;
     const _guardianApprovalToken =
-        'get' in event.headers
+        event.headers instanceof Map
             ? (event.headers as Map<string, string>).get('x-guardian-approval')
             : (event.headers as Record<string, string | undefined>)['x-guardian-approval'];
     const domainName = 'requestContext' in event ? event.requestContext.domainName : '';
@@ -126,7 +226,7 @@ export const createContext = async (
     const rawHeaders =
         'event' in options
             ? (options.event.headers as Record<string, string | undefined>)
-            : 'get' in event.headers
+            : event.headers instanceof Map
               ? Object.fromEntries(event.headers as Map<string, string>)
               : (event.headers as Record<string, string | string[] | undefined>);
 
@@ -134,10 +234,71 @@ export const createContext = async (
         rawHeaders as Record<string, string | string[] | undefined>
     );
 
+    const personalSendHeaders = headerEntries.filter(
+        ([name]) => name.toLowerCase() === RECOGNITION_PERSONAL_SEND_HEADER
+    );
+    if (personalSendHeaders.length) {
+        const context = { domain, tenant, sourceIp };
+        if (personalSendHeaders.length !== 1 || authHeader || actAs) return context;
+        const recognitionPersonalSend = readRecognitionPersonalSendAssertion(
+            personalSendHeaders[0]?.[1]
+        );
+        return { ...context, recognitionPersonalSend };
+    }
+
     if (authHeader && authHeader.split(' ').length === 2) {
         const [scheme, jwt] = authHeader.split(' ');
 
         if (scheme === 'Bearer' && jwt) {
+            if (jwt.startsWith(RECOGNITION_SESSION_BROKER_PREFIX)) {
+                const context = { domain, tenant, sourceIp };
+                const grantId = getConfiguredSessionDesignGrantId();
+                const expectedGrant = headerEntries.find(
+                    ([name]) =>
+                        name.toLowerCase() === RECOGNITION_SESSION_DESIGN_GRANT_HEADER.toLowerCase()
+                )?.[1];
+                if (actAs || !grantId || expectedGrant !== grantId) return context;
+                const { RECOGNITION_PILOT_CLIENT_ID: clientId } =
+                    getRecognitionOAuthRuntimeEnvironment();
+                if (!clientId) return context;
+                const learnerDid = readRecognitionSessionBrokerSubject(jwt, grantId, clientId);
+                if (!learnerDid) return context;
+                const grant = await readSessionDesignGrant(grantId, learnerDid);
+                if (grant?.mode !== 'staging-opt-in') return context;
+                return {
+                    ...context,
+                    recognitionSessionDesignGrant: {
+                        id: grant.id,
+                        profileId: grant.provider.profileId,
+                        learnerDid,
+                    },
+                };
+            }
+
+            if (jwt.startsWith(RECOGNITION_BROKER_PREFIX)) {
+                const expectedGrant = headerEntries.find(
+                    ([name]) => name.toLowerCase() === RECOGNITION_DRAFT_GRANT_HEADER.toLowerCase()
+                )?.[1];
+                const recognitionDraftGrant = actAs
+                    ? undefined
+                    : await resolveRecognitionBrokerGrant(jwt, domain, expectedGrant);
+                return { domain, tenant, sourceIp, recognitionDraftGrant };
+            }
+
+            // The delegate prefix decides, valid or not. A delegate token is
+            // never resolved through the legacy grant check or the cached-challenge check below,
+            // a refused one has nothing to fall back to, and no per-user input is carried along.
+            const delegate = await readDelegatePresentation(jwt);
+
+            if (delegate.isDelegateToken) {
+                return {
+                    delegateRequest: { presentation: delegate.presentation },
+                    domain,
+                    tenant,
+                    sourceIp,
+                };
+            }
+
             const learnCard = await getEmptyLearnCard();
 
             const result = await learnCard.invoke.verifyPresentation(jwt, { proofFormat: 'jwt' });
@@ -149,8 +310,12 @@ export const createContext = async (
             ) {
                 const decodedJwt = jwtDecode<DidAuthVP>(jwt);
 
-                const did = decodedJwt.vp.holder;
+                const did = decodedJwt.vp?.holder;
                 const challenge = decodedJwt.nonce;
+                if (typeof did !== 'string' || !did) return { domain, tenant, sourceIp };
+
+                // DIDKit verifies the JWT issuer and can replace the embedded VP holder with it.
+                const isHolderVerified = decodedJwt.iss === did;
 
                 if (!challenge)
                     return {
@@ -165,6 +330,92 @@ export const createContext = async (
                 let scope = AUTH_GRANT_FULL_ACCESS_SCOPE;
                 let isAuthGrant = false;
                 let actAsPolicy: string | undefined;
+
+                if (typeof challenge !== 'string') return { domain, tenant, sourceIp };
+
+                // These grants are usable exclusively through their Recognition OAuth boundaries.
+                if (
+                    challenge.startsWith(RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX) ||
+                    challenge.startsWith(RECOGNITION_STAGING_OPT_IN_SESSION_DESIGN_GRANT_PREFIX)
+                ) {
+                    return { domain, tenant, sourceIp };
+                }
+
+                // A Recognition nonce stays on this path even if its grant was revoked or expired.
+                const isRecognitionAuthor = challenge.startsWith(RECOGNITION_AUTHOR_GRANT_PREFIX);
+                const isSessionDesign = challenge.startsWith(
+                    RECOGNITION_SESSION_DESIGN_GRANT_PREFIX
+                );
+                if (
+                    isRecognitionAuthor ||
+                    isSessionDesign ||
+                    challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX)
+                ) {
+                    const context = { domain, tenant, sourceIp };
+                    if (!isHolderVerified || actAs) return context;
+
+                    const grant = await isAuthGrantChallengeValidForDID(challenge, did);
+                    const grantHeader = isRecognitionAuthor
+                        ? RECOGNITION_AUTHOR_GRANT_HEADER
+                        : isSessionDesign
+                          ? RECOGNITION_SESSION_DESIGN_GRANT_HEADER
+                          : RECOGNITION_DRAFT_GRANT_HEADER;
+                    // Recognition MCP sets this header. Direct Brain clients may use the grant token alone.
+                    const expectedGrantId = headerEntries.find(
+                        ([name]) => name.toLowerCase() === grantHeader.toLowerCase()
+                    )?.[1];
+                    if (
+                        !grant.isChallengeValid ||
+                        !grant.id ||
+                        !grant.profileId ||
+                        (expectedGrantId !== undefined && expectedGrantId !== grant.id) ||
+                        grant.actAs ||
+                        did !== getDidWeb(domain, grant.profileId)
+                    ) {
+                        return context;
+                    }
+
+                    // Legacy procedures require ctx.user. Recognition grants use a separate context.
+                    if (isSessionDesign) {
+                        return getRecognitionSessionDesignScope(grant.scope)
+                            ? {
+                                  ...context,
+                                  recognitionSessionDesignGrant: {
+                                      id: grant.id,
+                                      profileId: grant.profileId,
+                                  },
+                              }
+                            : context;
+                    }
+                    if (isRecognitionAuthor) {
+                        return isRecognitionAuthorScope(grant.scope)
+                            ? {
+                                  ...context,
+                                  recognitionAuthorGrant: {
+                                      id: grant.id,
+                                      profileId: grant.profileId,
+                                  },
+                              }
+                            : context;
+                    }
+                    const templateIds = getRecognitionDraftTemplateIds(grant.scope);
+                    if (!templateIds) return context;
+
+                    const runHeaders = headerEntries
+                        .filter(([name]) => name.toLowerCase() === RECOGNITION_FRIDAY_RUN_HEADER)
+                        .map(([, value]) => value);
+                    return {
+                        ...context,
+                        recognitionDraftGrant: {
+                            id: grant.id,
+                            profileId: grant.profileId,
+                            templateIds,
+                        },
+                        ...(runHeaders.length && {
+                            recognitionFridayRunHeaders: runHeaders,
+                        }),
+                    };
+                }
 
                 // If the user is using a provisional auth token for a contact method:
                 if (challenge?.includes(CONTACT_METHOD_SESSION_PREFIX)) {
@@ -202,10 +453,17 @@ export const createContext = async (
                     scope = AUTH_GRANT_FULL_ACCESS_SCOPE;
                 }
 
-                Sentry.setUser({ id: did });
+                if (isChallengeValid && isHolderVerified) Sentry.setUser({ id: did });
 
                 return {
-                    user: { did, isChallengeValid, scope, isAuthGrant, actAsPolicy },
+                    user: {
+                        did,
+                        isChallengeValid,
+                        isHolderVerified,
+                        scope,
+                        isAuthGrant,
+                        actAsPolicy,
+                    },
                     actAs,
                     domain,
                     tenant,
@@ -213,10 +471,65 @@ export const createContext = async (
                     sourceIp,
                 };
             }
+            return {
+                domain,
+                tenant,
+                _guardianApprovalToken,
+                sourceIp,
+                actAs,
+                sendAuthFailure: 'invalid_presentation',
+            };
         }
     }
 
     return { domain, tenant, _guardianApprovalToken, sourceIp, actAs };
+};
+
+/** Preserve trusted transport correlation independently of authentication outcome. */
+export const createContext = async (
+    options: Parameters<typeof createContextInternal>[0]
+): Promise<Context> => {
+    const event = 'event' in options ? options.event : options.req;
+    const requestId =
+        'requestContext' in event
+            ? event.requestContext.requestId
+            : (event as { lcRequestId?: string }).lcRequestId;
+    try {
+        const context = await createContextInternal(options);
+        const headers = event.headers;
+        const authorization =
+            headers instanceof Map
+                ? (headers as Map<string, string>).get('authorization')
+                : (headers as Record<string, string | undefined>).authorization;
+        return {
+            ...context,
+            ...(requestId !== undefined && { requestId }),
+            ...(!context.user &&
+                authorization && {
+                    sendAuthFailure: context.sendAuthFailure ?? ('authentication_failed' as const),
+                }),
+        };
+    } catch (error) {
+        // Context creation can fail before the tRPC error handler runs. Do not
+        // include exception text: SDK errors can contain request data.
+        const operationPath =
+            'rawPath' in event
+                ? event.rawPath
+                : 'url' in event
+                  ? event.url?.split('?')[0]
+                  : undefined;
+        const sendInTrpcBatch =
+            operationPath?.startsWith('/trpc/') &&
+            operationPath
+                .slice('/trpc/'.length)
+                .replace(/%2c/gi, ',')
+                .split(',')
+                .includes('boost.send');
+        if (operationPath === '/api/send' || operationPath === '/send' || sendInTrpcBatch) {
+            logSendDenial({ reason: 'context_error', requestId });
+        }
+        throw error;
+    }
 };
 
 const sentryTransactionNameMiddleware = t.middleware(({ ctx, next, path }) => {
@@ -275,8 +588,80 @@ const enforceShareLinkRequestByteBound = t.middleware(async ({ ctx, next, getRaw
     return next({ ctx });
 });
 
-export const openRoute = t.procedure
+/** The one answer to every refused delegate request: a caller must not learn why. */
+export const DELEGATE_REQUEST_REFUSED_MESSAGE = 'Delegate token not accepted';
+
+/**
+ * A request that carries a delegate token is refused on every procedure, except that a valid
+ * delegate reaches the routes of `DELEGATE_ROUTE_ALLOWLIST` as the owner profile of its grant.
+ * Composed into the one base every procedure starts from, so it runs before input parsing and
+ * before any handler, and a route added later is closed to delegates by default.
+ */
+const enforceDelegateBoundary = t.middleware(async ({ ctx, next, path, meta }) => {
+    if (!ctx.delegateRequest) return next();
+
+    const requiredScope: unknown = meta?.requiredScope;
+    const resolution = await resolveDelegateRequest({
+        presentation: ctx.delegateRequest.presentation,
+        path,
+        requiredScope,
+    });
+
+    if (!resolution.allowed) {
+        // Recorded only when a stored grant was found and its own delegate key signed the token.
+        // Best effort: the refusal is the same fixed answer whether or not its record could be
+        // written.
+        if (resolution.attribution) {
+            try {
+                await createDelegateGrantAudit(
+                    delegateAuditRecord({ ...resolution.attribution, path, requiredScope })
+                );
+            } catch (error) {
+                console.error('A refused delegate request was not recorded', error);
+            }
+        }
+
+        if (path === 'boost.send')
+            logSendDenial({ reason: 'delegate_denied', status: 401, requestId: ctx.requestId });
+        throw new TRPCError({ code: 'UNAUTHORIZED', message: DELEGATE_REQUEST_REFUSED_MESSAGE });
+    }
+
+    const { user } = resolution;
+
+    // No delegated issuance without its record: written before the handler runs, and an error
+    // here propagates, so the handler does not run.
+    const auditId = await createDelegateGrantAudit(
+        delegateAuditRecord({ ...user.delegate, path, requiredScope })
+    );
+
+    // Typed as the plain context: `user` stays optional for every procedure built on this base.
+    const delegated: Context = { ...ctx, user, delegateRequest: undefined };
+
+    const result = await next({ ctx: delegated });
+
+    // Best effort: the handler has answered, and a record without an outcome reads "not known".
+    try {
+        await completeDelegateGrantAudit(
+            auditId,
+            result.ok ? 'succeeded' : 'failed',
+            result.ok ? delegateResultRef(path, result.data) : undefined
+        );
+    } catch (error) {
+        console.error('The outcome of a delegated request was not recorded', error);
+    }
+
+    return result;
+});
+
+/** Every procedure chain starts here, never from `t.procedure`. */
+const baseProcedure = t.procedure.use(enforceDelegateBoundary);
+
+export const openRoute = baseProcedure
     .use(t.middleware(sentryInputCaptureMiddleware))
+    .use(sentryTransactionNameMiddleware);
+
+const openRouteWithPrivateInput = baseProcedure
+    .use(t.middleware(sentryNoInputCaptureMiddleware))
     .use(sentryTransactionNameMiddleware);
 
 /**
@@ -290,7 +675,15 @@ export const PUBLIC_SHARE_LINK_ROUTE_PREFIX = 'publicShareLinks.';
 export const publicShareLinkCacheControlHeaders = (
     paths: readonly string[] | undefined
 ): Record<string, string> =>
-    (paths ?? []).some(path => path.startsWith(PUBLIC_SHARE_LINK_ROUTE_PREFIX))
+    (paths ?? []).some(
+        path =>
+            path.startsWith(PUBLIC_SHARE_LINK_ROUTE_PREFIX) ||
+            path.startsWith('recognitionPersonalSend.') ||
+            path.startsWith('readableDelivery.') ||
+            path === 'recognitionOAuth.openPersonalEmailProposal' ||
+            path === 'recognitionOAuth.confirmPersonalEmailProposal' ||
+            path === 'campaigns.unsubscribe'
+    )
         ? { 'Cache-Control': 'private, no-store' }
         : {};
 
@@ -302,10 +695,9 @@ export const publicShareLinkCacheControlHeaders = (
  * unauthenticated or failing — can capture the payload, and it enforces the
  * complete-request byte bound before input parsing.
  */
-export const openRouteWithoutInputCapture = t.procedure
-    .use(t.middleware(sentryNoInputCaptureMiddleware))
-    .use(sentryTransactionNameMiddleware)
-    .use(enforceShareLinkRequestByteBound);
+export const openRouteWithoutInputCapture = openRouteWithPrivateInput.use(
+    enforceShareLinkRequestByteBound
+);
 
 export const resolveProfileFromContextDid = async (
     didFromContext: string | undefined,
@@ -393,23 +785,54 @@ const resolveActAs = async (
         });
     }
 
-    Sentry.setUser({ id: target.profileId, username: target.displayName });
+    if (user.isHolderVerified) Sentry.setUser({ id: target.profileId });
     return { ...user, profile: target, did: target.did, onBehalfOf: profile.profileId };
 };
 
 const withDid = (base: typeof openRoute) =>
-    base.use(async ({ ctx, next }) => {
+    base.use(async ({ ctx, next, path }) => {
         if (!ctx.user?.did) {
+            if (path === 'boost.send')
+                logSendDenial({
+                    reason: ctx.sendAuthFailure ?? 'missing_bearer',
+                    status: 401,
+                    requestId: ctx.requestId,
+                });
             throw new TRPCError({ code: 'UNAUTHORIZED' });
         }
 
+        // The owner comes from the stored grant, never from a lookup by DID or from the act-as
+        // header, and no manager relationship is consulted.
+        if (isDelegateUser(ctx.user)) return next({ ctx: { ...ctx, user: ctx.user } });
+
         const profile = await resolveProfileFromContextDid(ctx.user.did, ctx.domain);
 
-        if (profile) Sentry.setUser({ id: profile.profileId, username: profile.displayName });
+        if (profile && ctx.user.isChallengeValid && ctx.user.isHolderVerified)
+            Sentry.setUser({ id: profile.profileId });
 
-        const user = ctx.user.isChallengeValid
-            ? await resolveActAs({ ...ctx.user, profile }, ctx.actAs, ctx.domain)
-            : { ...ctx.user, profile };
+        let user;
+        try {
+            user = ctx.user.isChallengeValid
+                ? await resolveActAs({ ...ctx.user, profile }, ctx.actAs, ctx.domain)
+                : { ...ctx.user, profile };
+        } catch (error) {
+            if (
+                path === 'boost.send' &&
+                error instanceof TRPCError &&
+                (error.code === 'BAD_REQUEST' ||
+                    error.code === 'NOT_FOUND' ||
+                    error.code === 'FORBIDDEN')
+            ) {
+                logSendDenial({
+                    reason: 'act_as_denied',
+                    status:
+                        error.code === 'BAD_REQUEST' ? 400 : error.code === 'NOT_FOUND' ? 404 : 403,
+                    requestId: ctx.requestId,
+                    profileId: ctx.user.isHolderVerified ? profile?.profileId : undefined,
+                });
+            }
+            throw error;
+        }
 
         return next({ ctx: { ...ctx, user } });
     });
@@ -417,17 +840,25 @@ const withDid = (base: typeof openRoute) =>
 export const didRoute = withDid(openRoute);
 
 const withChallenge = (base: typeof didRoute) =>
-    base.use(({ ctx, next }) => {
-        if (!ctx.user?.isChallengeValid) throw new TRPCError({ code: 'UNAUTHORIZED' });
+    base.use(({ ctx, next, path }) => {
+        if (!ctx.user?.isChallengeValid) {
+            if (path === 'boost.send')
+                logSendDenial({
+                    reason: 'invalid_challenge',
+                    status: 401,
+                    requestId: ctx.requestId,
+                });
+            throw new TRPCError({ code: 'UNAUTHORIZED' });
+        }
 
         return next({ ctx: { ...ctx, user: ctx.user } });
     });
 
 export const didAndChallengeRoute = withChallenge(didRoute);
 
-export const scopedRoute = didAndChallengeRoute.use(({ ctx, next, meta }) => {
+const requireMetaScope = t.middleware(({ ctx, next, meta, path }) => {
     if (!meta?.requiredScope) {
-        return next({ ctx });
+        return next();
     }
 
     const userScope = ctx.user?.scope || AUTH_GRANT_NO_ACCESS_SCOPE;
@@ -435,14 +866,18 @@ export const scopedRoute = didAndChallengeRoute.use(({ ctx, next, meta }) => {
     const hasRequiredScope = userHasRequiredScopes(userScope, meta.requiredScope);
 
     if (!hasRequiredScope) {
+        if (path === 'boost.send')
+            logSendDenial({ reason: 'missing_scope', status: 401, requestId: ctx.requestId });
         throw new TRPCError({
             code: 'UNAUTHORIZED',
             message: `This operation requires ${meta.requiredScope} scope`,
         });
     }
 
-    return next({ ctx });
+    return next();
 });
+
+export const scopedRoute = didAndChallengeRoute.use(requireMetaScope);
 
 export const openProfileRoute = didRoute.use(async ({ ctx, next }) => {
     const { profile } = ctx.user;
@@ -458,10 +893,12 @@ export const openProfileRoute = didRoute.use(async ({ ctx, next }) => {
 });
 
 const withProfile = (base: typeof didAndChallengeRoute) =>
-    base.use(async ({ ctx, next, meta }) => {
+    base.use(async ({ ctx, next, meta, path }) => {
         const { profile } = ctx.user;
 
         if (!profile) {
+            if (path === 'boost.send')
+                logSendDenial({ reason: 'missing_profile', status: 404, requestId: ctx.requestId });
             throw new TRPCError({
                 code: 'NOT_FOUND',
                 message: 'Profile not found. Please make a profile!',
@@ -477,6 +914,13 @@ const withProfile = (base: typeof didAndChallengeRoute) =>
         const hasRequiredScope = userHasRequiredScopes(userScope, meta.requiredScope);
 
         if (!hasRequiredScope) {
+            if (path === 'boost.send')
+                logSendDenial({
+                    reason: 'missing_scope',
+                    status: 401,
+                    requestId: ctx.requestId,
+                    profileId: ctx.user.isHolderVerified ? profile.profileId : undefined,
+                });
             throw new TRPCError({
                 code: 'UNAUTHORIZED',
                 message: `This operation requires ${meta.requiredScope} scope`,
@@ -492,6 +936,57 @@ export const profileRoute = withProfile(didAndChallengeRoute);
 export const didRouteWithoutInputCapture = withDid(openRouteWithoutInputCapture);
 export const didAndChallengeRouteWithoutInputCapture = withChallenge(didRouteWithoutInputCapture);
 export const profileRouteWithoutInputCapture = withProfile(didAndChallengeRouteWithoutInputCapture);
+
+/**
+ * DID + challenge auth on a base that never attaches RPC input to Sentry, without the
+ * share-link byte bound. For private payloads whose callers may have no profile.
+ */
+const privateDidAndChallengeRoute = withChallenge(withDid(openRouteWithPrivateInput));
+
+export const recognitionDraftRoute = openRouteWithPrivateInput.use(
+    async ({ ctx, next, path, getRawInput }) => {
+        const { recognitionDraftGrant, recognitionFridayRunHeaders } = ctx;
+        if (!recognitionDraftGrant || ctx.recognitionFridayRunVerified === false) {
+            throw new TRPCError({ code: 'UNAUTHORIZED' });
+        }
+
+        if (recognitionFridayRunHeaders) {
+            if (
+                recognitionFridayRunHeaders.length !== 1 ||
+                !verifyRecognitionFridayRun(
+                    recognitionFridayRunHeaders[0],
+                    recognitionDraftGrant.id,
+                    path,
+                    await getRawInput()
+                )
+            ) {
+                throw new TRPCError({ code: 'UNAUTHORIZED' });
+            }
+            return next({ ctx: { recognitionDraftGrant, recognitionFridayRunVerified: true } });
+        }
+
+        return next({ ctx: { recognitionDraftGrant } });
+    }
+);
+
+export const recognitionAuthorRoute = openRouteWithPrivateInput.use(async ({ ctx, next }) => {
+    if (!ctx.recognitionAuthorGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
+
+    return next({ ctx: { recognitionAuthorGrant: ctx.recognitionAuthorGrant } });
+});
+
+export const recognitionSessionDesignRoute = openRouteWithPrivateInput.use(
+    async ({ ctx, next }) => {
+        if (!ctx.recognitionSessionDesignGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
+        return next({ ctx: { recognitionSessionDesignGrant: ctx.recognitionSessionDesignGrant } });
+    }
+);
+
+/** `privateDidAndChallengeRoute` that also enforces `meta.requiredScope` for API tokens. */
+export const privateScopedRoute = privateDidAndChallengeRoute.use(requireMetaScope);
+
+/** Credential payloads need the same privacy/auth chain, not the share-link byte limit. */
+export const credentialProfileRoute = withProfile(privateDidAndChallengeRoute);
 
 export const openProfileManagerRoute = openRoute.use(async ({ ctx, next }) => {
     if (!ctx.user?.did) throw new TRPCError({ code: 'UNAUTHORIZED' });
@@ -552,8 +1047,18 @@ export type GuardianApprovalToken = {
 const GUARDIAN_APPROVAL_MAX_TTL_SECONDS = 5 * 60;
 const GUARDIAN_APPROVAL_CLOCK_SKEW_SECONDS = 60;
 
-export const guardianGatedRoute = profileRoute.use(async ({ ctx, next }) => {
-    const { profile } = ctx.user;
+/**
+ * Whether the caller is a guardian-managed child and, if so, which guardian approved this
+ * request (the signed `x-guardian-approval` presentation). Shared by `guardianGatedRoute`
+ * and by routes that cannot be built on it.
+ */
+export const resolveGuardianContext = async (
+    ctx: { domain: string; _guardianApprovalToken?: string },
+    profile: Pick<ProfileType, 'profileId' | 'isServiceProfile' | 'type'>
+): Promise<{
+    isChildAccount: boolean;
+    guardianIdentity: { profileId: string; did: string } | undefined;
+}> => {
     const guardianApprovalToken = ctx._guardianApprovalToken;
     // Service profiles (orgs) are managed for admin purposes, not guardianship.
     const isChildAccount =
@@ -633,6 +1138,13 @@ export const guardianGatedRoute = profileRoute.use(async ({ ctx, next }) => {
             console.warn('guardian_approval: malformed_or_unverifiable');
         }
     }
+
+    return { isChildAccount, guardianIdentity };
+};
+
+export const guardianGatedRoute = profileRoute.use(async ({ ctx, next }) => {
+    const { profile } = ctx.user;
+    const { isChildAccount, guardianIdentity } = await resolveGuardianContext(ctx, profile);
 
     return next({
         ctx: {

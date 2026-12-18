@@ -29,8 +29,10 @@ import type {
     DidAuthVpSigner,
     EscrowAttestationPolicy,
     EscrowHoldStatus,
+    EscrowPinAttemptContext,
     EscrowRecoveryStart,
     EscrowEnrollmentState,
+    RevokeOtherDevicesResult,
 } from './types';
 import {
     EscrowPinLockedError,
@@ -38,11 +40,19 @@ import {
     EscrowPinThrottledError,
     EscrowHoldRestartThrottledError,
     EscrowPinUnavailableError,
+    PinSignInStaleError,
 } from './types';
 import {
+    ESCROW_CONFIRM_THROTTLED_MESSAGE,
+    ESCROW_CONFIRM_WRONG_PIN_MESSAGE,
+    ESCROW_PIN_CHANGE_REQUIRED_MESSAGE,
     ESCROW_PIN_LOCKED_MESSAGE,
+    ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE,
+    EscrowSharedContactError,
     ESCROW_PIN_MISMATCH_PATTERN,
     ESCROW_PIN_UNAVAILABLE_MESSAGE,
+    type ArchivedKeyLookup,
+    PinChangeRequiredError,
     type EscrowRecoveryExpectations,
 } from '@learncard/types';
 import {
@@ -51,7 +61,12 @@ import {
     derivePinProof,
     ESCROW_PIN_MAX_ATTEMPTS,
 } from './escrow-pin';
-import { encryptEscrowBlob, generateEscrowKeyPair, openEscrowRelease } from './escrow-crypto';
+import {
+    canonicalEscrowEmailBrand,
+    encryptEscrowBlob,
+    generateEscrowKeyPair,
+    openEscrowRelease,
+} from './escrow-crypto';
 import { verifyEnclaveAttestation } from './escrow-attestation';
 import {
     createEscrowEnrollmentIntent,
@@ -62,10 +77,12 @@ import {
     verifyEscrowCodeDelivery,
     verifyEscrowHoldConfirmation,
     escrowAuthorityMeasurements,
+    type EscrowEnrollmentActionInput,
     type EscrowHoldRecordLike,
 } from './escrow-authority';
+import { getEscrowBlobIdentity } from './escrow-enrollment-intent';
 import type { VerifiedEnclaveIdentity, EscrowAuthorityState } from './escrow-authority.types';
-import { EscrowEvidenceError } from './escrow-authority.types';
+import { ESCROW_AUTHORITY_TENANT_PATTERN, EscrowEvidenceError } from './escrow-authority.types';
 import type { EscrowEnvelope } from './escrow-crypto';
 import type { EmailRelayBranding } from './email-relay-crypto';
 
@@ -108,6 +125,16 @@ const SSS_DB_NAME = 'lcb-sss-keys';
 const DEFAULT_DEVICE_SHARE_ID = 'sss-device-share';
 const MAX_RECONCILIATION_HISTORY = 5;
 
+/**
+ * OFF by default. Every input to the uncarryable-PIN inference (recovery methods,
+ * share version, PIN state) comes from lca-api, so a compromised API could forge it
+ * for a healthy PIN account and have the client sign away the PIN path (Custard7's
+ * PR #1815 review). With it off the strategy returns `pin-reset-required` and the
+ * app asks the user to set a new PIN. Enabling it needs an independently trustworthy
+ * recovery signal and security sign-off: POST_RECOVERY_ESCROW_REPAIR_DESIGN.md, Q1.
+ */
+export const DEFAULT_AUTO_CLEAR_UNCARRYABLE_PIN = false;
+
 export interface SSSStorageFunctions {
     storeDeviceShare: (share: string, id?: string) => Promise<void>;
     getDeviceShare: (id?: string) => Promise<string | null>;
@@ -120,10 +147,55 @@ export interface SSSStorageFunctions {
 
 export interface SSSStrategyConfig {
     /** Enable automatic enrollment under an explicit enclave trust policy. */
-    escrow?: { enabled: boolean; attestation: EscrowAttestationPolicy };
+    escrow?: {
+        enabled: boolean;
+        attestation: EscrowAttestationPolicy;
+        /**
+         * The escrow authority's tenant label: the enclave's measured
+         * `ESCROW_AUTHORITY_TENANT`, which it signs into every authority record and
+         * requires in every signed enrollment intent. Used for everything the
+         * enclave verifies (intent tenant, authority state, hold, code-delivery and
+         * persisted recovery expectations). Everything else (X-Tenant-Id, email
+         * branding, same-tenant guards) keeps using {@link SSSStrategyConfig.tenantId}.
+         *
+         * Defaults to `tenantId` (then `'learncard'`). Set it explicitly when this app
+         * shares another tenant's single-tenant enclave, e.g. VetPass on LearnCard's
+         * (`'learncard'`). Must match `/^[A-Za-z0-9_-]{1,128}$/`.
+         */
+        authorityTenant?: string;
+        /**
+         * Display name sealed into the escrow blob for enclave-sent emails
+         * (D21, `recoveryBrand`), e.g. `'VetPass'`. Sealed only when the
+         * recovery email and language are (nitro enroll/replace), never on a
+         * carry. Unset: the enclave brands emails from its measured tenant label.
+         *
+         * Set only after every live enclave host runs the brand-aware image: an
+         * older image drops the field whenever it re-encrypts the blob.
+         * Must pass {@link canonicalEscrowEmailBrand} (ASCII letters, digits,
+         * space, `-`, `'`, `&`; 1-32 characters); `createSSSStrategy` throws
+         * otherwise.
+         */
+        emailBrand?: string;
+    };
 
     /** Report enrollment failures without logging recovery material. */
     onEscrowError?: (err: unknown) => void;
+
+    /**
+     * Nitro repair only: when the signed authority still has a PIN but lca-api holds
+     * no PIN to carry (an identity-recovery rebind deleted it), sign a PIN `clear`
+     * instead of a `carry` that lca-api would reject with PRECONDITION_FAILED.
+     * Defaults to {@link DEFAULT_AUTO_CLEAR_UNCARRYABLE_PIN} (off). Do not enable
+     * without security sign-off: POST_RECOVERY_ESCROW_REPAIR_DESIGN.md, open question Q1.
+     */
+    autoClearUncarryablePin?: boolean;
+
+    /**
+     * Called once after every committed automatic PIN clear
+     * ({@link SSSStrategyConfig.autoClearUncarryablePin}). Must not throw; defaults
+     * to a console warning. Never receives the DID, email or PIN material.
+     */
+    onEscrowPinAutoCleared?: (event: EscrowPinAutoClearedEvent) => void;
 
     /** Server URL for key share operations */
     serverUrl: string;
@@ -193,9 +265,21 @@ const describeHttpStatus = (response: Response): string =>
     response.statusText ? `${response.status} ${response.statusText}` : `${response.status}`;
 
 type EscrowEnrollmentResult =
-    | { enrolled: false; reason: 'disabled' | 'opted-out' }
+    | {
+          enrolled: false;
+          reason: 'disabled' | 'opted-out' | 'not-enrolled' | 'pin-reset-required' | 'no-contact';
+      }
     | { enrolled: true; changed: false }
-    | { enrolled: true; changed: true; shareVersion: number };
+    | { enrolled: true; changed: true; shareVersion: number; pinCleared?: 'automatic' };
+
+/** Telemetry for an automatic post-rebind PIN clear. Carries no DID, email or PIN data. */
+export interface EscrowPinAutoClearedEvent {
+    type: 'escrow.pin.auto_cleared';
+    /** Share version the PIN-free enrollment was committed at. */
+    shareVersion: number;
+    /** Share version the signed authority was still active at (pre-rebind). */
+    authorityShareVersion: number | null;
+}
 
 /** HTTP failure metadata without potentially sensitive server response text. */
 export class EscrowRequestError extends Error {
@@ -205,6 +289,18 @@ export class EscrowRequestError extends Error {
     ) {
         super('Escrow request failed');
         this.name = 'EscrowRequestError';
+    }
+}
+
+/** lca-api refused a write because escrow state changed after the caller's reads (409). */
+const isConflictRefusal = (error: unknown): boolean =>
+    error instanceof EscrowRequestError && error.status === 409;
+
+/** Independently generated splits can reuse a share's final-byte x-coordinate. */
+export class DuplicateShareCoordinateError extends Error {
+    constructor() {
+        super('Stored shares have the same coordinate and cannot be combined');
+        this.name = 'DuplicateShareCoordinateError';
     }
 }
 
@@ -986,6 +1082,23 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
         emailBranding,
         tenantId,
     } = config;
+    // Enclave-verified tenant (see SSSStrategyConfig.escrow.authorityTenant); never
+    // sent as X-Tenant-Id. Defaults keep LearnCard/Scouts behaviour unchanged.
+    const authorityTenant = config.escrow?.authorityTenant ?? tenantId ?? 'learncard';
+    if (config.escrow && !ESCROW_AUTHORITY_TENANT_PATTERN.test(authorityTenant))
+        throw new Error(
+            'Invalid escrow authority tenant: expected 1-128 letters, digits, "_" or "-".'
+        );
+    // D21: strict on write (the enclave and parsers are lenient on read), and
+    // canonicalized once here so every enrollment path seals the same value.
+    const emailBrand =
+        config.escrow?.emailBrand === undefined
+            ? undefined
+            : canonicalEscrowEmailBrand(config.escrow.emailBrand);
+    if (config.escrow?.emailBrand !== undefined && emailBrand === undefined)
+        throw new Error(
+            'Invalid escrow email brand: expected 1-32 ASCII letters, digits, spaces, "-", "\'" or "&", starting with a letter.'
+        );
     const storage = config.storage || defaultStorage;
     let storageGeneration = 0;
     const localWrites = new Set<Promise<void>>();
@@ -1065,6 +1178,13 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
               recoveryShare: string;
               authShare: string;
               rebindSessionToken: string;
+              /** Recovered from an existing escrow enrollment (hold or PIN), not another method. */
+              fromEscrow: boolean;
+              /**
+               * PIN sign-in awaiting a new login: completion only links that login
+               * (no re-split, no history or recovery-method change) at this version.
+               */
+              pinKeep?: { shareVersion: number; pinAttempts?: EscrowPinAttemptContext };
               rebind?: { shares: SSSShares; storageId: string | undefined; attempted: boolean };
           }
         | undefined;
@@ -1089,7 +1209,22 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
     // TODO(escrow): this cannot survive a reload; a cross-login guard needs the
     // server to expose a pending (unconfirmed) escrow record for the current version.
     let unenrolledRotation:
-        | { shares: SSSShares; shareVersion: number; primaryDid: string; clearPin?: boolean }
+        | {
+              shares: SSSShares;
+              shareVersion: number;
+              primaryDid: string;
+              clearPin?: boolean;
+              // A salt is public metadata, never retain the PIN or derived verifier.
+              confirmSource?: {
+                  salt: string;
+                  storageGeneration: number;
+                  shareVersion: number;
+                  authorityGeneration: string;
+                  pinGeneration: number;
+                  enrollmentEpoch: number;
+                  blobIdentity: string;
+              };
+          }
         | undefined;
 
     const escrowRequest = async <T>(
@@ -1118,6 +1253,16 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                         ? reason
                         : undefined
                 );
+            }
+            if (!pinAttempt && path === '/recover' && response.status === 412) {
+                const body: unknown = await response.json().catch(() => undefined);
+                if (
+                    body &&
+                    typeof body === 'object' &&
+                    'message' in body &&
+                    body.message === ESCROW_SHARED_SCHOOL_CONTACT_MESSAGE
+                )
+                    throw new EscrowSharedContactError();
             }
             if (!pinAttempt && path === '/recover' && response.status === 429) {
                 const body: unknown = await response.json().catch(() => undefined);
@@ -1177,6 +1322,29 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                     );
                 }
             }
+            // LC-2409 PIN confirm (`replace` + `keep`) on the enroll path: lca-api maps the
+            // enclave's PIN-match refusal to "Incorrect PIN." (no count: the confirm budget is
+            // lca-api's, not the enclave's), its confirm limits to "choose a new PIN" and its
+            // hourly confirm limit to "try again later".
+            if (
+                path === '' &&
+                (response.status === 403 || response.status === 412 || response.status === 429)
+            ) {
+                const body: unknown = await response.json().catch(() => undefined);
+                const message =
+                    body &&
+                    typeof body === 'object' &&
+                    'message' in body &&
+                    typeof body.message === 'string'
+                        ? body.message
+                        : undefined;
+                if (response.status === 403 && message === ESCROW_CONFIRM_WRONG_PIN_MESSAGE)
+                    throw new EscrowPinMismatchError(0);
+                if (response.status === 412 && message === ESCROW_PIN_CHANGE_REQUIRED_MESSAGE)
+                    throw new PinChangeRequiredError();
+                if (response.status === 429 && message === ESCROW_CONFIRM_THROTTLED_MESSAGE)
+                    throw new EscrowPinThrottledError();
+            }
             throw new EscrowRequestError(response.status);
         }
         try {
@@ -1231,7 +1399,7 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
         if (
             !expected ||
             expected.holdId !== holdId ||
-            expected.tenant !== (tenantId ?? 'learncard') ||
+            expected.tenant !== authorityTenant ||
             !expected.did ||
             !expected.clientEphemeralPublicKey ||
             !expected.blobHash ||
@@ -1299,7 +1467,7 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
         const result = await verifyEscrowAuthorityState(
             response,
             nonce,
-            tenantId ?? 'learncard',
+            authorityTenant,
             did,
             identity
         );
@@ -1312,7 +1480,8 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
         providerType: AuthProviderType,
         privateKey: string,
         primaryDid: string,
-        shares: SSSShares,
+        // Only the recovery share is sealed; a PIN sign-in re-set has no other share.
+        shares: Pick<SSSShares, 'recoveryShare'>,
         shareVersion: number,
         signDidAuthVp?: DidAuthVpSigner,
         verifiedKey?: VerifiedEnclaveIdentity,
@@ -1329,10 +1498,25 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
         // target blob whose plaintext already carries either field, since
         // the enclave always fills them in from the source blob instead.
         recoveryEmail = '',
-        recoveryLanguage = ''
+        recoveryLanguage = '',
+        // Same-PIN refresh after a PIN sign-in (E): the server writes only while the
+        // current PIN still shows exactly these charges.
+        expectedPinCharges?: { attemptsRemaining: number; wrongAttempts: number },
+        // LC-2409 confirm-current-PIN re-seal: the verifier of the typed PIN under the
+        // current salt. Sealed into the target blob with the intent's `confirm` input
+        // (`replace` + `keep`), and no `pinSalt` is sent; the enclave refuses the write
+        // unless it matches the current verifier. Nitro/authority mode only.
+        keepPinVerifier?: string,
+        // LC-2409 no-PIN contact re-seal: the caller checked "no PIN" on an earlier read,
+        // and this call clears the PIN (the forced rotation). Refused here, on the
+        // authority state the signed intent is built from (its expected enrollment version
+        // then fences the commit), if a PIN was set since, so the re-seal never clears one.
+        refuseExistingPin = false
     ): Promise<void> => {
         if (!config.escrow?.enabled) throw new Error('Escrow enrollment is disabled');
         if (!signDidAuthVp) throw new Error('DID proof signing is required for escrow enrollment');
+        if (keepPinVerifier !== undefined && (pinMaterial || clearPin))
+            throw new Error('A PIN confirm cannot also set or clear the PIN.');
         const identity = verifiedKey ?? (await fetchVerifiedEnclaveKey());
         assertCurrent();
         const { publicKey, keyId } = identity;
@@ -1348,6 +1532,18 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                       assertCurrent
                   )
                 : undefined;
+        if (refuseExistingPin && authority?.hasPin)
+            throw new Error('Enter your PIN to update the recovery contact.');
+        // lca-api cannot keep a PIN without a salt outside authority mode.
+        if (keepPinVerifier !== undefined && !authority)
+            throw new Error('Confirming a PIN needs verified automatic recovery.');
+        const actionInput: EscrowEnrollmentActionInput = pinMaterial
+            ? 'set'
+            : keepPinVerifier !== undefined
+              ? 'confirm'
+              : clearPin
+                ? 'clear'
+                : 'automatic';
         // P9.1 (attack C): calls the SAME `resolveEscrowEnrollmentAction` used
         // by `createEscrowEnrollmentIntent` below, so the blob PLAINTEXT built
         // here and the signed intent built later always agree on whether this
@@ -1355,18 +1551,23 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
         // plaintext carries a non-null recoveryEmail/recoveryLanguage.
         const bindsRecoveryContact =
             !authority ||
-            resolveEscrowEnrollmentAction(
-                authority,
-                pinMaterial ? 'set' : clearPin ? 'clear' : 'automatic'
-            ).bindsRecoveryContact;
+            resolveEscrowEnrollmentAction(authority, actionInput).bindsRecoveryContact;
+        const pinVerifier = pinMaterial?.pinVerifier ?? keepPinVerifier;
         const envelope = await encryptEscrowBlob(
             {
                 recoveryShare: shares.recoveryShare,
                 did: primaryDid,
                 shareVersion,
-                ...(pinMaterial ? { pinVerifier: pinMaterial.pinVerifier } : {}),
+                ...(pinVerifier !== undefined ? { pinVerifier } : {}),
+                // D21: the brand is sealed exactly when the contact is, so a
+                // carry (whose target the enclave refuses if it claims one)
+                // never sends it; the enclave inherits the source's brand.
                 ...(authority && recoveryEmail && bindsRecoveryContact
-                    ? { recoveryEmail, recoveryLanguage }
+                    ? {
+                          recoveryEmail,
+                          recoveryLanguage,
+                          ...(emailBrand ? { recoveryBrand: emailBrand } : {}),
+                      }
                     : {}),
             },
             publicKey,
@@ -1385,7 +1586,7 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                   target: envelope,
                   shareVersion,
                   privateKey,
-                  pinAction: pinMaterial ? 'set' : clearPin ? 'clear' : 'automatic',
+                  pinAction: actionInput,
                   recoveryEmail,
                   recoveryLanguage,
               })
@@ -1408,6 +1609,7 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                 ...(signedIntent
                     ? { signedIntent, sourceEnvelope: authority?.envelope ?? null }
                     : {}),
+                ...(expectedPinCharges ? { expectedPinCharges } : {}),
             }),
         });
         if (signedIntent) {
@@ -1421,10 +1623,14 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
         }
     };
 
-    const tryEnrollEscrow = async (...args: Parameters<typeof enrollEscrow>): Promise<void> => {
-        if (!config.escrow?.enabled) return;
+    /** `tryEnrollEscrow` that also returns a failed attempt's error, for callers that retry. */
+    const attemptEnrollEscrow = async (
+        ...args: Parameters<typeof enrollEscrow>
+    ): Promise<{ enrolled: true } | { enrolled: false; error?: unknown }> => {
+        if (!config.escrow?.enabled) return { enrolled: false };
         try {
             await enrollEscrow(...args);
+            return { enrolled: true };
         } catch (err) {
             // A reporting callback must not turn a successful rotation into a failure.
             try {
@@ -1433,7 +1639,31 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
             } catch {
                 console.warn('SSS: escrow error reporting failed');
             }
+            return { enrolled: false, error: err };
         }
+    };
+
+    const tryEnrollEscrow = async (...args: Parameters<typeof enrollEscrow>): Promise<boolean> =>
+        (await attemptEnrollEscrow(...args)).enrolled;
+
+    /** Report a committed automatic PIN clear so the caller can prompt for a new PIN. */
+    const withAutoClear = (
+        shareVersion: number,
+        autoClearedFrom: { authorityShareVersion: number | null } | undefined
+    ): EscrowEnrollmentResult => {
+        if (!autoClearedFrom) return { enrolled: true, changed: true, shareVersion };
+        try {
+            const event: EscrowPinAutoClearedEvent = {
+                type: 'escrow.pin.auto_cleared',
+                shareVersion,
+                authorityShareVersion: autoClearedFrom.authorityShareVersion,
+            };
+            if (config.onEscrowPinAutoCleared) config.onEscrowPinAutoCleared(event);
+            else console.warn('SSS: escrow PIN cleared automatically', event);
+        } catch {
+            console.warn('SSS: escrow event reporting failed');
+        }
+        return { enrolled: true, changed: true, shareVersion, pinCleared: 'automatic' };
     };
 
     const ensureEscrowEnrollmentUnguarded = async (
@@ -1441,9 +1671,16 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
         params: Parameters<NonNullable<SSSKeyDerivationStrategy['ensureEscrowEnrollment']>>[0],
         storage: SSSStorageFunctions & { assertCurrent: () => void },
         forceRotate = false,
-        allowDisabledEnrollment = false
+        allowDisabledEnrollment = false,
+        // LC-2409 contact re-seal (`resealEscrowContact`): rotate even when enrolled, and
+        // only for an account that is already enrolled. With `pin`, a confirm-current-PIN
+        // (`replace` + `keep`, the enclave checks the PIN); without one (with
+        // `forceRotate`), the forced rotation of an account with no PIN, refused when the
+        // account has a PIN so it can never clear one.
+        reseal?: { pin?: string }
     ): Promise<EscrowEnrollmentResult> => {
-        let clearPinForEnrollment = forceRotate;
+        let clearPinForEnrollment = forceRotate || params.options?.clearPin === true;
+        let autoClearedFrom: { authorityShareVersion: number | null } | undefined;
         if (!config.escrow?.enabled) return { enrolled: false, reason: 'disabled' };
         const pin = params.options?.pin;
         const recoveryEmail = params.options?.recoveryEmail ?? '';
@@ -1457,9 +1694,42 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                         : 'Choose a PIN without trivial or sequential patterns.'
                 );
         }
+        const confirmPin = reseal?.pin;
+        const resealWithoutPin = !!reseal && confirmPin === undefined;
+        if (reseal && (pin !== undefined || params.options?.clearPin))
+            throw new Error('A contact re-seal never sets or clears the PIN.');
+        if (confirmPin !== undefined) {
+            const validation = validatePin(confirmPin);
+            // No PIN of that length can exist, so it is simply wrong; refused here so it
+            // spends no confirm attempt and no share version.
+            if (!validation.ok && validation.reason === 'length')
+                throw new EscrowPinMismatchError(0);
+            // A PIN that fails today's rules cannot be confirmed: only a new PIN helps.
+            if (!validation.ok) throw new PinChangeRequiredError();
+            if (config.escrow.attestation.mode !== 'nitro')
+                throw new Error('Confirming a PIN needs verified automatic recovery.');
+        }
         const status = await self.fetchServerKeyStatus(params.token, params.providerType);
         storage.assertCurrent();
         if (status.escrowOptedOut) return { enrolled: false, reason: 'opted-out' };
+        // The confirm proves the current PIN under its current salt.
+        let confirmSalt = confirmPin !== undefined ? status.escrowPin?.salt : undefined;
+        const pendingConfirm =
+            confirmPin !== undefined &&
+            status.escrowPin?.state === 'stale' &&
+            unenrolledRotation?.primaryDid === status.primaryDid &&
+            unenrolledRotation?.shareVersion === status.shareVersion &&
+            unenrolledRotation?.confirmSource?.storageGeneration === storageGeneration
+                ? unenrolledRotation.confirmSource
+                : undefined;
+        let confirmSource = pendingConfirm;
+        if (confirmPin !== undefined) {
+            const pinState = status.escrowPin?.state;
+            if (pinState === 'locked' || (pinState === 'stale' && !pendingConfirm))
+                throw new PinChangeRequiredError();
+            if (!pendingConfirm && (pinState !== 'enabled' || !confirmSalt))
+                throw new Error('This account has no PIN to confirm.');
+        }
         let currentlyEnrolled =
             status.shareVersion !== null &&
             status.recoveryMethods.some(
@@ -1470,7 +1740,18 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                         ('confirmationStatus' in method &&
                             method.confirmationStatus === 'confirmed'))
             );
+        if (
+            params.options?.requirePriorEnrollment &&
+            config.escrow.attestation.mode !== 'nitro' &&
+            !status.recoveryMethods.some(method => method.type === 'escrow')
+        )
+            return { enrolled: false, reason: 'not-enrolled' };
         let verifiedKey: VerifiedEnclaveIdentity | undefined;
+        // Locked, stale or unknown PIN state never satisfies a clear request.
+        let hasPin = status.escrowPin?.state !== 'none';
+        // Nitro only: what the signed authority holds, to tell whether a write must bind
+        // the recovery contact (see the no-contact check below).
+        let authorityForContact: Pick<EscrowAuthorityState, 'status' | 'hasPin'> | undefined;
         if (config.escrow.attestation.mode === 'nitro') {
             if (!status.primaryDid || !params.signDidAuthVp)
                 throw new Error('Owner proof signing is required for escrow enrollment.');
@@ -1484,46 +1765,207 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                 verifiedKey,
                 storage.assertCurrent
             );
+            // The signed authority survives the identity rebind that drops Mongo's blob.
+            if (params.options?.requirePriorEnrollment && current.status === 'empty')
+                return { enrolled: false, reason: 'not-enrolled' };
+            authorityForContact = { status: current.status, hasPin: current.hasPin };
             if (current.status === 'disabled') {
                 verifiedEscrowEnvelope = undefined;
                 if (!allowDisabledEnrollment) return { enrolled: false, reason: 'opted-out' };
                 // Explicit enable without a new PIN clears the retired verifier.
                 clearPinForEnrollment ||= current.hasPin && pin === undefined;
             }
+            // A re-seal only moves the contact of an existing enrollment.
+            if (reseal && current.status !== 'active')
+                return { enrolled: false, reason: 'not-enrolled' };
+            if (confirmPin !== undefined && !current.hasPin)
+                throw new Error('This account has no PIN to confirm.');
+            if (confirmPin !== undefined) {
+                // A failed contact confirm makes the server PIN stale solely because
+                // the shares advanced. Retry only against the exact unchanged signed
+                // authority copy from that rotation on this strategy/storage session.
+                const blobIdentity = current.envelope
+                    ? await getEscrowBlobIdentity(current.envelope)
+                    : undefined;
+                if (pendingConfirm) {
+                    if (
+                        current.shareVersion !== pendingConfirm.shareVersion ||
+                        current.authorityGeneration !== pendingConfirm.authorityGeneration ||
+                        current.pinGeneration !== pendingConfirm.pinGeneration ||
+                        current.enrollmentEpoch !== pendingConfirm.enrollmentEpoch ||
+                        blobIdentity !== pendingConfirm.blobIdentity
+                    )
+                        throw new PinChangeRequiredError();
+                    confirmSalt = pendingConfirm.salt;
+                } else if (
+                    confirmSalt &&
+                    blobIdentity &&
+                    current.shareVersion !== null &&
+                    current.shareVersion === status.shareVersion
+                ) {
+                    confirmSource = {
+                        salt: confirmSalt,
+                        storageGeneration,
+                        shareVersion: current.shareVersion,
+                        authorityGeneration: current.authorityGeneration,
+                        pinGeneration: current.pinGeneration,
+                        enrollmentEpoch: current.enrollmentEpoch,
+                        blobIdentity,
+                    };
+                }
+            }
             currentlyEnrolled =
                 currentlyEnrolled &&
                 current.status === 'active' &&
                 current.shareVersion === status.shareVersion &&
                 current.envelope?.keyId === verifiedKey.keyId;
+            // lca-api must serve the authority's copy: a PIN operation whose result never
+            // reached Mongo leaves the old copy there, and every hold or PIN attempt
+            // against it is refused. Older servers do not report the identity.
+            let identityMismatch = false;
+            if (currentlyEnrolled && current.envelope && status.escrowBlobIdentity !== undefined) {
+                const authorityIdentity = await getEscrowBlobIdentity(current.envelope);
+                if (authorityIdentity !== status.escrowBlobIdentity) {
+                    // The authority-state read settles a crashed operation server-side;
+                    // read lca-api's copy again before treating it as a mismatch.
+                    const reread = await self.fetchServerKeyStatus(
+                        params.token,
+                        params.providerType
+                    );
+                    storage.assertCurrent();
+                    // While a PIN operation holds the server's lease its copy may trail
+                    // the authority for a moment; lca-api converges on its own, so this
+                    // is not (yet) a stale copy and must not prompt a PIN reset.
+                    identityMismatch =
+                        reread.escrowBlobIdentity !== authorityIdentity &&
+                        reread.escrowUpdating !== true;
+                }
+            }
+            if (identityMismatch) currentlyEnrolled = false;
             if (currentlyEnrolled) verifiedEscrowEnvelope = current.envelope ?? undefined;
+            // lca-api's PIN record (salt) belongs to the old copy, so neither a carry nor a
+            // keep can repair a PIN-protected mismatch: only a user-chosen PIN (`set`) or an
+            // explicit clear re-binds both. Never rotate or sign here.
+            if (identityMismatch && current.hasPin && pin === undefined && !clearPinForEnrollment)
+                return { enrolled: false, reason: 'pin-reset-required' };
+            hasPin = current.hasPin;
+            // After an identity-recovery rebind lca-api has no PIN left to carry, so an
+            // automatic carry/keep can only fail.
+            const uncarryablePin =
+                !clearPinForEnrollment &&
+                current.status === 'active' &&
+                current.hasPin &&
+                pin === undefined &&
+                !currentlyEnrolled &&
+                status.escrowPin?.state === 'none';
+            // Opt-in only (design doc Q1): sign a clear instead. Rebind evidence: the
+            // signed authority is still active at an older share version, and lca-api
+            // lists no confirmed escrow method at any version. All but the authority
+            // are lca-api claims, so this is forgeable by a compromised API.
+            if (
+                uncarryablePin &&
+                (config.autoClearUncarryablePin ?? DEFAULT_AUTO_CLEAR_UNCARRYABLE_PIN) &&
+                current.shareVersion !== null &&
+                status.shareVersion !== null &&
+                current.shareVersion < status.shareVersion &&
+                !status.recoveryMethods.some(
+                    method =>
+                        method.type === 'escrow' &&
+                        (Boolean(method.confirmedAt) ||
+                            ('confirmationStatus' in method &&
+                                method.confirmationStatus === 'confirmed'))
+                )
+            ) {
+                clearPinForEnrollment = true;
+                autoClearedFrom = { authorityShareVersion: current.shareVersion };
+            } else if (uncarryablePin) {
+                // Never rotate or sign here: only a user-chosen PIN (`set`) resolves it.
+                return { enrolled: false, reason: 'pin-reset-required' };
+            }
         }
+        if (reseal) {
+            // The forced rotation clears a PIN: never run it on an account that has one.
+            if (confirmPin === undefined && hasPin)
+                throw new Error('Enter your PIN to update the recovery contact.');
+            if (
+                config.escrow.attestation.mode !== 'nitro' &&
+                !status.recoveryMethods.some(method => method.type === 'escrow')
+            )
+                return { enrolled: false, reason: 'not-enrolled' };
+        }
+        // A current, PIN-free enrollment already satisfies a clear request
+        // (e.g. post-recovery repair after direct enrollment succeeded).
+        if (
+            currentlyEnrolled &&
+            !forceRotate &&
+            pin === undefined &&
+            !hasPin &&
+            !status.escrowStale
+        )
+            clearPinForEnrollment = false;
         // A confirmed enrollment whose sealed blob no longer matches the active
         // enclave (P6 mode migration/rollback, or a rotated enclave key) still
         // needs the same rotation a missing enrollment would get — but only one
         // automatic attempt per session, so a still-unreachable enclave doesn't
         // retry on every ensureEscrowEnrollment call within the same session.
         const repairingStaleBlob =
+            !reseal &&
             pin === undefined &&
             !clearPinForEnrollment &&
             currentlyEnrolled &&
             !!status.escrowStale &&
             !staleEscrowReenrollAttempted;
-        if (!clearPinForEnrollment && pin === undefined && currentlyEnrolled && !repairingStaleBlob)
+        if (
+            !reseal &&
+            !clearPinForEnrollment &&
+            pin === undefined &&
+            currentlyEnrolled &&
+            !repairingStaleBlob
+        )
             // Automatic repair preserves current enrollment regardless of PIN status.
             // The enclave can carry an existing verifier when shares rotate.
             return { enrolled: true, changed: false };
+        // An enroll/replace intent must carry the account's recovery contact, and the
+        // enclave refuses one without it. An account with no contact email (e.g. a
+        // ClassLink placeholder email) can never satisfy that, so say so before rotating
+        // shares or signing anything, instead of burning a share version on every refresh.
+        if (
+            authorityForContact &&
+            !recoveryEmail &&
+            resolveEscrowEnrollmentAction(
+                authorityForContact,
+                pin !== undefined
+                    ? 'set'
+                    : confirmPin !== undefined
+                      ? 'confirm'
+                      : clearPinForEnrollment
+                        ? 'clear'
+                        : 'automatic'
+            ).bindsRecoveryContact
+        )
+            return { enrolled: false, reason: 'no-contact' };
         if (repairingStaleBlob) staleEscrowReenrollAttempted = true;
         if (!status.primaryDid) throw new Error('Cannot enroll escrow without a primary DID');
         if (!params.signDidAuthVp) {
             throw new Error('DID proof signing is required for escrow enrollment');
         }
+        const keepPinVerifier =
+            confirmPin !== undefined && confirmSalt
+                ? await derivePinProof(confirmPin, confirmSalt)
+                : undefined;
+        storage.assertCurrent();
         try {
+            // A confirm retried in this session (e.g. after a wrong PIN) re-posts the same
+            // rotation instead of spending another share version (lca-api caps those). So
+            // does a no-PIN re-seal retried after a failure past its rotation: it only
+            // needs a new blob with the new contact, not new shares.
             if (
-                !clearPinForEnrollment &&
+                (!forceRotate || resealWithoutPin) &&
                 pin === undefined &&
                 unenrolledRotation &&
                 unenrolledRotation.shareVersion === status.shareVersion &&
-                unenrolledRotation.primaryDid === status.primaryDid
+                unenrolledRotation.primaryDid === status.primaryDid &&
+                (keepPinVerifier === undefined || !unenrolledRotation.clearPin)
             ) {
                 const retry = unenrolledRotation;
                 await enrollEscrow(
@@ -1536,13 +1978,16 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                     params.signDidAuthVp,
                     undefined,
                     undefined,
-                    retry.clearPin,
+                    clearPinForEnrollment || retry.clearPin,
                     storage.assertCurrent,
                     recoveryEmail,
-                    recoveryLanguage
+                    recoveryLanguage,
+                    undefined,
+                    keepPinVerifier,
+                    resealWithoutPin
                 );
                 unenrolledRotation = undefined;
-                return { enrolled: true, changed: true, shareVersion: retry.shareVersion };
+                return withAutoClear(retry.shareVersion, autoClearedFrom);
             }
             // Verify the enclave before rotating: a bad attestation must not burn
             // a share version (and, repeated, the retained auth-share history).
@@ -1584,6 +2029,7 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                       shareVersion,
                       primaryDid: status.primaryDid,
                       clearPin: clearPinForEnrollment,
+                      ...(confirmSource ? { confirmSource } : {}),
                   };
             await enrollEscrow(
                 params.token,
@@ -1598,10 +2044,13 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                 clearPinForEnrollment,
                 storage.assertCurrent,
                 recoveryEmail,
-                recoveryLanguage
+                recoveryLanguage,
+                undefined,
+                keepPinVerifier,
+                resealWithoutPin
             );
             unenrolledRotation = undefined;
-            return { enrolled: true, changed: true, shareVersion };
+            return withAutoClear(shareVersion, autoClearedFrom);
         } catch (err) {
             // A background repair the caller never asked for must not surface as
             // a hard failure (mirrors tryEnrollEscrow's existing swallow-and-report
@@ -1640,6 +2089,608 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                     false
                 );
             }
+        };
+    };
+
+    /**
+     * Verified wrong entries recorded against the current PIN, or undefined when the
+     * server cannot prove the count (legacy record, older server, failed lookup). A
+     * status with no PIN counts as zero.
+     */
+    const recordedWrongPinAttempts = (escrowPin: unknown): number | undefined => {
+        const status = escrowPin as { state?: unknown; wrongAttempts?: unknown } | undefined;
+        if (status?.state === 'none') return 0;
+        const count = status?.wrongAttempts;
+        return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0
+            ? count
+            : undefined;
+    };
+
+    /** A valid, non-negative attempt count from the caller, or undefined. */
+    const attemptCount = (value: unknown): number | undefined =>
+        typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+
+    /**
+     * Whether a PIN sign-in may treat every wrong entry recorded against the PIN as the
+     * user's own typing (own-typos rule, E; approved 2026-11-03). Requires:
+     * - zero wrong entries when the flow started (`priorWrongAttempts`; unknown counts
+     *   as "some"), and
+     * - every status read during this release showing exactly the wrong entries this
+     *   client submitted in the flow (`ownWrongAttempts`), so a guess from anywhere
+     *   else (more entries) or an unexplained count (fewer, unknown) is never excused.
+     * Without `attempts` (older callers), or when a status shows a different PIN
+     * generation than the flow's (`pinSalt`), no own entries are excused and the prior
+     * count is the one read just before this release: the original #1905 rule.
+     */
+    const pinSignInClean = (
+        observed: unknown[],
+        flowAttempts: EscrowPinAttemptContext | undefined
+    ): { clean: boolean; ownWrongAttempts: number } => {
+        const flowSalt = flowAttempts?.pinSalt;
+        const sameGeneration =
+            typeof flowSalt !== 'string' ||
+            observed.every(status => {
+                const salt = (status as { salt?: unknown } | undefined)?.salt;
+                return typeof salt !== 'string' || salt === flowSalt;
+            });
+        const attempts = sameGeneration ? flowAttempts : undefined;
+        const own = attempts ? attemptCount(attempts.ownWrongAttempts) : 0;
+        if (own === undefined) return { clean: false, ownWrongAttempts: 0 };
+        const prior = attempts
+            ? attemptCount(attempts.priorWrongAttempts)
+            : recordedWrongPinAttempts(observed[0]);
+        const clean =
+            prior === 0 &&
+            observed.length > 0 &&
+            observed.every(status => recordedWrongPinAttempts(status) === own);
+        return { clean, ownWrongAttempts: own };
+    };
+
+    /**
+     * The charges a same-PIN refresh may replace, or undefined when it must not run:
+     * the sign-in is clean (see pinSignInClean) and exactly one charge landed between
+     * the two reads (this release). Any other charge may be someone else's guess still
+     * in flight, so the PIN keeps its reduced budget. The server re-checks these
+     * charges in the write itself (`expectedPinCharges`), so a guess landing after
+     * these reads still blocks the refresh.
+     */
+    const refreshablePinCharges = (
+        before: unknown,
+        after: unknown,
+        ownWrongAttempts: number
+    ): { attemptsRemaining: number; wrongAttempts: number } | undefined => {
+        const pre = before as { state?: unknown; attemptsRemaining?: unknown } | undefined;
+        const post = after as { state?: unknown; attemptsRemaining?: unknown } | undefined;
+        if (pre?.state !== 'enabled' || post?.state !== 'enabled') return undefined;
+        if (typeof pre.attemptsRemaining !== 'number' || typeof post.attemptsRemaining !== 'number')
+            return undefined;
+        if (post.attemptsRemaining !== pre.attemptsRemaining - 1) return undefined;
+        return { attemptsRemaining: post.attemptsRemaining, wrongAttempts: ownWrongAttempts };
+    };
+
+    /** New salt and verifier for a PIN just proven; undefined when it fails the PIN rules. */
+    const freshPinMaterial = async (
+        pin: string
+    ): Promise<{ pinSalt: string; pinVerifier: string } | undefined> => {
+        if (!validatePin(pin).ok) return undefined;
+        try {
+            const pinSalt = generatePinSalt();
+            return { pinSalt, pinVerifier: await derivePinProof(pin, pinSalt) };
+        } catch {
+            return undefined;
+        }
+    };
+
+    /**
+     * Store a PIN-released recovery share as this device's share at its own version.
+     * Only the main slot is written: the recovery share is never staged as a pending
+     * candidate, and unrelated candidates are left for the usual reconciliation, because
+     * a PIN sign-in changes nothing on the server.
+     */
+    const adoptReleasedShare = async (
+        storage: SSSStorageFunctions & { assertCurrent: () => void },
+        storageId: string | undefined,
+        released: { primaryDid: string; recoveryShare: string; authShare: string },
+        shareVersion: number,
+        currentVersion: number
+    ): Promise<void> => {
+        await storage.storeDeviceShare(released.recoveryShare, storageId);
+        await storage.storeShareVersion(shareVersion, storageId);
+        // The released split's email share is not known on this device.
+        lastEmailShare = undefined;
+        lastShareVersion = shareVersion;
+        lastServerSnapshot = {
+            currentVersion,
+            resolvedVersion: shareVersion,
+            authShare: released.authShare,
+            primaryDid: released.primaryDid,
+        };
+    };
+
+    /**
+     * PIN sign-in with the login already bound to the account (the default "keep"
+     * path). Nothing is re-split and no server state changes apart from re-setting the
+     * same PIN for a fresh attempt budget. That re-set runs only when the server shows
+     * zero wrong entries against the current PIN at release time; otherwise the PIN
+     * keeps its reduced budget and `newPinRequired` asks the user for a different PIN,
+     * so a guesser gets at most one budget per PIN in total. `pin` is used in this
+     * call only: never stored in pending/retry state, logged or reported.
+     *
+     * Version race: if another device rotated after the release, the device is stored
+     * at the released version as long as the server still holds it in history
+     * (`deferred-rotation`; the next start-up's reconcileShares advances it without
+     * wiping). If that version is gone (a revoke or rebind), it fails closed with
+     * PinSignInStaleError and stores nothing; it never falls back to a rotation.
+     */
+    const completePinSignInKeep = async (
+        params: {
+            token: string;
+            providerType: AuthProviderType;
+            signDidAuthVp?: DidAuthVpSigner;
+            options?: { recoveryEmail?: string; recoveryLanguage?: string };
+        },
+        released: {
+            privateKey: string;
+            primaryDid: string;
+            recoveryShare: string;
+            authShare: string;
+            shareVersion: number;
+        },
+        pin: string,
+        /** PIN status read before this release; undefined when that read failed. */
+        pinBefore: unknown,
+        /** Own-typos context from the caller's PIN sign-in flow (E). */
+        pinAttempts?: EscrowPinAttemptContext
+    ): Promise<RecoveryResult> => {
+        const storage = guardedStorage();
+        const generation = storageGeneration;
+        const storageId = activeStorageId;
+        const assertActive = (): void => {
+            if (activeStorageId !== storageId || storageGeneration !== generation) {
+                throw new Error('This recovery request was cancelled.');
+            }
+        };
+
+        const {
+            mode,
+            newPinRequired: newPinRequiredAtRelease,
+            refreshCharges,
+        } = await withShareUpdateLock(storage, storageId, () =>
+            withRotationLock(async () => {
+                assertActive();
+                const current = await fetchAuthShareRaw(
+                    serverUrl,
+                    params.token,
+                    params.providerType,
+                    undefined,
+                    tenantId
+                );
+                assertActive();
+                if (
+                    !current ||
+                    current.primaryDid !== released.primaryDid ||
+                    typeof current.shareVersion !== 'number'
+                ) {
+                    throw new PinSignInStaleError();
+                }
+                let mode: 'kept' | 'deferred-rotation';
+                if (current.shareVersion === released.shareVersion) {
+                    if (authShareToString(current.authShare) !== released.authShare) {
+                        throw new PinSignInStaleError();
+                    }
+                    mode = 'kept';
+                } else {
+                    const historical =
+                        current.shareVersion > released.shareVersion
+                            ? await fetchAuthShareRaw(
+                                  serverUrl,
+                                  params.token,
+                                  params.providerType,
+                                  released.shareVersion,
+                                  tenantId
+                              )
+                            : null;
+                    if (authShareToString(historical?.authShare) !== released.authShare) {
+                        throw new PinSignInStaleError();
+                    }
+                    mode = 'deferred-rotation';
+                }
+                assertActive();
+                await adoptReleasedShare(
+                    storage,
+                    storageId,
+                    released,
+                    released.shareVersion,
+                    current.shareVersion
+                );
+                pendingIdentityRecovery = undefined;
+                // Both reads count: the one after this release (a success never resets the
+                // count) and the one before it (a legacy record without a verified count
+                // reports 0 once any release has been reserved, so only the earlier read
+                // shows that its history is unknown). Each must show exactly this flow's
+                // own wrong entries (zero for callers without a flow context).
+                const { clean, ownWrongAttempts } = pinSignInClean(
+                    [pinBefore, current.escrowPin],
+                    pinAttempts
+                );
+                return {
+                    mode,
+                    newPinRequired: !clean,
+                    refreshCharges: clean
+                        ? refreshablePinCharges(pinBefore, current.escrowPin, ownWrongAttempts)
+                        : undefined,
+                };
+            })
+        );
+
+        // Same PIN, new salt and verifier, enrolled at the same version: a fresh
+        // attempt budget without a rotation. Skipped after a race (the other device's
+        // rotation already re-enrolled escrow) and whenever wrong entries are recorded
+        // against this PIN (the user must pick a different PIN instead). A failure
+        // leaves the PIN at this version valid, so nothing is cleared and no repair is
+        // scheduled.
+        let pinRefreshed = false;
+        let pinRefreshFailed = false;
+        let newPinRequired = newPinRequiredAtRelease;
+        if (mode === 'kept' && !newPinRequired && refreshCharges && params.signDidAuthVp) {
+            const pinMaterial = await freshPinMaterial(pin);
+            const refresh =
+                pinMaterial === undefined
+                    ? undefined
+                    : await attemptEnrollEscrow(
+                          params.token,
+                          params.providerType,
+                          released.privateKey,
+                          released.primaryDid,
+                          { recoveryShare: released.recoveryShare },
+                          released.shareVersion,
+                          params.signDidAuthVp,
+                          undefined,
+                          pinMaterial,
+                          false,
+                          storage.assertCurrent,
+                          params.options?.recoveryEmail,
+                          params.options?.recoveryLanguage,
+                          refreshCharges
+                      );
+            pinRefreshed = refresh?.enrolled === true;
+            // Reported, not swallowed: the PIN keeps (at most) its reduced budget. A commit
+            // whose receipt was lost is not confirmed here, so it reports failed too (an
+            // under-claim: the budget is in fact full). lca-api either
+            // refused before the authority (both copies unchanged) or converges to the
+            // authority's commit; a copy left behind is caught by ensureEscrowEnrollment's
+            // identity check, which never clears the PIN on its own.
+            pinRefreshFailed = pinMaterial !== undefined && !pinRefreshed;
+            // A refused refresh usually means the charges moved after our reads, most
+            // likely someone else's entry: re-check before showing the calm sheet. If the
+            // status can't be read, a 409 (charges changed) still counts as a warning.
+            if (pinRefreshFailed) {
+                const latest = await fetchAuthShareRaw(
+                    serverUrl,
+                    params.token,
+                    params.providerType,
+                    undefined,
+                    tenantId
+                ).catch(() => undefined);
+                newPinRequired = latest
+                    ? !pinSignInClean([pinBefore, latest.escrowPin], pinAttempts).clean
+                    : isConflictRefusal(refresh && !refresh.enrolled ? refresh.error : undefined);
+            }
+        }
+        assertActive();
+        return {
+            privateKey: released.privateKey,
+            did: released.primaryDid,
+            escrowEnrolled: true,
+            escrowRecovery: true,
+            pinSignIn: {
+                mode,
+                pinRefreshed,
+                newPinRequired,
+                ...(pinRefreshFailed ? { pinRefreshFailed: true } : {}),
+            },
+        };
+    };
+
+    /**
+     * PIN sign-in completed with a login that is not yet bound (lost-login flow). The
+     * PIN-release rebind token links the login on the server without touching shares,
+     * history, recovery methods or escrow. No PIN is held across the new-login step, so
+     * the attempt budget is not refreshed here.
+     */
+    const completePinSignInRelink = async (
+        params: Parameters<NonNullable<SSSKeyDerivationStrategy['completeIdentityRecovery']>>[0],
+        pending: NonNullable<typeof pendingIdentityRecovery>,
+        signDidAuthVp: DidAuthVpSigner
+    ): Promise<RecoveryResult> => {
+        const storage = guardedStorage();
+        const generation = storageGeneration;
+        const storageId = activeStorageId;
+        const shareVersion = pending.pinKeep!.shareVersion;
+        const assertActive = (): void => {
+            if (
+                activeStorageId !== storageId ||
+                pendingIdentityRecovery !== pending ||
+                storageGeneration !== generation
+            ) {
+                throw new Error('This recovery request was cancelled.');
+            }
+        };
+
+        await withShareUpdateLock(storage, storageId, () =>
+            withRotationLock(async () => {
+                assertActive();
+                const didAuthVp = await requestFreshDidAuthVp(
+                    serverUrl,
+                    pending.privateKey,
+                    pending.primaryDid,
+                    signDidAuthVp,
+                    tenantId
+                );
+                assertActive();
+                try {
+                    const response = await postJson<{
+                        success: true;
+                        shareVersion: number;
+                        linked: boolean;
+                    }>(
+                        `${serverUrl}/keys/recovery-session/pin-sign-in`,
+                        {
+                            recoverySessionToken: pending.rebindSessionToken,
+                            providerType: params.providerType,
+                            primaryDid: pending.primaryDid,
+                        },
+                        {
+                            ...buildHeaders('', didAuthVp, tenantId),
+                            'X-Auth-Token': params.token,
+                        }
+                    );
+                    if (response.shareVersion !== shareVersion) throw new PinSignInStaleError();
+                } catch (error) {
+                    // The single-use token may have been consumed before the response was
+                    // lost (or by an earlier attempt). The link is proven only when this
+                    // login now resolves to the same account, version and auth share.
+                    const current = await fetchAuthShareRaw(
+                        serverUrl,
+                        params.token,
+                        params.providerType,
+                        undefined,
+                        tenantId
+                    ).catch(() => null);
+                    if (
+                        !current ||
+                        current.primaryDid !== pending.primaryDid ||
+                        current.shareVersion !== shareVersion ||
+                        authShareToString(current.authShare) !== pending.authShare
+                    ) {
+                        throw error;
+                    }
+                }
+                assertActive();
+                await adoptReleasedShare(storage, storageId, pending, shareVersion, shareVersion);
+                pendingIdentityRecovery = undefined;
+            })
+        );
+
+        if (activeStorageId !== storageId || storageGeneration !== generation) {
+            throw new Error('This recovery request was cancelled.');
+        }
+        // The budget is never refreshed here; this only tells the app whether the PIN
+        // has recorded wrong entries (unknown counts as yes) so it asks for a new one.
+        const status = await fetchAuthShareRaw(
+            serverUrl,
+            params.token,
+            params.providerType,
+            undefined,
+            tenantId
+        ).catch(() => null);
+        return {
+            privateKey: pending.privateKey,
+            did: pending.primaryDid,
+            escrowEnrolled: true,
+            escrowRecovery: true,
+            pinSignIn: {
+                mode: 'relinked',
+                pinRefreshed: false,
+                newPinRequired: !pinSignInClean([status?.escrowPin], pending.pinKeep?.pinAttempts)
+                    .clean,
+            },
+        };
+    };
+
+    /**
+     * Rebinds a pending identity recovery to the new sign-in and re-enrolls escrow.
+     * A pending PIN sign-in (`pinKeep`) only links the login; see completePinSignInRelink.
+     */
+    const completeIdentityRecoveryWith = async (
+        params: Parameters<NonNullable<SSSKeyDerivationStrategy['completeIdentityRecovery']>>[0]
+    ): Promise<RecoveryResult> => {
+        const storage = guardedStorage();
+        const generation = storageGeneration;
+        const pending = pendingIdentityRecovery;
+        const signDidAuthVp = params.signDidAuthVp;
+
+        if (!pending) throw new Error('No identity recovery is waiting for a new sign-in');
+        if (!signDidAuthVp) {
+            throw new Error('DID proof signing is required to bind a new sign-in');
+        }
+        if (pending.pinKeep) return completePinSignInRelink(params, pending, signDidAuthVp);
+
+        const storageId = activeStorageId;
+        const { shares, shareVersion } = await withShareUpdateLock(storage, storageId, () =>
+            withRotationLock(async () => {
+                const assertActive = (): void => {
+                    if (
+                        activeStorageId !== storageId ||
+                        pendingIdentityRecovery !== pending ||
+                        storageGeneration !== generation
+                    ) {
+                        throw new Error('This recovery request was cancelled.');
+                    }
+                };
+                assertActive();
+                const candidates = await readPendingShareCandidates(storage, storageId);
+                if (pending.rebind && pending.rebind.storageId !== storageId) {
+                    throw new Error('Active account changed during identity recovery');
+                }
+                if (
+                    candidates.some(
+                        candidate => candidate.share !== pending.rebind?.shares.deviceShare
+                    )
+                ) {
+                    throw new Error('Reconcile the pending share update before binding a sign-in');
+                }
+
+                let shareVersion: number | undefined;
+                const retry = pending.rebind?.attempted ?? false;
+                if (retry && pending.rebind) {
+                    const current = await fetchAuthShareRaw(
+                        serverUrl,
+                        params.token,
+                        params.providerType,
+                        undefined,
+                        tenantId
+                    );
+                    const authShare = authShareToString(current?.authShare);
+                    // prepareIdentityRecovery already verified this key's DID.
+                    // Comparing the reconstructed key avoids trusting server DID metadata.
+                    if (authShare && current?.shareVersion != null) {
+                        const health = await verifyStoredShares(
+                            {
+                                getDevice: async () => pending.rebind!.shares.deviceShare,
+                                getAuth: async () => authShare,
+                            },
+                            pending.primaryDid,
+                            async key => (key === pending.privateKey ? pending.primaryDid : '')
+                        );
+                        if (health.healthy) shareVersion = current.shareVersion;
+                    }
+                }
+
+                assertActive();
+                if (shareVersion === undefined) {
+                    const didAuthVp = await requestFreshDidAuthVp(
+                        serverUrl,
+                        pending.privateKey,
+                        pending.primaryDid,
+                        signDidAuthVp,
+                        tenantId
+                    );
+                    assertActive();
+                    pending.rebind ??= {
+                        shares: (await splitAndVerify(pending.privateKey)).shares,
+                        storageId,
+                        attempted: false,
+                    };
+                    const rebind = pending.rebind;
+                    if (
+                        !candidates.some(candidate => candidate.share === rebind.shares.deviceShare)
+                    ) {
+                        await addPendingShareCandidate(
+                            storage,
+                            { share: rebind.shares.deviceShare, createdAt: Date.now() },
+                            storageId
+                        );
+                    }
+                    assertActive();
+                    rebind.attempted = true;
+                    try {
+                        const response = await postJson<{
+                            shareVersion: number;
+                            recoveryMethodsRequireConfirmation: string[];
+                        }>(
+                            `${serverUrl}/keys/recovery-session/rebind`,
+                            {
+                                recoverySessionToken: pending.rebindSessionToken,
+                                providerType: params.providerType,
+                                primaryDid: pending.primaryDid,
+                                authShare: {
+                                    encryptedData: rebind.shares.authShare,
+                                    encryptedDek: '',
+                                    iv: '',
+                                },
+                            },
+                            {
+                                ...buildHeaders('', didAuthVp, tenantId),
+                                'X-Auth-Token': params.token,
+                            }
+                        );
+
+                        shareVersion = response.shareVersion;
+                    } catch (error) {
+                        // A retry's rejection does not disprove an earlier commit
+                        // (the first request may still have been in flight at the read).
+                        if (error instanceof ShareWriteRejectedError && !retry) {
+                            await removePendingShareCandidate(
+                                storage,
+                                rebind.shares.deviceShare,
+                                storageId
+                            );
+                            pending.rebind = undefined;
+                        }
+                        throw error;
+                    }
+                }
+                if (shareVersion === undefined || !pending.rebind) {
+                    throw new Error('Server did not confirm the new share');
+                }
+                assertActive();
+                const shares = pending.rebind.shares;
+                await storage.storeDeviceShare(shares.deviceShare, storageId);
+                await storage.storeShareVersion(shareVersion, storageId);
+                await clearPendingShareCandidates(storage, storageId);
+                assertActive();
+                lastEmailShare = shares.emailShare;
+                lastShareVersion = shareVersion;
+                lastServerSnapshot = {
+                    currentVersion: shareVersion,
+                    resolvedVersion: shareVersion,
+                    authShare: shares.authShare,
+                    primaryDid: pending.primaryDid,
+                };
+                pendingIdentityRecovery = undefined;
+                return { shares, shareVersion };
+            })
+        );
+
+        // The rebind wiped lca-api's PIN record, so the old PIN cannot be carried and
+        // is cleared. Only a hold (7-day) release reaches this rebind: a PIN release
+        // keeps the account instead (completePinSignInKeep / completePinSignInRelink).
+        // Other recovery methods leave enrollment to the caller's rollout gate.
+        const enrolled =
+            pending.fromEscrow &&
+            (await tryEnrollEscrow(
+                params.token,
+                params.providerType,
+                pending.privateKey,
+                pending.primaryDid,
+                shares,
+                shareVersion,
+                signDidAuthVp,
+                undefined,
+                undefined,
+                true,
+                storage.assertCurrent,
+                params.options?.recoveryEmail,
+                params.options?.recoveryLanguage
+            ));
+        if (activeStorageId !== storageId || storageGeneration !== generation) {
+            throw new Error('This recovery request was cancelled.');
+        }
+        if (!enrolled) {
+            // The repair clears: PIN material (an offline-guessable verifier) is never kept.
+            unenrolledRotation = {
+                shares,
+                shareVersion,
+                primaryDid: pending.primaryDid,
+                clearPin: true,
+            };
+        }
+        return {
+            privateKey: pending.privateKey,
+            did: pending.primaryDid,
+            escrowEnrolled: enrolled,
+            escrowRecovery: pending.fromEscrow,
         };
     };
 
@@ -1737,6 +2788,16 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
         },
 
         async reconstructKey(localKey: string, remoteKey: string): Promise<string> {
+            const coordinate = localKey.slice(-2).toLowerCase();
+            if (
+                localKey.length === remoteKey.length &&
+                /^(?:[0-9a-f]{2}){2,}$/i.test(localKey) &&
+                /^(?:[0-9a-f]{2}){2,}$/i.test(remoteKey) &&
+                coordinate !== '00' &&
+                coordinate === remoteKey.slice(-2).toLowerCase()
+            ) {
+                throw new DuplicateShareCoordinateError();
+            }
             return reconstructFromShares([localKey, remoteKey]);
         },
 
@@ -1966,6 +3027,52 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
 
         // --- Server communication ---
 
+        fetchArchivedKey: async (
+            authToken: string,
+            providerType: AuthProviderType
+        ): Promise<ArchivedKeyLookup> => {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 8000);
+
+            try {
+                const response = await fetch(`${serverUrl}/keys/archived-key`, {
+                    method: 'POST',
+                    headers: buildHeaders(authToken, undefined, tenantId),
+                    signal: controller.signal,
+                    body: JSON.stringify({ authToken, providerType }),
+                });
+                if (!response.ok) return { status: 'failed' };
+
+                const body: unknown = await response.json();
+                if (!body || typeof body !== 'object' || !('available' in body)) {
+                    return { status: 'failed' };
+                }
+                // Only the server's explicit storage miss proves there is no archived identity.
+                if (body.available === false) {
+                    return 'reason' in body && body.reason === 'not_archived'
+                        ? { status: 'absent' }
+                        : { status: 'failed' };
+                }
+                if (
+                    body.available !== true ||
+                    !('privateKey' in body) ||
+                    typeof body.privateKey !== 'string' ||
+                    !/^[0-9a-f]{64}$/i.test(body.privateKey) ||
+                    !('did' in body) ||
+                    typeof body.did !== 'string' ||
+                    !body.did.startsWith('did:key:')
+                )
+                    return { status: 'failed' };
+
+                return { status: 'found', privateKey: body.privateKey, did: body.did };
+            } catch {
+                // Never forward response bodies or raw errors containing credentials.
+                return { status: 'failed' };
+            } finally {
+                clearTimeout(timer);
+            }
+        },
+
         async fetchServerKeyStatus(
             token: string,
             providerType: AuthProviderType
@@ -2035,7 +3142,14 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                 escrowOptedOut: data.escrowOptedOut === true,
                 escrowPin: data.escrowPin,
                 escrowStale: data.escrowStale,
+                ...(typeof data.escrowBlobIdentity === 'string'
+                    ? { escrowBlobIdentity: data.escrowBlobIdentity }
+                    : {}),
+                ...(data.escrowUpdating === true ? { escrowUpdating: true } : {}),
                 sssActivationState: data.sssActivationState ?? 'active',
+                ...(typeof data.priorEscrowEnrollment === 'boolean'
+                    ? { priorEscrowEnrollment: data.priorEscrowEnrollment }
+                    : {}),
             };
         },
 
@@ -2123,7 +3237,19 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                     escrowPin: status.escrowPin,
                     staleReason: status.escrowStale,
                 };
-            return { state: enrolled ? 'enrolled' : 'not-enrolled', escrowPin: status.escrowPin };
+            if (enrolled) return { state: 'enrolled', escrowPin: status.escrowPin };
+            // A rebind leaves escrow methods `pending`, which /keys/auth-share omits but
+            // reports as priorEscrowEnrollment; flag them so the caller can request a
+            // prior-enrollment repair instead of a first-time enrollment. Older servers
+            // lack the field, so fall back to the (confirmed-only) method list.
+            const priorEscrowMethod =
+                status.priorEscrowEnrollment ??
+                status.recoveryMethods.some(method => method.type === 'escrow');
+            return {
+                state: 'not-enrolled',
+                escrowPin: status.escrowPin,
+                ...(priorEscrowMethod ? { priorEscrowMethod: true } : {}),
+            };
         },
 
         async disableEscrowRecovery(params): Promise<void> {
@@ -2220,7 +3346,22 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                         providerType: params.providerType,
                     }),
                 });
-                return ensureEscrowEnrollmentUnguarded(this, params, storage, false, true);
+                const result = await ensureEscrowEnrollmentUnguarded(
+                    this,
+                    params,
+                    storage,
+                    false,
+                    true
+                );
+                // Explicit enable never requests prior-enrollment-only repair.
+                if (result.enrolled) return result;
+                if (result.reason === 'not-enrolled')
+                    throw new Error('Escrow enrollment did not complete');
+                if (result.reason === 'pin-reset-required')
+                    throw new Error('Set a new recovery PIN to turn on automatic recovery.');
+                if (result.reason === 'no-contact')
+                    throw new Error('Automatic recovery is not available for this account.');
+                return { enrolled: false as const, reason: result.reason };
             });
         },
 
@@ -2256,6 +3397,44 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
             if (!result.enrolled || !result.changed) {
                 throw new Error('Automatic recovery is not available for this account.');
             }
+        },
+
+        /** LC-2409: re-seal the current contact by proving the current PIN. */
+        async confirmEscrowPin({ pin, ...params }): Promise<void> {
+            return this.resealEscrowContact!({ ...params, pin });
+        },
+
+        /**
+         * LC-2409: re-seal the escrow backup to `options.recoveryEmail`. With `pin`, a
+         * confirm (`replace` + `keep` + the typed PIN's verifier, no new salt); a wrong PIN
+         * keeps this session's rotation for the retry. Without one, the existing forced
+         * rotation, only on an account with no PIN.
+         */
+        async resealEscrowContact({ pin, ...params }): Promise<void> {
+            const storage = guardedStorage();
+            const result = await withRotationLock(() =>
+                ensureEscrowEnrollmentUnguarded(
+                    this,
+                    {
+                        ...params,
+                        options: {
+                            recoveryEmail: params.options?.recoveryEmail,
+                            recoveryLanguage: params.options?.recoveryLanguage,
+                        },
+                    },
+                    storage,
+                    pin === undefined,
+                    false,
+                    { pin }
+                )
+            );
+            if (result.enrolled && result.changed) return;
+            // lca-api's PIN record no longer matches the authority: only a new PIN re-binds.
+            if (!result.enrolled && result.reason === 'pin-reset-required')
+                throw new PinChangeRequiredError();
+            if (!result.enrolled && result.reason === 'no-contact')
+                throw new Error('This account has no email to seal.');
+            throw new Error('Automatic recovery is not available for this account.');
         },
 
         /** Enroll missing/stale escrow material using the standard atomic rotation. */
@@ -2335,7 +3514,7 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                 const verified = await verifyEscrowHoldRecord(
                     result.holdRecord,
                     {
-                        tenant: tenantId ?? 'learncard',
+                        tenant: authorityTenant,
                         did: expectedDid,
                         holdId: result.holdId,
                         clientEphemeralPublicKey: pair.publicKey,
@@ -2344,7 +3523,7 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                     identity
                 );
                 expectations = {
-                    tenant: tenantId ?? 'learncard',
+                    tenant: authorityTenant,
                     did: expectedDid,
                     holdId: result.holdId,
                     clientEphemeralPublicKey: pair.publicKey,
@@ -2478,6 +3657,7 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
             input: RecoveryInput;
             didFromPrivateKey?: (privateKey: string) => Promise<string>;
             signDidAuthVp?: DidAuthVpSigner;
+            options?: { recoveryEmail?: string; recoveryLanguage?: string };
         }): Promise<RecoveryResult> {
             const storage = guardedStorage();
             const { token, providerType, input, didFromPrivateKey, signDidAuthVp } = params;
@@ -2487,11 +3667,31 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                     throw new Error('DID verification is required for escrow recovery');
                 // Each PIN call owns a fresh, single-use hold and in-memory key pair.
                 // Never persist this key or retry completion after a burned attempt.
+                // Without a bound login, the PIN start is proven by the verified
+                // recovery-email session instead (lost-login sign-in).
+                if (input.method === 'escrow-pin' && !token && !input.recoverySessionToken)
+                    throw new Error('PIN recovery requires signing in first.');
+                // (E) The PIN status before this release, for the same-PIN refresh
+                // decision in completePinSignInKeep. A failed read counts as unknown.
+                const pinBefore =
+                    input.method === 'escrow-pin' && token
+                        ? await fetchAuthShareRaw(
+                              serverUrl,
+                              token,
+                              providerType,
+                              undefined,
+                              tenantId
+                          ).then(
+                              (current: { escrowPin?: unknown } | null) => current?.escrowPin,
+                              () => undefined
+                          )
+                        : undefined;
                 const start =
                     input.method === 'escrow-pin'
                         ? await this.startEscrowRecovery!({
-                              token,
-                              providerType,
+                              ...(token
+                                  ? { token, providerType }
+                                  : { recoverySessionToken: input.recoverySessionToken }),
                               expectedDid: input.expectedDid,
                               options: { releasePolicy: 'pin' },
                           })
@@ -2559,17 +3759,52 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                         'Recovery produced an incorrect key. Try another recovery method.'
                     );
                 }
+                // PIN sign-in keeps the account by default: no re-split, no rebind.
+                // Reached only after this call's PIN release succeeded and the DID matched.
+                if (input.method === 'escrow-pin' && token) {
+                    return completePinSignInKeep(
+                        { token, providerType, signDidAuthVp, options: params.options },
+                        {
+                            privateKey,
+                            primaryDid: material.primaryDid,
+                            recoveryShare: plaintext.recoveryShare,
+                            authShare,
+                            shareVersion: material.shareVersion,
+                        },
+                        input.pin,
+                        pinBefore,
+                        input.pinAttempts
+                    );
+                }
                 pendingIdentityRecovery = {
                     privateKey,
                     primaryDid: material.primaryDid,
                     recoveryShare: plaintext.recoveryShare,
                     authShare,
                     rebindSessionToken: material.rebindSessionToken,
+                    fromEscrow: true,
+                    // The PIN itself is not kept across the new-login step.
+                    ...(input.method === 'escrow-pin'
+                        ? {
+                              pinKeep: {
+                                  shareVersion: material.shareVersion,
+                                  ...(input.pinAttempts
+                                      ? { pinAttempts: { ...input.pinAttempts } }
+                                      : {}),
+                              },
+                          }
+                        : {}),
                 };
-                // The OTP path uses exactly this pending state and atomic rebind operation.
-                // Without a provider session the caller completes it after signing in.
+                // The OTP path uses exactly this pending state. Without a provider session
+                // the caller completes it after signing in: a hold release with the
+                // atomic rebind, a PIN release by linking the new login only.
                 if (!token) return { privateKey, did: material.primaryDid };
-                return this.completeIdentityRecovery!({ token, providerType, signDidAuthVp });
+                return completeIdentityRecoveryWith({
+                    token,
+                    providerType,
+                    signDidAuthVp,
+                    options: params.options,
+                });
             }
 
             let recoveryShare: string;
@@ -3295,6 +4530,7 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                     recoveryShare,
                     authShare,
                     rebindSessionToken: material.rebindSessionToken,
+                    fromEscrow: false,
                 };
 
                 return { privateKey, did: material.primaryDid };
@@ -3314,143 +4550,146 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
         },
 
         async completeIdentityRecovery(params): Promise<RecoveryResult> {
-            const storage = guardedStorage();
-            const generation = storageGeneration;
-            const pending = pendingIdentityRecovery;
-            const signDidAuthVp = params.signDidAuthVp;
+            // Public entry (sign-in completion, retry). A pending PIN sign-in only links
+            // the login; any other pending recovery rebinds with a full rotation.
+            return completeIdentityRecoveryWith(params);
+        },
 
-            if (!pending) throw new Error('No identity recovery is waiting for a new sign-in');
-            if (!signDidAuthVp) {
-                throw new Error('DID proof signing is required to bind a new sign-in');
+        /**
+         * "Secure my account": one atomic server update re-splits the key and drops all
+         * older auth share versions, signing out other devices and turning off the old
+         * phrase/backup/passkey/email key. Staged through the pending-candidate slot, so
+         * a lost acknowledgement is promoted by the usual reconciliation. Escrow is then
+         * re-enrolled with `pin` (fresh salt) or, for `null`, without a PIN. The PIN is
+         * used in this call only and never kept in retry state.
+         */
+        async revokeOtherDevices(params): Promise<RevokeOtherDevicesResult> {
+            const { token, providerType, privateKey, did, signDidAuthVp, pin } = params;
+            if (!signDidAuthVp) throw new Error('DID proof signing is required');
+            if (pin !== null) {
+                const validation = validatePin(pin);
+                if (!validation.ok)
+                    throw new Error(
+                        validation.reason === 'length'
+                            ? 'PIN must contain 6–12 digits.'
+                            : 'Choose a PIN without trivial or sequential patterns.'
+                    );
             }
-
+            const storage = guardedStorage();
             const storageId = activeStorageId;
+            const assertUser = captureActiveUserGuard();
+            const assertActive = (): void => {
+                assertUser();
+                storage.assertCurrent();
+            };
+            const before = await fetchAuthShareRaw(
+                serverUrl,
+                token,
+                providerType,
+                undefined,
+                tenantId
+            );
+            if (!before || before.primaryDid !== did) {
+                throw new Error('This account could not be found. Sign in again.');
+            }
+            // Re-enroll only an account that had escrow and has not opted out.
+            const hadEscrow =
+                !before.escrowOptedOut &&
+                (before.priorEscrowEnrollment === true ||
+                    (Array.isArray(before.recoveryMethods) &&
+                        before.recoveryMethods.some(
+                            (method: { type?: string }) => method?.type === 'escrow'
+                        )));
+            const didFromKey = async (key: string): Promise<string> =>
+                key === privateKey ? did : `${did}:mismatch`;
+
             const { shares, shareVersion } = await withShareUpdateLock(storage, storageId, () =>
                 withRotationLock(async () => {
-                    const assertActive = (): void => {
-                        if (
-                            activeStorageId !== storageId ||
-                            pendingIdentityRecovery !== pending ||
-                            storageGeneration !== generation
-                        ) {
-                            throw new Error('This recovery request was cancelled.');
-                        }
-                    };
-                    assertActive();
-                    const candidates = await readPendingShareCandidates(storage, storageId);
-                    if (pending.rebind && pending.rebind.storageId !== storageId) {
-                        throw new Error('Active account changed during identity recovery');
-                    }
-                    if (
-                        candidates.some(
-                            candidate => candidate.share !== pending.rebind?.shares.deviceShare
-                        )
-                    ) {
-                        throw new Error(
-                            'Reconcile the pending share update before binding a sign-in'
-                        );
-                    }
-
-                    let shareVersion: number | undefined;
-                    const retry = pending.rebind?.attempted ?? false;
-                    if (retry && pending.rebind) {
-                        const current = await fetchAuthShareRaw(
-                            serverUrl,
-                            params.token,
-                            params.providerType,
-                            undefined,
-                            tenantId
-                        );
-                        const authShare = authShareToString(current?.authShare);
-                        // prepareIdentityRecovery already verified this key's DID.
-                        // Comparing the reconstructed key avoids trusting server DID metadata.
-                        if (authShare && current?.shareVersion != null) {
-                            const health = await verifyStoredShares(
-                                {
-                                    getDevice: async () => pending.rebind!.shares.deviceShare,
-                                    getAuth: async () => authShare,
-                                },
-                                pending.primaryDid,
-                                async key => (key === pending.privateKey ? pending.primaryDid : '')
+                    const { snapshot } = await resolvePendingShareCandidates(
+                        storage,
+                        storageId,
+                        async () => {
+                            const data = await fetchAuthShareRaw(
+                                serverUrl,
+                                token,
+                                providerType,
+                                undefined,
+                                tenantId
                             );
-                            if (health.healthy) shareVersion = current.shareVersion;
-                        }
-                    }
-
-                    assertActive();
-                    if (shareVersion === undefined) {
-                        const didAuthVp = await requestFreshDidAuthVp(
-                            serverUrl,
-                            pending.privateKey,
-                            pending.primaryDid,
-                            signDidAuthVp,
-                            tenantId
-                        );
-                        assertActive();
-                        pending.rebind ??= {
-                            shares: (await splitAndVerify(pending.privateKey)).shares,
-                            storageId,
-                            attempted: false,
-                        };
-                        const rebind = pending.rebind;
-                        if (
-                            !candidates.some(
-                                candidate => candidate.share === rebind.shares.deviceShare
+                            return {
+                                currentVersion: data?.shareVersion ?? null,
+                                authShare: authShareToString(data?.authShare),
+                            };
+                        },
+                        did,
+                        didFromKey,
+                        assertActive,
+                        recordPromotion(did),
+                        async version =>
+                            authShareToString(
+                                (
+                                    await fetchAuthShareRaw(
+                                        serverUrl,
+                                        token,
+                                        providerType,
+                                        version,
+                                        tenantId
+                                    )
+                                )?.authShare
                             )
-                        ) {
+                    );
+                    if (!snapshot.currentVersion) {
+                        throw new Error('This account could not be found. Sign in again.');
+                    }
+                    const expectedShareVersion = snapshot.currentVersion;
+                    const didAuthVp = await requestFreshDidAuthVp(
+                        serverUrl,
+                        privateKey,
+                        did,
+                        signDidAuthVp,
+                        tenantId
+                    );
+                    assertActive();
+                    let shareVersion: number | undefined;
+                    let stagedShare = '';
+                    const shares = await atomicShareUpdate(privateKey, {
+                        storeDevice: async share => {
+                            assertActive();
+                            stagedShare = share;
                             await addPendingShareCandidate(
                                 storage,
-                                { share: rebind.shares.deviceShare, createdAt: Date.now() },
+                                { share, createdAt: Date.now() },
                                 storageId
                             );
-                        }
-                        assertActive();
-                        rebind.attempted = true;
-                        try {
+                        },
+                        clearDevice: () =>
+                            removePendingShareCandidate(storage, stagedShare, storageId),
+                        storeAuth: async share => {
+                            assertActive();
                             const response = await postJson<{
+                                success: true;
                                 shareVersion: number;
                                 recoveryMethodsRequireConfirmation: string[];
                             }>(
-                                `${serverUrl}/keys/recovery-session/rebind`,
+                                `${serverUrl}/keys/revoke-other-devices`,
                                 {
-                                    recoverySessionToken: pending.rebindSessionToken,
-                                    providerType: params.providerType,
-                                    primaryDid: pending.primaryDid,
-                                    authShare: {
-                                        encryptedData: rebind.shares.authShare,
-                                        encryptedDek: '',
-                                        iv: '',
-                                    },
+                                    authToken: token,
+                                    providerType,
+                                    primaryDid: did,
+                                    authShare: { encryptedData: share, encryptedDek: '', iv: '' },
+                                    expectedShareVersion,
                                 },
-                                {
-                                    ...buildHeaders('', didAuthVp, tenantId),
-                                    'X-Auth-Token': params.token,
-                                }
+                                buildHeaders(token, didAuthVp, tenantId)
                             );
-
                             shareVersion = response.shareVersion;
-                        } catch (error) {
-                            // A retry's rejection does not disprove an earlier commit
-                            // (the first request may still have been in flight at the read).
-                            if (error instanceof ShareWriteRejectedError && !retry) {
-                                await removePendingShareCandidate(
-                                    storage,
-                                    rebind.shares.deviceShare,
-                                    storageId
-                                );
-                                pending.rebind = undefined;
-                            }
-                            throw error;
-                        }
+                        },
+                    });
+                    if (shareVersion === undefined) {
+                        throw new Error('Server did not return a share version');
                     }
-                    if (shareVersion === undefined || !pending.rebind) {
-                        throw new Error('Server did not confirm the new share');
-                    }
-                    assertActive();
-                    const shares = pending.rebind.shares;
                     await storage.storeDeviceShare(shares.deviceShare, storageId);
                     await storage.storeShareVersion(shareVersion, storageId);
-                    await clearPendingShareCandidates(storage, storageId);
+                    await removePendingShareCandidate(storage, shares.deviceShare, storageId);
                     assertActive();
                     lastEmailShare = shares.emailShare;
                     lastShareVersion = shareVersion;
@@ -3458,29 +4697,48 @@ export function createSSSStrategy(config: SSSStrategyConfig): SSSKeyDerivationSt
                         currentVersion: shareVersion,
                         resolvedVersion: shareVersion,
                         authShare: shares.authShare,
-                        primaryDid: pending.primaryDid,
+                        primaryDid: did,
                     };
-                    pendingIdentityRecovery = undefined;
                     return { shares, shareVersion };
                 })
             );
 
-            await tryEnrollEscrow(
-                params.token,
-                params.providerType,
-                pending.privateKey,
-                pending.primaryDid,
+            // lca-api unset the escrow blob and PIN with the old versions; re-enroll now.
+            if (!hadEscrow || !config.escrow?.enabled) {
+                return { shareVersion, escrowEnrolled: false, pinKept: false };
+            }
+            const pinMaterial = pin === null ? undefined : await freshPinMaterial(pin);
+            const enrollArgs: Parameters<typeof enrollEscrow> = [
+                token,
+                providerType,
+                privateKey,
+                did,
                 shares,
                 shareVersion,
                 signDidAuthVp,
                 undefined,
-                undefined,
-                true
-            );
-            if (activeStorageId !== storageId || storageGeneration !== generation) {
-                throw new Error('This recovery request was cancelled.');
+                pinMaterial,
+                !pinMaterial,
+                storage.assertCurrent,
+                params.options?.recoveryEmail,
+                params.options?.recoveryLanguage,
+            ];
+            const attempt = await attemptEnrollEscrow(...enrollArgs);
+            // A definite authority refusal (403): an old-copy PIN compare still in flight
+            // at the revoke can commit while this intent is evaluated, and the authority
+            // then refuses it on its operation revision. Nothing committed and lca-api
+            // released the lease, so one retry (re-derived from the authority's current
+            // state) keeps the PIN just chosen instead of the PIN-clearing repair.
+            const enrolled =
+                attempt.enrolled ||
+                (attempt.error instanceof EscrowRequestError &&
+                    attempt.error.status === 403 &&
+                    (await tryEnrollEscrow(...enrollArgs)));
+            if (!enrolled) {
+                // The repair clears: PIN material (an offline-guessable verifier) is never kept.
+                unenrolledRotation = { shares, shareVersion, primaryDid: did, clearPin: true };
             }
-            return { privateKey: pending.privateKey, did: pending.primaryDid };
+            return { shareVersion, escrowEnrolled: enrolled, pinKept: enrolled && !!pinMaterial };
         },
 
         // --- Contact method management ---

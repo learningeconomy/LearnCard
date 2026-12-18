@@ -7,13 +7,14 @@ import BrokenLink from '../components/svgs/BrokenLink';
 import {
     BoostCategoryOptionsEnum,
     CredentialCategoryEnum,
-    CurrentUser,
     LaunchPadAppListItem,
     boostCategoryMetadata,
     categoryMetadata,
     contractCategoryNameToCategoryMetadata,
     getBaseUrl,
 } from 'learn-card-base';
+import type { CurrentUser } from 'learn-card-base/stores/currentUserStore';
+import { getPersonalEntry } from './consentPersonalFields';
 import { BespokeLearnCard } from 'learn-card-base/types/learn-card';
 import { walletPageData } from '../pages/wallet/constants';
 import { getAiAppBackgroundStylesForApp } from '../components/ai-passport-apps/aiPassport-apps.helpers';
@@ -73,28 +74,25 @@ export const isAiContractCategory = (category: string) =>
     AI_CONTRACT_CATEGORIES.includes(category as CredentialCategoryEnum) ||
     AI_CONTRACT_CREDENTIAL_TYPE_OVERRIDES.includes(category);
 
-export const contractAnonImageSrc = 'https://cdn.filestackcontent.com/52hRlXLIQVBi4fYpB1xw';
+/**
+ * LC-2423: how credential write categories start. `suggest` (the default, for anything
+ * a person consents to) keeps the app to suggestions until they choose Add directly.
+ * `direct` leaves canWrite unset, so the contract decides; only for first-party flows
+ * that consent in the background (LearnCard AI, sample and demo contracts).
+ */
+export type InitialWriteMode = 'suggest' | 'direct';
 
-export const getPersonalEntry = (key: string, user?: CurrentUser | null, anonymize = true) => {
-    if (key.toLowerCase() === 'name') return anonymize ? 'Anonymous' : (user?.name ?? '');
-    if (key.toLowerCase() === 'email') {
-        return anonymize ? 'anonymous@hidden.com' : (user?.email ?? '');
-    }
-    if (key.toLowerCase() === 'image') {
-        return anonymize ? contractAnonImageSrc : (user?.profileImage ?? '');
-    }
-
-    return '';
-};
-
-export const isSupportedPersonalField = (field: string) => {
-    const lowerField = field.toLowerCase();
-    return ['name', 'email', 'image'].includes(lowerField);
+const startWriteCategories = (terms: ConsentFlowTerms, writeMode: InitialWriteMode) => {
+    if (writeMode === 'direct') return;
+    terms.write.credentials.canWrite = Object.fromEntries(
+        Object.keys(terms.write.credentials.categories).map(key => [key, false])
+    );
 };
 
 export const getMinimumTermsForContract = (
     contract: ConsentFlowContract,
-    user?: CurrentUser | null
+    user?: CurrentUser | null,
+    { writeMode = 'suggest' }: { writeMode?: InitialWriteMode } = {}
 ): ConsentFlowTerms => {
     const terms: ConsentFlowTerms = {
         read: {
@@ -141,13 +139,18 @@ export const getMinimumTermsForContract = (
         // Use defaultEnabled flag to determine if category should be enabled by default
         terms.write.credentials.categories[key] = value.required || (value.defaultEnabled ?? false);
     });
+    startWriteCategories(terms, writeMode);
+
+    // LC-2421: the HCP section starts with everything it offers on, as the consent link did.
+    if (contract.hcp) terms.hcp = { categories: [...contract.hcp.categories] };
 
     return terms;
 };
 
 export const getFullTermsForContract = (
     contract: ConsentFlowContract,
-    user?: CurrentUser | null
+    user?: CurrentUser | null,
+    { writeMode = 'suggest' }: { writeMode?: InitialWriteMode } = {}
 ): ConsentFlowTerms => {
     const terms: ConsentFlowTerms = {
         read: {
@@ -186,6 +189,9 @@ export const getFullTermsForContract = (
     contractCategoryWriteEntries.forEach(([key]) => {
         terms.write.credentials.categories[key] = true;
     });
+    startWriteCategories(terms, writeMode);
+
+    if (contract.hcp) terms.hcp = { categories: [...contract.hcp.categories] };
 
     return terms;
 };

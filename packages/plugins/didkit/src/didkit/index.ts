@@ -11,30 +11,23 @@ export * from './pkg/didkit_wasm';
  * how Prettier wraps the `init` signature. Do not inline it back into the parameter list.
  */
 export const DEFAULT_DIDKIT_WASM_URL =
-    'https://assets.learncard.ai/didkit/sha256-a898c78907304124f08ff677ff442d3b3f9cc3c7d76fd416498280bcf3d9d601/didkit_wasm_bg.wasm';
+    'https://assets.learncard.ai/didkit/sha256-d64eb7bff4eae4463930561cb08a1032d6b748726f27299b8e6b1a25f7691707/didkit_wasm_bg.wasm';
 
-let initialized = false;
-let generating = false; // Mutex flag to allow first init call to acquire a lock
+// One shared WASM init. Concurrent and repeated callers await the same promise; a failed
+// init clears it so the next caller can retry instead of inheriting a poisoned rejection.
+let initPromise: Promise<void> | undefined;
 
-export const init = async (arg: InitInput | Promise<InitInput> = DEFAULT_DIDKIT_WASM_URL) => {
-    // Do not return until we are done generating!
-    while (generating) await new Promise(res => setTimeout(res, 250));
+export const init = (arg: InitInput | Promise<InitInput> = DEFAULT_DIDKIT_WASM_URL) => {
+    initPromise ??= _init({ module_or_path: arg }).then(
+        () => undefined,
+        error => {
+            initPromise = undefined;
 
-    // allow calling multiple times without reinitializing
-    if (initialized) return;
+            throw error;
+        }
+    );
 
-    try {
-        generating = true;
-
-        await _init({ module_or_path: arg });
-
-        generating = false;
-        initialized = true;
-    } catch (error) {
-        generating = false;
-
-        throw error;
-    }
+    return initPromise;
 };
 
 export default init;

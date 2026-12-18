@@ -23,8 +23,10 @@ Use focused unit/mock tests in the edit loop. When you need real-stack feedback,
 | SDK, a plugin, `@learncard/types`, or a brain/cloud/LCA route | `run sdk` (plus `sdk-to-app` if users see the result), then a `script` that calls your new method                                          |
 | `packages/learn-card-cli`                                     | `run cli`, then `learncard -- <your subcommand>`                                                                                           |
 | ConsentFlow (contracts, consent UI, data sharing)             | `run consent-flow`                                                                                                                         |
+| AI session app pickers or the AI apps catalog                 | `run ai-sessions` (starting a session is not covered: no AI service)                                                                       |
 | `docs/` code or snippets                                      | `run docs` (it also runs `scripts/check-docs-snippets.mjs`)                                                                                |
 | Partner Connect SDK or `examples/app-store-apps`              | `run app-store`                                                                                                                            |
+| `services/ai-passport-backend` or `@learncard/mcp`            | Not served by this stack. Run the AI Passport gates instead (see the feature map's "Not covered yet").                                     |
 | Anything not in the catalog                                   | `script` (below). Never stretch a nearby journey to stand in for it.                                                                       |
 
 `run all` runs catalog features **serially**: previous runs took about 13–15 minutes, plus several minutes for a cold Docker build. These are observations, not a timing guarantee. Do not parallelize stateful journeys within one harness or add a fictional `--serial` switch.
@@ -49,7 +51,7 @@ $LCV doctor --dir /tmp/lcv         # must report "ok": true and "authenticated":
 
 Each stack directory owns its **allocated ports**, endpoint configuration, and lock. The app, Brain, LearnCloud, LCA API, Neo4j, MongoDB and partner app ports are stored in `state.json`; use doctor output or `v.stack` rather than assuming 3000/4000/4321. Local `did:web` identities embed the allocated Brain port. Distinct directories can coexist with each other and `lc dev`; verification does not overwrite the dev server's tenant/index configuration or adopt an existing listener. This isolates ports, not RAM or shared checkout edits.
 
-The verifier serves `/branding/*` images directly from the tracked `environments/learncard/assets/branding/` directory. A clean checkout needs no generated `public/branding/` files or `lc dev` preparation; another tenant's generated public branding cannot override the verifier's LearnCard assets.
+The verifier serves `/branding/*` images directly from the tracked `apps/learn-card-app/environments/learncard/assets/branding/` directory. A clean checkout needs no generated `public/branding/` files or `lc dev` preparation; another tenant's generated public branding cannot override the verifier's LearnCard assets.
 
 Ports also have user-private, per-port ownership claims under `/tmp/learncard-verification-<uid>-ports/`, held until `down`; this is not a global stack lock. Claims prevent another verifier from allocating a temporarily unbound port, including the partner port before its journey starts. Stale claims are retained conservatively: recover them with ownership-checked teardown of their stack directory, never by deleting claims or adopting listeners. An unrelated process can still steal a released socket during startup handoff; startup must fail rather than adopt it.
 
@@ -66,7 +68,11 @@ gh workflow run verification.yml --ref <branch>
 gh run list --workflow verification.yml
 ```
 
-The workflow also runs for non-draft PRs touching the covered surfaces, on an ephemeral GitHub-hosted Ubuntu runner, never `pull_request_target` or a privileged self-hosted runner. It installs the pinned toolchain/dependencies/Chromium, prepares, preflights, runs the fresh catalog, and always attempts ownership-checked teardown. Only allowlisted status/count summaries and numeric phase/journey durations are uploaded; raw reports, logs, sessions, traces and seeds stay off artifacts. Hosted execution is unobserved until a workflow run actually completes; local results are not a hosted-CI pass.
+The workflow also runs for non-draft PRs touching the covered surfaces, on ephemeral GitHub-hosted Ubuntu runners, never `pull_request_target` or privileged self-hosted runners. Unit/static checks and the production SQLite bundle check start independently. Three catalog shards each install the pinned tools/dependencies/Chromium, prepare and preflight, and start their own owned stack. Each shard drives its assigned features serially; there is no concurrent mutation of a shared harness, checkout, database or session. Message navigation runs once on shard 1; campaign authorization runs once on shard 2. Shard 3 has no extra script. All three always attempt ownership-checked teardown.
+
+`scripts/verification-shards.json` is the fixed partition. `verification-catalog.mjs` reads the executable feature declarations without importing SDKs or generated files, and the source checks reject missing/duplicated features or scripts. Before sanitization can hide duplicate/unknown rows, shard staging validates exact original feature and entry IDs against that catalog. A passing hosted full-catalog gate requires the union of all three shards to cover every required entry, plus successful source checks, bundle checks, startup, assigned scripts, catalog, teardown and evidence handoff. Local `run all` remains serial.
+
+Each shard retains only a validated envelope and already-staged screenshots/report, plus separate numeric timing/browser-profile artifacts. These are bound to run ID, checkout SHA, PR head SHA, catalog/partition fingerprints and attempt. The aggregate uses the newest attempt for each shard within the same run/source; rerun-failed-jobs may reuse an earlier successful sibling. An invalid newer artifact cannot fall back to older green evidence. The aggregate replaces the publisher-compatible `lc-proof-media-<run id>` and `lc-verification-summary-<run id>` artifacts, including a current failed report-only payload if evidence is missing. Safe partial failure screenshots remain publishable while the gate fails. Raw reports, logs, sessions, traces, seeds, videos, database state and compiled outputs are never transferred between runners. Retention is 14 days. Hosted execution is unobserved until a workflow run actually completes; local results are not a hosted-CI pass.
 
 ### Build caching and timings
 
@@ -99,8 +105,38 @@ capture and closure. Durations use a monotonic clock. Startup timing files are c
 after ownership is claimed, so a failed preflight can be retried in the same directory.
 Timing writes are best-effort diagnostics: a storage failure cannot prevent work or mask its
 original error. Completed/failed phases are saved at each boundary when storage is available; a killed process can leave a phase marked running without a final duration.
+CI presents stack startup/bootstrap, message navigation, and catalog execution as separate
+steps. The summary also reads `startup/<id>/timings.json` and `scripts/<id-name>/timings.json`:
+startup commands break out browser/harness setup, each bootstrap sign-in/reload/evidence
+capture, evidence/browser closure, and the final doctor check. Script commands break out
+stack checks, script loading, browser/harness setup, execution, evidence closure and cleanup.
+Each `up`, `run`, and `script` records an inclusive `command-total`; bootstrap is also an
+inclusive parent. Do not add parent totals to their children. Command timers exclude CLI
+module loading and the workflow's preliminary install/build/test steps: use the GitHub full
+workflow duration as the end-to-end baseline. Command groups are shown by ordinal number,
+never by private run directory, arbitrary script name, profile ID or URL. A failed/cancelled
+startup or navigation command cannot appear successful merely because the catalog was skipped.
+
 The hosted Markdown/JSON summaries retain only allowlisted phase/feature names, statuses,
 coverage counts and validated numeric durations. Raw timestamps and error text are excluded.
+
+CI also runs `python3 -B scripts/profile-verification-traces.py STACK_DIR OUTPUT_DIR`
+(Python 3 standard library) after teardown. It reads the existing per-feature Playwright
+trace archives in place and adds `browser-profile.json` / `.md` to the sanitized-summary
+artifact. The current parser supports the repository-pinned Playwright trace version 8;
+unsupported, malformed, truncated and incomplete traces are counted explicitly.
+Only fixed feature/operation names, counts and numeric durations leave the runner. It
+never extracts or uploads trace payloads, parameters, selectors, URLs, errors or images.
+The profiler is diagnostic and cannot turn a failed verification into success. A two-minute
+step timeout, a 1 GiB total trace-stream budget, per-archive limits and call/line caps bound
+diagnostic cost; hitting a budget is reported as limited input.
+
+Use the per-feature navigation, screenshot, assertion and interaction rows to identify
+where to investigate next. API durations include browser/load/actionability waits, not
+just server work. Active time merges overlapping calls within the feature's browser
+clock; category rows may overlap and must not be added as wall time. SDK work, setup,
+trace/context closure and time between browser calls are outside this profile. It does
+not replace the full feature/command timings or justify removing persistence assertions.
 
 ### Sharing a live stack between agents
 
@@ -167,7 +203,7 @@ $LCV script /tmp/my-check.mjs --dir /tmp/lcv [--headed] [--video]
 $LCV script -e 'const lc = await v.sdk(v.actors.issuer); return lc.id.did();' --dir /tmp/lcv
 ```
 
-A runnable reference lives at [scripts/example.ts](scripts/example.ts) (`$LCV script .agents/skills/verify-learncard/scripts/example.ts --dir /tmp/lcv`). The `v` API is `VerificationContext` in `scripts/verification/types.ts` plus `expect`, `stack` (URLs), `cli(args, workdir?)` and `db`. Tips:
+A runnable reference lives at [scripts/example.ts](scripts/example.ts) (`$LCV script .agents/skills/verify-learncard/scripts/example.ts --dir /tmp/lcv`). The `v` API is `VerificationContext` in `apps/learn-card-app/scripts/verification/types.ts` plus `expect`, `stack` (URLs), `cli(args, workdir?)` and `db`. Tips:
 
 - `v.actors.{learner,recipient,issuer}` are fresh per run. `v.newActor('role')` mints more.
 - `v.newPage(label, { signInAs, createProfile: false })` leaves the account profile-less, so you can drive onboarding at `/login`.

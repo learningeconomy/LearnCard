@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { IonIcon } from '@ionic/react';
-import { addOutline, chevronDownOutline, closeOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { addOutline, chevronDownOutline, closeOutline } from 'learn-card-base/icons/ionicons';
 
 import { ImageUpload, ScreenshotUpload } from '../components/ImageUpload';
 import { AGE_RATING_OPTIONS, CATEGORY_OPTIONS } from '../types';
@@ -45,9 +45,9 @@ const Counter: React.FC<{ value: string; max: number }> = ({ value, max }) => (
 interface ListingIdentityFieldsProps {
     data: Pick<ListingData, 'name' | 'tagline' | 'iconUrl'>;
     onChange: (updates: Partial<ListingData>) => void;
-    iconRef?: React.RefObject<HTMLDivElement>;
-    nameRef?: React.RefObject<HTMLInputElement>;
-    taglineRef?: React.RefObject<HTMLInputElement>;
+    iconRef?: React.RefObject<HTMLDivElement | null>;
+    nameRef?: React.RefObject<HTMLInputElement | null>;
+    taglineRef?: React.RefObject<HTMLInputElement | null>;
 }
 
 export const ListingIdentityFields: React.FC<ListingIdentityFieldsProps> = ({
@@ -112,7 +112,7 @@ export const ListingIdentityFields: React.FC<ListingIdentityFieldsProps> = ({
 interface ListingDetailsFieldsProps {
     details: ListingDetails;
     onChange: (updates: Partial<ListingDetails>) => void;
-    descriptionRef?: React.RefObject<HTMLTextAreaElement>;
+    descriptionRef?: React.RefObject<HTMLTextAreaElement | null>;
 }
 
 export const ListingDetailsFields: React.FC<ListingDetailsFieldsProps> = ({
@@ -174,7 +174,7 @@ export const ListingDetailsFields: React.FC<ListingDetailsFieldsProps> = ({
                         onClick={() => onChange({ screenshots: [...details.screenshots, ''] })}
                         className={ADD_BUTTON_CLASS}
                     >
-                        <IonIcon icon={addOutline} />
+                        <AppIcon icon={addOutline} />
                         Add screenshot
                     </button>
                 )}
@@ -186,7 +186,7 @@ export const ListingDetailsFields: React.FC<ListingDetailsFieldsProps> = ({
 interface StandOutSectionProps {
     details: ListingDetails;
     onChange: (updates: Partial<ListingDetails>) => void;
-    fieldRefs?: Partial<Record<OptionalFormatField, React.RefObject<HTMLInputElement>>>;
+    fieldRefs?: Partial<Record<OptionalFormatField, React.RefObject<HTMLInputElement | null>>>;
     defaultOpen?: boolean;
 }
 
@@ -217,7 +217,7 @@ export const StandOutSection: React.FC<StandOutSectionProps> = ({
                         Optional details that help people find and trust your app.
                     </p>
                 </div>
-                <IonIcon
+                <AppIcon
                     icon={chevronDownOutline}
                     className={`text-grayscale-500 text-xl shrink-0 ml-4 transition-transform ${
                         open ? 'rotate-180' : ''
@@ -260,7 +260,7 @@ export const StandOutSection: React.FC<StandOutSectionProps> = ({
                                         }
                                         className="px-3 text-grayscale-400 hover:text-red-500 transition-colors"
                                     >
-                                        <IonIcon icon={closeOutline} className="text-xl" />
+                                        <AppIcon icon={closeOutline} className="text-xl" />
                                     </button>
                                 </div>
                             ))}
@@ -273,7 +273,7 @@ export const StandOutSection: React.FC<StandOutSectionProps> = ({
                                 }
                                 className={ADD_BUTTON_CLASS}
                             >
-                                <IonIcon icon={addOutline} />
+                                <AppIcon icon={addOutline} />
                                 Add highlight
                             </button>
                         )}

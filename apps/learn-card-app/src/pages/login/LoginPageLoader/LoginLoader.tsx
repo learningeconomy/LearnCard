@@ -1,21 +1,23 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Typewriter from 'typewriter-effect';
-import _ from 'lodash-es';
+import { shuffle } from 'lodash-es';
 
 import * as m from '../../../paraglide/messages.js';
 import { useLocale } from '../../../i18n';
 
-import { IonContent, IonPage, IonRow } from '@ionic/react';
+import { AppRow } from 'learn-card-base/ui/layout';
 import { useTenantBrandingAssets } from '../../../config/brandingAssets';
 
-import { useTheme } from '../../../theme/hooks/useTheme';
+import themeStore from '../../../theme/store/themeStore';
+import { getThemeLoaderColors, resolveThemeId } from '../../../theme/helpers/themeIds';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 export const LoginLoadingPage: React.FC = () => {
     const locale = useLocale();
 
     const messages = useMemo(
         () =>
-            _.shuffle([
+            shuffle([
                 m['login.loader.messages.0'](),
                 m['login.loader.messages.1'](),
                 m['login.loader.messages.2'](),
@@ -31,8 +33,9 @@ export const LoginLoadingPage: React.FC = () => {
         [locale]
     );
     const { textLogo } = useTenantBrandingAssets();
-    const { theme } = useTheme();
-    const { loaders } = theme.colors.defaults;
+    // Rendered before FullApp loads (App's Suspense fallback), so read the loader colors from the theme
+    // JSON instead of useTheme(), which would pull every theme's icon set into the entry.
+    const loaders = getThemeLoaderColors(resolveThemeId(themeStore.use.theme()));
     const [currentColorIndex, setCurrentColorIndex] = useState(0);
     const colors = useMemo(() => [...loaders], [loaders]);
     const interval = 5200;
@@ -46,9 +49,9 @@ export const LoginLoadingPage: React.FC = () => {
     }, [colors, interval]);
 
     return (
-        <IonPage>
-            <IonContent fullscreen className="flex items-center justify-center">
-                <IonRow
+        <AppPage>
+            <AppContent fullscreen className="flex items-center justify-center">
+                <AppRow
                     className="h-full w-full transition-colors duration-1000 ease-in-out flex items-center justify-center text-white text-2xl"
                     style={{ backgroundColor: colors[currentColorIndex] }}
                 >
@@ -70,9 +73,9 @@ export const LoginLoadingPage: React.FC = () => {
                             />
                         </div>
                     </div>
-                </IonRow>
-            </IonContent>
-        </IonPage>
+                </AppRow>
+            </AppContent>
+        </AppPage>
     );
 };
 

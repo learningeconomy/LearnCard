@@ -1,6 +1,12 @@
+import type { ContractWriteAction } from '@helpers/contract-write-mode.helpers';
 import cloneDeep from 'lodash/cloneDeep';
+import type { Transaction } from 'neo4j-driver';
+import { neogma } from '@instance';
+import { lockClaimLinkRequestForStorage } from '@accesslayer/claim-link-request-fence';
+import type { ReferralSelfTestIssuanceClaim } from '@accesslayer/consentflowcontract/referral-self-test-issuance';
 import {
     CredentialFieldError,
+    isDisplayOnlyAnchorTemplate,
     isEncrypted,
     isVC2Format,
     materializeCredentialFields,
@@ -12,6 +18,7 @@ import {
     UnsignedVC,
     LCNNotificationTypeEnumValidator,
     ContactMethodQueryType,
+    ConsentFlowExternalGrantExpectation,
 } from '@learncard/types';
 import { ProfileType, SigningAuthorityForUserType } from 'types/profile';
 import {
@@ -19,6 +26,7 @@ import {
     getIssuerDisplayName,
     getIssuerOwnerProfile,
     getIssuerProfileId,
+    isAppStoreListingIssuer,
 } from '../types/issuer';
 import { trace, traceDb } from '@tracing';
 import { injectObv3AlignmentsIntoCredentialForBoost } from '@services/skills-provider/inject';
@@ -30,13 +38,14 @@ import {
 import { setCredentialSubjectIds } from '@helpers/credentialSubject.helpers';
 
 import { getBoostOwner } from '@accesslayer/boost/relationships/read';
-import { BoostInstance } from '@models';
+import { BoostInstance, CredentialInstance } from '@models';
 import { constructUri } from './uri.helpers';
 import { storeCredential } from '@accesslayer/credential/create';
+import { releaseUnlinkedCredential } from '@accesslayer/credential/delete';
 import { createBoostInstanceOfRelationship } from '@accesslayer/boost/relationships/create';
 import {
     createSentCredentialRelationship,
-    createCredentialIssuedViaContractRelationship,
+    createContractCredentialRelationships,
     createListingSentCredentialRelationship,
 } from '@accesslayer/credential/relationships/create';
 import { acceptCredential, getCredentialUri } from './credential.helpers';
@@ -50,6 +59,15 @@ import { DbTermsType } from 'types/consentflowcontract';
 import { appendBitstringStatusListEntries } from './status-list.helpers';
 import { getIssuedCredentialPayload } from './issuedCredentialStatus.helpers';
 import type { IssuedCredential } from '../types/credential';
+import type { Context } from '@routes';
+
+/** No commit was attempted: the caller can safely retry this claim's storage. */
+export class ClaimLinkStorageRejectedError extends Error {
+    constructor(cause: unknown) {
+        super('Claim-link storage transaction was rolled back', { cause });
+        this.name = 'ClaimLinkStorageRejectedError';
+    }
+}
 
 export const getBoostUri = (id: string, domain: string): string =>
     constructUri('boost', id, domain);
@@ -84,7 +102,7 @@ export const isEditableBoost = (boost: BoostInstance): boolean => {
  */
 export const isBoostViewableByClaimLink = async (boost: BoostInstance): Promise<boolean> => {
     const defaultRoles = await boost.findRelationships({ alias: 'defaultRole' });
-    const defaultRole = defaultRoles[0]?.target as any;
+    const defaultRole = defaultRoles[0]?.target;
     const canView = defaultRole?.canView ?? defaultRole?.dataValues?.canView;
 
     if (typeof canView === 'boolean') return canView;
@@ -137,10 +155,19 @@ export const sendBoost = async ({
     skipNotification = false,
     autoAcceptCredential = false,
     contractTerms,
+    expectedExternalGrant,
+    contractWriterProfileId,
+    allowConsumedOneTime = false,
     metadata,
+    listingId,
     activityId,
     integrationId,
-    listingId,
+    credentialId,
+    atomicClaimLink = false,
+    claimLinkOwnerToken,
+    onStorageStart,
+    forceSuggest = false,
+    referralSelfTestClaim,
 }: {
     from: CredentialIssuer;
     to: ProfileType;
@@ -150,10 +177,20 @@ export const sendBoost = async ({
     skipNotification?: boolean;
     autoAcceptCredential?: boolean;
     contractTerms?: DbTermsType;
+    expectedExternalGrant?: ConsentFlowExternalGrantExpectation;
+    contractWriterProfileId?: string;
+    allowConsumedOneTime?: boolean;
     metadata?: Record<string, unknown>;
     activityId?: string;
     integrationId?: string;
     listingId?: string;
+    credentialId?: string;
+    atomicClaimLink?: boolean;
+    claimLinkOwnerToken?: string;
+    onStorageStart?: () => void;
+    /** Contract writes: land as a suggestion even where the app could write (LC-2423). */
+    forceSuggest?: boolean;
+    referralSelfTestClaim?: ReferralSelfTestIssuanceClaim;
 }): Promise<string> => {
     return trace(
         'boost',
@@ -178,44 +215,118 @@ export const sendBoost = async ({
             }
 
             // Preserve the issuer's payload without decrypting or counter-signing it.
-            const credentialInstance = await traceDb('storeCredential', () =>
-                storeCredential(credential)
-            );
-
-            const tasks = [
-                createBoostInstanceOfRelationship(credentialInstance, boost),
-                createSentCredentialRelationship(
-                    from,
-                    to,
-                    credentialInstance,
-                    metadata,
-                    activityId,
-                    integrationId
-                ),
-            ];
-
-            if (listingId) {
-                tasks.push(
-                    createListingSentCredentialRelationship(
-                        listingId,
-                        to,
-                        credentialInstance,
-                        metadata,
-                        activityId,
-                        integrationId
-                    )
-                );
+            // Contract auto-boosts are signed by the writer, whose profile owns the status list.
+            const persistDelivery = async (
+                transaction?: Transaction
+            ): Promise<CredentialInstance> => {
+                const stored = await traceDb('storeCredential', () => {
+                    if (atomicClaimLink) onStorageStart?.();
+                    return storeCredential(
+                        credential,
+                        transaction,
+                        contractWriterProfileId ?? fromProfile.profileId,
+                        credentialId === undefined ? undefined : { credentialId }
+                    );
+                });
+                if (!contractTerms) {
+                    await traceDb('createRelationships', async () => {
+                        await createBoostInstanceOfRelationship(stored, boost, transaction);
+                        await createSentCredentialRelationship(
+                            from,
+                            to,
+                            stored,
+                            metadata,
+                            activityId,
+                            integrationId,
+                            transaction
+                        );
+                        if (
+                            listingId &&
+                            (!isAppStoreListingIssuer(from) ||
+                                from.listing.listing_id !== listingId)
+                        ) {
+                            await createListingSentCredentialRelationship(
+                                listingId,
+                                to,
+                                stored,
+                                metadata,
+                                activityId,
+                                integrationId,
+                                transaction
+                            );
+                        }
+                    });
+                }
+                return stored;
+            };
+            let credentialInstance: CredentialInstance;
+            // Claim recovery distinguishes rejected writes from an unacknowledged commit.
+            if (atomicClaimLink) {
+                const session = neogma.driver.session();
+                const transaction = session.beginTransaction();
+                let commitStarted = false;
+                try {
+                    if (credentialId) {
+                        if (!claimLinkOwnerToken) throw new Error('Claim-link owner is required');
+                        await lockClaimLinkRequestForStorage(
+                            transaction,
+                            credentialId,
+                            claimLinkOwnerToken
+                        );
+                    }
+                    credentialInstance = await persistDelivery(transaction);
+                    commitStarted = true;
+                    await transaction.commit();
+                } catch (error) {
+                    try {
+                        await transaction.rollback();
+                    } catch {
+                        // Rollback failure cannot replace the original storage/commit outcome.
+                    }
+                    if (!commitStarted) throw new ClaimLinkStorageRejectedError(error);
+                    throw error;
+                } finally {
+                    await session.close();
+                }
+            } else {
+                credentialInstance = contractTerms
+                    ? await persistDelivery()
+                    : await neogma.getTransaction(null, persistDelivery);
             }
 
-            if (contractTerms) {
-                tasks.push(
-                    createCredentialIssuedViaContractRelationship(credentialInstance, contractTerms)
-                );
+            let contractAction: ContractWriteAction | undefined;
+            try {
+                if (contractTerms) {
+                    contractAction = await traceDb('createRelationships', () =>
+                        createContractCredentialRelationships({
+                            issuer: from,
+                            writerProfileId: contractWriterProfileId ?? fromProfile.profileId,
+                            recipient: to,
+                            credential: credentialInstance,
+                            boost,
+                            terms: contractTerms,
+                            expectedExternalGrant,
+                            metadata,
+                            activityId,
+                            integrationId,
+                            listingId,
+                            allowConsumedOneTime,
+                            forceSuggest,
+                            ...(referralSelfTestClaim && { referralSelfTestClaim }),
+                        })
+                    );
+                }
+            } catch (error) {
+                try {
+                    await releaseUnlinkedCredential(credentialInstance.id);
+                } catch {
+                    console.error('BOOST_UNLINKED_CREDENTIAL_CLEANUP_FAILED');
+                }
+                throw error;
             }
-
-            await traceDb('createRelationships', () => Promise.all(tasks));
-
-            if (autoAcceptCredential) {
+            const suggested = contractAction === 'suggest';
+            // A suggestion waits for the holder (LC-2423): never accept it for them.
+            if (autoAcceptCredential && !suggested) {
                 await acceptCredential(to, getCredentialUri(credentialInstance.id, domain), {
                     skipNotification,
                 });
@@ -223,8 +334,32 @@ export const sendBoost = async ({
 
             const boostUri = getCredentialUri(credentialInstance.id, domain);
 
+            // Contract writes are usually silent because the app syncs them in; a
+            // suggestion needs the holder, so it always tells them.
+            if (suggested) {
+                addNotificationToQueue({
+                    type: LCNNotificationTypeEnumValidator.enum.CREDENTIAL_SUGGESTED,
+                    to,
+                    from: fromProfile,
+                    message: getNotificationMessage(
+                        'credentialSuggested',
+                        resolveRecipientLocale(to),
+                        { issuer: getIssuerDisplayName(from) }
+                    ),
+                    data: {
+                        vcUris: [boostUri],
+                        metadata: { ...(metadata ?? {}), boostUri: sourceBoostUri },
+                    },
+                }).catch((err: unknown) => {
+                    console.error('[sendBoost] CREDENTIAL_SUGGESTED notification enqueue failed', {
+                        err: err instanceof Error ? err.message : String(err),
+                        to: to.profileId,
+                    });
+                });
+            }
+
             if (typeof boostUri === 'string') {
-                if (!skipNotification) {
+                if (!skipNotification && !suggested) {
                     // LC-1644: fire-and-forget the BOOST_RECEIVED notification enqueue.
                     // addNotificationToQueue is an SQS SendMessage in prod (~5-30ms) or a
                     // direct webhook call in offline/dev. Neither produces a value the caller
@@ -269,12 +404,22 @@ export const sendBoost = async ({
     );
 };
 
+export const isDirectRecognitionClaimHolder = (user: Context['user']): boolean =>
+    user?.isChallengeValid === true &&
+    user.isHolderVerified === true &&
+    !user.isAuthGrant &&
+    !user.onBehalfOf;
+
 export const issueClaimLinkBoost = async (
     boost: BoostInstance,
     domain: string,
     from: CredentialIssuer,
     to: ProfileType,
-    signingAuthorityForUser: SigningAuthorityForUserType
+    signingAuthorityForUser: SigningAuthorityForUserType,
+    credentialId?: string,
+    onStorageStart?: () => void,
+    claimLinkOwnerToken?: string,
+    recognition?: 'human' | 'automatic'
 ): Promise<string> => {
     const boostCredential = JSON.parse(boost.dataValues?.boost) as UnsignedVC | VC;
     const boostId = boost?.dataValues?.id;
@@ -287,13 +432,24 @@ export const issueClaimLinkBoost = async (
 
     setCredentialSubjectIds(boostCredential, getDidWeb(domain, to.profileId));
 
-    // Embed the boostURI into the boost credential for verification purposes.
     if (boostCredential.type.includes('BoostCredential')) {
         boostCredential.boostId = boostURI;
     }
 
-    // Inject OBv3 skill alignments based on boost's framework/skills
     await injectObv3AlignmentsIntoCredentialForBoost(boostCredential, boost, domain);
+
+    if (recognition) {
+        appendTemplateEvidenceToCredential(boostCredential, {
+            evidence: {
+                type: ['Evidence'],
+                name: 'Recognition approval',
+                narrative:
+                    recognition === 'automatic'
+                        ? 'The organization’s scheduled approval policy authorized this nomination.'
+                        : 'An authorized human approved this nomination.',
+            },
+        });
+    }
 
     const vc = await issueCredentialWithSigningAuthority(
         from,
@@ -311,6 +467,10 @@ export const issueClaimLinkBoost = async (
         domain,
         skipNotification: true,
         autoAcceptCredential: true,
+        credentialId,
+        atomicClaimLink: true,
+        claimLinkOwnerToken,
+        onStorageStart,
     });
 };
 
@@ -344,11 +504,21 @@ export const prepareCredentialFromBoost = async (
         recipientDid?: string;
         recipientName?: string;
         issuerDid?: string;
+        /** Transient issuance body for a display-only managed anchor; never persisted. */
+        credential?: UnsignedVC | VC;
     } = {}
 ): Promise<UnsignedVC> => {
     const { templateData, recipientDid, recipientName, issuerDid } = options;
 
-    let boostJsonString = boost.dataValues.boost;
+    let boostJsonString = options.credential
+        ? convertCredentialToBoostTemplateJSON(options.credential)
+        : boost.dataValues.boost;
+    if (!options.credential && isDisplayOnlyAnchorTemplate(JSON.parse(boostJsonString))) {
+        throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'Display-only anchors require an issuance credential in the request.',
+        });
+    }
     const allowAutoAppendEvidence = shouldAutoAppendTemplateEvidence(boostJsonString);
 
     // Auto-inject known system variables into templateData
@@ -524,7 +694,6 @@ const credentialContextSupportsDynamicEvidence = (credential: UnsignedVC): boole
  * Throws TRPCError if not found.
  */
 export const resolveBoostByUri = async (boostUri: string): Promise<BoostInstance> => {
-    const { TRPCError } = await import('@trpc/server');
     const { getBoostByUri } = await import('@accesslayer/boost/read');
 
     const boost = await getBoostByUri(boostUri);

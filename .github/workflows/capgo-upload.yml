@@ -64,6 +64,19 @@ on:
                 required: false
                 type: string
                 default: 'true'
+            stage_in_build:
+                description: |
+                    If 'true', also pass tenant/stage to the build. The app's `build` script
+                    re-runs prepare-native-config from $TENANT/$STAGE, which otherwise
+                    rewrites the prepared config with the default (production) one.
+                required: false
+                type: string
+                default: ''
+            enable_auth_debug_widget:
+                description: Build with the auth debug widget on ('true'), overriding the environment var. Empty keeps the var.
+                required: false
+                type: string
+                default: ''
         secrets:
             CAPGO_TOKEN:
                 required: true
@@ -89,7 +102,7 @@ jobs:
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.2
+                  bun-version: 1.4.5
 
             - name: Setup Bun cache
               uses: actions/cache@v6
@@ -125,33 +138,38 @@ jobs:
               env:
                   NODE_ENV: ${{ vars.NODE_ENV }}
                   VITE_NODE_ENV: ${{ vars.VITE_NODE_ENV }}
-                  VITE_ENABLE_AUTH_DEBUG_WIDGET: ${{ vars.VITE_ENABLE_AUTH_DEBUG_WIDGET }}
+                  VITE_ENABLE_AUTH_DEBUG_WIDGET: ${{ inputs.enable_auth_debug_widget || vars.VITE_ENABLE_AUTH_DEBUG_WIDGET }}
+                  TENANT: ${{ inputs.stage_in_build == 'true' && inputs.tenant || '' }}
+                  STAGE: ${{ inputs.stage_in_build == 'true' && inputs.stage || '' }}
                   VITE_WEB3AUTH_CLIENT_ID: ${{ secrets.VITE_WEB3AUTH_CLIENT_ID }}
                   VITE_WEB3AUTH_RPC_TARGET: ${{ secrets.VITE_WEB3AUTH_RPC_TARGET }}
                   GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
 
-            # Ensure the channel exists before uploading. `channel add` errors if
-            # the channel already exists, so swallow only that case — auth, network,
-            # and invalid-id errors must still fail the job. Secret is passed via env
-            # (CAPGO_TOKEN) rather than --apikey to keep it out of process listings.
+            # The CLI succeeds if the channel already exists and is accessible.
+            # Other failures, including inaccessible channels, must fail the job.
             - name: Ensure CapGo channel exists
               working-directory: apps/${{ inputs.project }}
               env:
                   CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
-              run: |
-                  set -o pipefail
-                  if ! OUTPUT=$(bunx --package @capgo/cli@8.50.3 capgo channel add \
-                      "${{ inputs.channel }}" \
-                      "${{ inputs.app_id }}" 2>&1); then
-                      echo "$OUTPUT"
-                       if echo "$OUTPUT" | grep -qiE 'already exist|duplicate key value violates unique constraint'; then
-                           echo "Channel already exists — continuing."
-                       else
-                           exit 1
-                       fi
-                  else
-                      echo "$OUTPUT"
-                  fi
+                  CHANNEL: ${{ inputs.channel }}
+                  APP_ID: ${{ inputs.app_id }}
+              run: bunx --package @capgo/cli@8.90.1 capgo channel add "$CHANNEL" "$APP_ID"
+
+            # Capgo's "Disable auto downgrade under native" blocks any bundle whose
+            # version is below the installed native version. iOS store builds are
+            # 20.0.x while bundles are 1.100.x, so with it on, no iPhone ever takes
+            # an OTA update. New channels can default to it on, so turn it off on
+            # every upload; this also undoes it if someone re-enables it.
+            - name: Allow updates below native version (CapGo)
+              working-directory: apps/${{ inputs.project }}
+              env:
+                  CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
+                  APP_ID: ${{ inputs.app_id }}
+                  CHANNEL: ${{ inputs.channel }}
+              run: >-
+                  bunx --package @capgo/cli@8.90.1 capgo channel set "$CHANNEL"
+                  --downgrade
+                  "$APP_ID"
 
             # Inputs are passed through env and referenced as quoted shell vars so
             # a crafted value (e.g. a version string read from a fork PR's
@@ -167,7 +185,7 @@ jobs:
                   PACKAGE_JSON: ${{ github.workspace }}/${{ inputs.package_json }}
                   NODE_MODULES_PATH: ${{ github.workspace }}/${{ inputs.node_modules_path }}
               run: >-
-                  bunx --package @capgo/cli@8.50.3 capgo bundle upload
+                  bunx --package @capgo/cli@8.90.1 capgo bundle upload
                   "$APP_ID"
                   --delta
                   --path "$BUILD_PATH"
@@ -185,7 +203,7 @@ jobs:
                   CHANNEL: ${{ inputs.channel }}
                   VERSION: ${{ inputs.version }}
               run: >-
-                  bunx --package @capgo/cli@8.50.3 capgo channel set "$CHANNEL"
+                  bunx --package @capgo/cli@8.90.1 capgo channel set "$CHANNEL"
                   --bundle "$VERSION"
                   --self-assign
                   "$APP_ID"
