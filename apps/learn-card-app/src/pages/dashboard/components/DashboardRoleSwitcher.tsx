@@ -4,6 +4,8 @@ import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import {
     useWallet,
     useGetProfile,
+    useIsProfileRestoring,
+    SkeletonBlock,
     useToast,
     ToastTypeEnum,
     useDeviceTypeByWidth,
@@ -37,6 +39,7 @@ const visibleRoles = LearnCardRoles.filter(r => r.type !== LearnCardRolesEnum.co
 const DashboardRoleSwitcher: React.FC = () => {
     const { initWallet } = useWallet();
     const { data: lcNetworkProfile, refetch: refetchProfile } = useGetProfile();
+    const isProfileRestoring = useIsProfileRestoring();
     const { presentToast } = useToast();
     const { isDesktop } = useDeviceTypeByWidth();
     const { newModal } = useModal();
@@ -60,8 +63,14 @@ const DashboardRoleSwitcher: React.FC = () => {
         }
     }, [lcNetworkProfile?.role, optimisticRole]);
 
+    // Read the profile's role directly. Waiting for the effect above to copy it into `role` would
+    // render the Learner fallback for one commit right after the skeleton goes away.
+    const profileRole =
+        lcNetworkProfile && 'role' in lcNetworkProfile ? lcNetworkProfile.role : undefined;
     const activeRole = (
-        isChildProfile ? LearnCardRolesEnum.learner : (role ?? LearnCardRolesEnum.learner)
+        isChildProfile
+            ? LearnCardRolesEnum.learner
+            : (optimisticRole ?? profileRole ?? role ?? LearnCardRolesEnum.learner)
     ) as LearnCardRolesEnum;
 
     const roleLabel = getRoleTitle(activeRole);
@@ -125,6 +134,16 @@ const DashboardRoleSwitcher: React.FC = () => {
             {!isChildProfile && <CaretDown className="ml-0.5 text-grayscale-400 w-[9px]" />}
         </>
     );
+
+    // Until the profile answers there is no role to show, and defaulting to Learner would flash the
+    // wrong one for a Teacher or Developer.
+    if (isProfileRestoring) {
+        return (
+            <span aria-busy="true" className="inline-flex">
+                <SkeletonBlock className="h-[29px] w-[96px] rounded-full" />
+            </span>
+        );
+    }
 
     if (isChildProfile) {
         return (

@@ -13,6 +13,7 @@ import { resolveTenantFromRequest, type ResolvedTenant } from '@learncard/email-
 
 import { getEmptyLearnCard } from '@helpers/learnCard.helpers';
 import { resolveAccountDid } from '@helpers/accountDid.helpers';
+import { formatTrpcError } from '@helpers/trpcErrorFormatter';
 import { consumeChallengeForDid } from '@cache/challenges';
 import { isEscrowEnabled } from '../services/escrow-enclave';
 
@@ -31,6 +32,7 @@ export type Context = {
         did: string;
         isChallengeValid: boolean;
         authorizedDid?: boolean;
+        isHolderVerified?: boolean;
     };
     domain: string;
     tenant: ResolvedTenant;
@@ -40,7 +42,10 @@ export type Context = {
     authorizationHeader?: string;
 };
 
-export const t = initTRPC.context<Context>().meta<OpenApiMeta>().create();
+export const t = initTRPC
+    .context<Context>()
+    .meta<OpenApiMeta>()
+    .create({ errorFormatter: formatTrpcError });
 
 export const createContext = async (
     options:
@@ -119,10 +124,11 @@ export const createContext = async (
                         'did:web:network.learncard.com',
                     ];
                     const authorizedDid = authorizedDids?.includes(did);
+                    const isHolderVerified = decodedJwt.iss === did;
 
                     if (!challenge)
                         return {
-                            user: { did, isChallengeValid: false, authorizedDid },
+                            user: { did, isChallengeValid: false, authorizedDid, isHolderVerified },
                             domain,
                             tenant,
                             debug,
@@ -134,7 +140,12 @@ export const createContext = async (
                     const cacheResponse = await consumeChallengeForDid(did, challenge);
 
                     return {
-                        user: { did, isChallengeValid: Boolean(cacheResponse), authorizedDid },
+                        user: {
+                            did,
+                            isChallengeValid: Boolean(cacheResponse),
+                            authorizedDid,
+                            isHolderVerified,
+                        },
                         domain,
                         tenant,
                         debug,

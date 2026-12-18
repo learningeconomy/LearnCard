@@ -52,7 +52,18 @@ export const getCHAPIPlugin = async (): Promise<CHAPIPlugin> => {
 
     if (canSafelyPatchNavigatorCredentials) {
         try {
+            const credentials = window.navigator.credentials;
+            const create = credentials?.create;
             await loadOnce();
+            const patched = window.navigator.credentials;
+            // CHAPI proxies get/store. Native WebAuthn create needs its original receiver.
+            if (
+                patched !== credentials &&
+                typeof create === 'function' &&
+                patched.create === create
+            ) {
+                patched.create = create.bind(credentials);
+            }
         } catch {
             // non-blocking
         }

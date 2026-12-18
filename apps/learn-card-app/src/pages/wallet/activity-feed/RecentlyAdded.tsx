@@ -34,6 +34,7 @@ export const RecentlyAdded: React.FC = () => {
                     {m['passport.activity.recent']()}
                 </h2>
                 <button
+                    id="wallet-credentials-see-all"
                     type="button"
                     onClick={openSeeAll}
                     className="font-poppins text-[13px] font-medium text-grayscale-800 hover:text-grayscale-900 transition-colors rounded-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"

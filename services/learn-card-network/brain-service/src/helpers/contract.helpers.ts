@@ -25,6 +25,10 @@ export const areTermsValid = (
     if (termsCategoryReadKeys.some(key => !contractCategoryReadKeys.includes(key))) return false;
     if (termsCategoryWriteKeys.some(key => !contractCategoryWriteKeys.includes(key))) return false;
 
+    // LC-2421: the person's HCP choice is a subset of what the contract's HCP section offers.
+    const offeredHcp = contract.hcp?.categories ?? [];
+    if (terms.hcp?.categories?.some(category => !offeredHcp.includes(category))) return false;
+
     const requiredPersonalReadKeys = contractPersonalReadKeys.filter(
         key => contract.read?.personal?.[key]?.required
     );

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useHistory } from 'react-router-dom';
-import { capitalize } from 'lodash-es';
+import { useNavigate } from 'react-router';
+import { upperFirst } from 'lodash-es';
 import useOnScreen from 'learn-card-base/hooks/useOnScreen';
 
 import X from 'learn-card-base/svgs/X';
@@ -104,7 +104,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
     const onScreen: boolean = useOnScreen<HTMLDivElement>(ref, '-130px');
 
     const credentialUri = notification?.data?.vcUris?.[0];
-    const history = useHistory();
+    const navigate = useNavigate();
     const query = usePathQuery();
     const _uri = query.get('uri') ?? '';
     const _claim = query.get('claim') ?? '';
@@ -261,12 +261,12 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                     successCallback={async () => {
                         await handleSuccess();
                         setClaimModalOpen(false);
-                        history.replace('/notifications');
+                        navigate('/notifications', { replace: true });
                     }}
                     onDismiss={async () => {
                         handleReadStatus();
                         setClaimModalOpen(false);
-                        history.replace('/notifications');
+                        navigate('/notifications', { replace: true });
                     }}
                     notification={notification}
                     hideEndorsementRequestCard
@@ -381,6 +381,8 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                     expectedIssuerDid: issuerDid,
                     userDid,
                     requestedAt: latest.requestedAt,
+                    // Set by the network when the issuer sent it, never by the issuer.
+                    sentAt: notification?.sent,
                     expectedRequestId: requestId,
                     wallet,
                 });
@@ -428,7 +430,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                     queryClient.invalidateQueries({ queryKey: ['transcriptStatus'] }),
                     queryClient.invalidateQueries({ queryKey: ['useGetCredentials'] }),
                 ]);
-                history.replace('/school-connect?view=transcript');
+                navigate('/school-connect?view=transcript', { replace: true });
             } catch (error) {
                 log.error('transcript.auto-claim.failed', error);
                 presentToast(m['transcriptOptIn.autoAcceptFailed'](), {
@@ -457,7 +459,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
         initWallet,
         addVCtoWallet,
         queryClient,
-        history,
+        navigate,
         presentToast,
     ]);
     let buttonText: string = '';
@@ -491,6 +493,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                 acceptCredentialCompleted={isClaimed}
                 successCallback={handleSuccess}
                 notification={notification}
+                onDismissEndorsement={notification.archived ? undefined : handleArchive}
                 onDismiss={async () => {
                     handleReadStatus();
                     setClaimModalOpen(false);
@@ -548,6 +551,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                 acceptCredentialCompleted={isClaimed}
                 successCallback={handleSuccess}
                 notification={notification}
+                onDismissEndorsement={notification.archived ? undefined : handleArchive}
                 onDismiss={async () => {
                     handleReadStatus();
                     setClaimModalOpen(false);
@@ -605,7 +609,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                     )}
                     <button
                         type="button"
-                        aria-label={`View ${capitalize(title)}`}
+                        aria-label={`View ${upperFirst(title)}`}
                         className="notification-card-left-side px-[0px] flex cursor-pointer"
                         onClick={handleCardClick}
                     >
@@ -697,7 +701,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                                     className="cursor-pointer text-left"
                                     onClick={handleCardClick}
                                 >
-                                    {capitalize(title)}
+                                    {upperFirst(title)}
                                 </button>
                             </h3>
                             <p

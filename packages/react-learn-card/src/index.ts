@@ -18,6 +18,9 @@ export * from './helpers/externalUrl.helpers';
 // Export credential lifecycle (revoked/suspended) treatment helper
 export * from './helpers/lifecycle.helpers';
 
+// Newlines and unordered lists for credential About and Criteria text
+export * from './helpers/credentialPlainText';
+
 // Export SD-JWT-VC hooks and helpers
 export * from './hooks/useCredentialFormat';
 export * from './hooks/useParsedSdJwtVc';

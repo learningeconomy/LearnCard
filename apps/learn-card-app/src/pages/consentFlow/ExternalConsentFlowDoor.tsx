@@ -2,12 +2,12 @@ import React, { useState, useEffect, useRef } from 'react';
 
 import queryString from 'query-string';
 
-import { useHistory, useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import useCurrentUser from 'learn-card-base/hooks/useGetCurrentUser';
 import authStore from 'learn-card-base/stores/authStore';
 
-import { IonPage, IonCol, IonRow, IonSkeletonText, IonSpinner } from '@ionic/react';
+import { AppCol, AppRow } from 'learn-card-base/ui/layout';
 import FullScreenGameFlow from './GameFlow/FullScreenGameFlow';
 import ConsentFlowCredFrontDoor from './ConsentFlowCredFrontDoor';
 
@@ -44,13 +44,21 @@ import {
     ACCOUNT_CREATED_AT_KEY,
     SESSION_START_KEY,
 } from '@analytics';
+import { AppPage } from 'learn-card-base/ui/chrome';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
+import { AppSkeletonText } from 'learn-card-base/ui/feedback/AppSkeletonText';
 
 enum Step {
     landing,
     credFrontDoor,
 }
 
-const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }) => {
+/**
+ * Entry point for partner apps that send people to `/consent-flow` or `/consent-flow-login`.
+ * Both routes behave the same: someone who has already consented is sent straight back to
+ * `returnTo` (with their DID), and everyone else goes through the consent flow.
+ */
+const ExternalConsentFlowDoor: React.FC = () => {
     const currentUser = useCurrentUser();
     const account = useConsentAccountIdentity();
     const brandingConfig = useBrandingConfig();
@@ -58,7 +66,7 @@ const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }
     const { colors } = useTheme();
     const primaryColor = colors?.defaults?.primaryColor;
 
-    const history = useHistory();
+    const navigate = useNavigate();
     const location = useLocation();
     const adapter = useSignInAdapter();
     const queryClient = useQueryClient();
@@ -82,7 +90,17 @@ const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }
 
     const { data: consentedContracts, isLoading: consentedContractLoading } =
         useConsentedContracts();
-    const consentedContract = consentedContracts?.find(c => c?.contract?.uri === uri);
+    // Only consent still in effect counts. Withdrawn or used-up consent means consenting again,
+    // and needs_reconsent/suspended terms go through /consent-flow/review first (below).
+    const consentedContract = consentedContracts?.find(
+        c => c?.contract?.uri === uri && c?.status === 'live'
+    );
+    // Terms the person must review before the partner can use them again.
+    const contractToReview = consentedContracts?.find(
+        c =>
+            c?.contract?.uri === uri &&
+            (c?.status === 'needs_reconsent' || c?.status === 'suspended')
+    );
 
     const [step, setStep] = useState(Step.landing);
     const [userClickedContinue, setUserClickedContinue] = useState(false);
@@ -99,10 +117,10 @@ const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }
         const isServerError = errorType === 500;
 
         if (isClientError) {
-            history.push('/launchpad');
+            navigate('/launchpad');
             newModal(<ConsentFlowError errorType={uri === '' ? 400 : errorType} />);
         } else if (isServerError) {
-            history.push('/launchpad');
+            navigate('/launchpad');
             newModal(<ConsentFlowError errorType={errorType} uri={uri} />);
         }
     }, [error]);
@@ -134,8 +152,23 @@ const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }
         const handleNavigation = async () => {
             const hasCredentialFrontDoor = contractDetails?.frontDoorBoostUri;
 
-            // User already consented - redirect to returnTo with credentials
-            if (login && returnTo && typeof returnTo === 'string' && consentedContract) {
+            // Changed or suspended terms: review first. The review sends them back to returnTo
+            // once their consent is live again.
+            if (contractToReview && typeof uri === 'string') {
+                navigate(
+                    `/consent-flow/review?${queryString.stringify({
+                        uri,
+                        returnTo,
+                        challenge,
+                        domain,
+                    })}`
+                );
+                return;
+            }
+
+            // User already consented - redirect to returnTo with credentials. Without this,
+            // they land on the post-consent screen, which has no way back to the partner app.
+            if (returnTo && typeof returnTo === 'string' && consentedContract) {
                 if (returnTo.startsWith('http://') || returnTo.startsWith('https://')) {
                     const wallet = await initWallet();
                     const ownerDid = consentedContract?.contract?.owner?.did;
@@ -161,7 +194,7 @@ const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }
             if (hasCredentialFrontDoor) {
                 setStep(Step.credFrontDoor);
             } else {
-                history.push(
+                navigate(
                     `/consent-flow-sync-data?${queryString.stringify({
                         challenge,
                         domain,
@@ -188,7 +221,7 @@ const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }
         userClickedContinue,
         consentedContractLoading,
         consentedContract,
-        login,
+        contractToReview,
         returnTo,
         contractDetails,
         uri,
@@ -197,7 +230,7 @@ const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }
         domain,
         presentToast,
         track,
-        history,
+        navigate,
     ]);
 
     // TODO duplicated from QRCodeUserCard, should turn into helper
@@ -223,21 +256,21 @@ const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }
     const redirectToLogin = () => {
         const redirectPath = location.pathname + location.search;
         redirectStore.set.authRedirect(redirectPath);
-        history.push(`/login?redirectTo=${redirectPath}`);
+        navigate(`/login?redirectTo=${redirectPath}`);
     };
 
     if (isPending) {
         return (
-            <IonPage className="bg-emerald-700 p-[30px] flex items-center justify-center">
+            <AppPage className="bg-emerald-700 p-[30px] flex items-center justify-center">
                 <div className="w-full flex flex-col items-center justify-center min-h-[300px]">
-                    <IonSpinner
+                    <AppSpinner
                         name="crescent"
                         color="grayscale-900"
                         className="scale-[2] mb-8 mt-6"
                     />
                     <p className="font-poppins text-grayscale-900">{m['common.loading']()}</p>
                 </div>
-            </IonPage>
+            </AppPage>
         );
     }
 
@@ -255,10 +288,10 @@ const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }
     }
 
     return (
-        <IonPage className="bg-emerald-700 p-[30px]">
+        <AppPage className="bg-emerald-700 p-[30px]">
             <div className="flex flex-col gap-[15px] items-center px-[40px] pb-[30px] pt-[40px] bg-white shadow-bottom rounded-[24px] m-auto max-w-[400px]">
                 {isPending && !error ? (
-                    <IonSkeletonText animated className="h-[60px] w-[60px] rounded-[10px]" />
+                    <AppSkeletonText animated className="h-[60px] w-[60px] rounded-[10px]" />
                 ) : (
                     <img
                         className="w-[60px] h-[60px] object-cover rounded-[10px]"
@@ -270,8 +303,8 @@ const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }
                 <div className="flex flex-col items-center font-poppins w-full gap-[2px]">
                     {isPending && !error ? (
                         <>
-                            <IonSkeletonText animated className="h-[20px]" />
-                            <IonSkeletonText animated className="h-[17px]" />
+                            <AppSkeletonText animated className="h-[20px]" />
+                            <AppSkeletonText animated className="h-[17px]" />
                         </>
                     ) : (
                         <>
@@ -396,8 +429,8 @@ const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }
                     <span className="text-grayscale-700 text-[14px]">
                         Universal Learning & Work Portfolio
                     </span>
-                    <IonRow className="flex items-center justify-center">
-                        <IonCol className="flex items-center justify-center">
+                    <AppRow className="flex items-center justify-center">
+                        <AppCol className="flex items-center justify-center">
                             <button
                                 onClick={openPP}
                                 className={`text-${primaryColor} font-semibold text-[12px]`}
@@ -413,11 +446,11 @@ const ExternalConsentFlowDoor: React.FC<{ login: boolean }> = ({ login = false }
                             >
                                 {m['legal.termsOfService']()}
                             </button>
-                        </IonCol>
-                    </IonRow>
+                        </AppCol>
+                    </AppRow>
                 </div>
             </div>
-        </IonPage>
+        </AppPage>
     );
 };
 

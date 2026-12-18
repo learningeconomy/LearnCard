@@ -14,11 +14,17 @@ plugins:
     - serverless-prune-plugin
 
 custom:
+    sprintoTag:
+        production: prod
+        dev: notprod
+        staging: notprod
     prune:
         automatic: true
         number: 3
+    cacheInstanceSize:
+        dev: cache.t3.micro
     config:
-        CACHE_INSTANCE_SIZE: ${env:SERVERLESS_CACHE_INSTANCE_SIZE, 'cache.t2.micro'}
+        CACHE_INSTANCE_SIZE: ${env:SERVERLESS_CACHE_INSTANCE_SIZE, self:custom.cacheInstanceSize.${sls:stage}, 'cache.t2.micro'}
     esbuild:
         # serverless-esbuild does not support Bun as a Lambda artifact packager.
         # Bun remains the repo installer/runner; pnpm is used only for packaging externals.
@@ -112,6 +118,8 @@ layers:
             - x86_64
 
 provider:
+    tags:
+        sprinto: ${self:custom.sprintoTag.${sls:stage}, 'notprod'}
     name: aws
     runtime: nodejs24.x
     # Attach the native DIDKit layer to every function in this service.

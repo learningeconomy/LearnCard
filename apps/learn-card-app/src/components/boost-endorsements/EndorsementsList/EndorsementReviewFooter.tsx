@@ -1,18 +1,26 @@
 import React from 'react';
 
-import { IonFooter } from '@ionic/react';
 import X from 'learn-card-base/svgs/X';
 
 import { useModal } from 'learn-card-base';
 import * as m from '../../../paraglide/messages.js';
+import { AppFooter } from 'learn-card-base/ui/chrome';
 
 const EndorsementReviewFooter: React.FC<{
     isDisabled?: boolean;
+    isApprovalUnavailable?: boolean;
     isLoading?: boolean;
     className?: string;
     showDeleteButton?: boolean;
     handleSaveEndorsement?: () => void;
-}> = ({ isDisabled, isLoading, className, showDeleteButton = true, handleSaveEndorsement }) => {
+}> = ({
+    isDisabled,
+    isApprovalUnavailable,
+    isLoading,
+    className,
+    showDeleteButton = true,
+    handleSaveEndorsement,
+}) => {
     const { closeModal } = useModal();
 
     let iconStyles = '';
@@ -20,7 +28,7 @@ const EndorsementReviewFooter: React.FC<{
     else iconStyles = 'text-teal-400';
 
     return (
-        <IonFooter
+        <AppFooter
             mode="ios"
             className={`lc-content-owns-bottom w-full flex justify-center items-center ion-no-border  backdrop-blur-[10px] py-4 absolute bottom-0 left-0 bg-white/60 ${className}`}
             style={{
@@ -53,10 +61,12 @@ const EndorsementReviewFooter: React.FC<{
                         </button>
                     )}
                     <button
-                        onClick={isDisabled || isLoading ? undefined : handleSaveEndorsement}
-                        disabled={isLoading}
+                        onClick={handleSaveEndorsement}
+                        disabled={isDisabled || isLoading || isApprovalUnavailable}
                         className={`py-[9px] pl-[20px] pr-[15px] rounded-[30px] font-poppins text-[17px] leading-[24px] tracking-[0.25px] text-white w-full shadow-button-bottom flex gap-[5px] justify-center mr-2 ${
-                            isDisabled || isLoading ? 'bg-grayscale-300' : 'bg-emerald-700'
+                            isDisabled || isLoading || isApprovalUnavailable
+                                ? 'bg-grayscale-300'
+                                : 'bg-emerald-700'
                         }`}
                     >
                         {isDisabled
@@ -67,7 +77,7 @@ const EndorsementReviewFooter: React.FC<{
                     </button>
                 </div>
             </div>
-        </IonFooter>
+        </AppFooter>
     );
 };
 

@@ -1,5 +1,11 @@
 # @learncard/smoketests
 
+## 0.0.4
+
+### Patch Changes
+
+- [#2192](https://github.com/learningeconomy/LearnCard/pull/2192) [`6953840dcbabeff72e0806320aafe0e3b93eb013`](https://github.com/learningeconomy/LearnCard/commit/6953840dcbabeff72e0806320aafe0e3b93eb013) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Run the smoketests with one worker so two concurrent page loads from the same runner stop getting 403s on app chunks from the staging CDN.
+
 ## 0.0.3
 
 ### Patch Changes

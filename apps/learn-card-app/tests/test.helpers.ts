@@ -24,9 +24,9 @@ export const TEST_CREDENTIAL_TITLE = 'Test Credential';
 const TEST_BADGE_PRESET = 'Vibe Curator';
 
 /** Opens the peer-badge picker from the Launchpad. */
-export const openBoostAFriendBadgePicker = async (page: Page) => {
+export const openBoostAFriendBadgePicker = async (page: Page, buttonTimeout = 30_000) => {
     await page.goto('/launchpad');
-    await page.getByRole('button', { name: 'Boost a Friend' }).click({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Boost a Friend' }).click({ timeout: buttonTimeout });
     await expect(page.getByRole('heading', { name: 'Pick a Badge' })).toBeVisible({
         timeout: 30_000,
     });

@@ -12,6 +12,7 @@ import { patchPbxprojBundleIds } from './patchPbxprojBundleIds';
 
 import {
     createMaestroZip,
+    DefiniteScheduleRejection,
     deviceFarmAwsArgs,
     deviceFarmConsoleUrl,
     devicePoolRuleForArn,
@@ -23,6 +24,7 @@ import {
     parseSmokeRuns,
     resolveProjectArn,
     runAndroidOnDeviceFarm,
+    runDeviceFarmPlan,
     runIosXcuiOnDeviceFarm,
     scheduleInstrumentationInput,
     scheduleRunInput,
@@ -298,6 +300,8 @@ describe('runAndroidOnDeviceFarm', () => {
         scheduleRun: vi.fn(async () => passedRun.arn),
         getRun: vi.fn(async () => passedRun),
         listJobs: vi.fn(async () => [job]),
+        listSuites: vi.fn(async () => []),
+        listTests: vi.fn(async () => []),
         listArtifacts: vi.fn(async (_arn: string, type: string) =>
             type === 'FILE' ? [{ type: 'VIDEO', url: 'https://devicefarm.example/video.mp4' }] : []
         ),
@@ -376,9 +380,118 @@ describe('runAndroidOnDeviceFarm', () => {
         });
 
         expect(result.runs[0]?.status).toBe('timed_out');
+        expect(fake.listArtifacts).not.toHaveBeenCalled();
+        expect(result.runs[0]?.artifactLookupAttempted).toBeUndefined();
         expect(result.runs[0]?.sessionUrl).toContain('#/projects/');
         expect(fake.stopRun).toHaveBeenCalledWith(passedRun.arn);
         expect(fake.deleteDevicePool).toHaveBeenCalledOnce();
+    });
+
+    it('uses the failed test and its artifacts when the job-level listing is empty', async () => {
+        const suiteArn = `${job.arn}/00001`;
+        const testArn = `${suiteArn}/00000`;
+        const fake = client({
+            getRun: vi.fn(async () => ({ ...passedRun, result: 'FAILED' })),
+            listJobs: vi.fn(async () => [{ ...job, os: '15', message: 'Job failed' }]),
+            listSuites: vi.fn(async () => [{ arn: suiteArn, result: 'FAILED' }]),
+            listTests: vi.fn(async () => [
+                {
+                    arn: testArn,
+                    result: 'FAILED',
+                    name: 'SmokeSignInWalletUITests/testDemoEmailSignInOpensCredentialDetails',
+                    message: 'Assertion failed',
+                },
+            ]),
+            listArtifacts: vi.fn(async (arn, type) =>
+                arn !== testArn
+                    ? type === 'SCREENSHOT'
+                        ? [
+                              {
+                                  name: 'LC-Smoke-Failure.png',
+                                  type: 'SCREENSHOT',
+                                  url: 'https://devicefarm.example/job-failure.png',
+                              },
+                          ]
+                        : []
+                    : type === 'FILE'
+                      ? [{ type: 'VIDEO', url: 'https://devicefarm.example/video.mp4' }]
+                      : type === 'SCREENSHOT'
+                        ? [
+                              {
+                                  name: 'Unrelated screen',
+                                  type: 'SCREENSHOT',
+                                  url: 'https://devicefarm.example/other.png',
+                              },
+                              {
+                                  name: 'LC-Smoke-Failure',
+                                  type: 'SCREENSHOT',
+                                  url: 'https://devicefarm.example/test-failure.png',
+                              },
+                          ]
+                        : [{ type: 'AUTOMATION_OUTPUT', url: 'https://devicefarm.example/log.txt' }]
+            ),
+        });
+
+        const result = await runAndroidOnDeviceFarm(request, fake, {
+            sleep: async () => undefined,
+        });
+
+        expect(result.runs[0]).toMatchObject({
+            status: 'failed',
+            os: '15',
+            failedTest: 'testDemoEmailSignInOpensCredentialDetails',
+            artifactLookupAttempted: true,
+            detail: 'Assertion failed',
+            videoUrl: 'https://devicefarm.example/video.mp4',
+            automationLogUrl: 'https://devicefarm.example/log.txt',
+            screenshotUrl: 'https://devicefarm.example/test-failure.png',
+        });
+        expect(fake.listTests).toHaveBeenCalledWith(suiteArn);
+        expect(fake.listArtifacts).toHaveBeenCalledWith(testArn, 'SCREENSHOT');
+        expect(result.cleanup?.status).toBe('deleted');
+    });
+
+    it('classifies failed provider teardown as infrastructure even if the smoke ran', async () => {
+        const fake = client({
+            getRun: vi.fn(async () => ({ ...passedRun, result: 'FAILED' })),
+            listSuites: vi.fn(async () => [
+                { arn: `${job.arn}/00001`, name: 'SmokeSignInWalletUITests', result: 'PASSED' },
+                { arn: `${job.arn}/00002`, name: 'Teardown Suite', result: 'FAILED' },
+            ]),
+        });
+
+        const result = await runAndroidOnDeviceFarm(request, fake, {
+            sleep: async () => undefined,
+        });
+
+        expect(result.runs[0]).toMatchObject({ status: 'failed', failureClass: 'infra' });
+        expect(fake.listTests).not.toHaveBeenCalledWith(`${job.arn}/00002`);
+    });
+
+    it('reports lookup denials and still includes the job message with the older role', async () => {
+        const fake = client({
+            getRun: vi.fn(async () => ({ ...passedRun, result: 'FAILED' })),
+            listJobs: vi.fn(async () => [{ ...job, message: 'App installation failed' }]),
+            listSuites: vi.fn(async () => {
+                throw new Error(
+                    'An error occurred (AccessDeniedException) when calling the ListSuites operation'
+                );
+            }),
+            listArtifacts: vi.fn(async () => []),
+        });
+
+        const result = await runAndroidOnDeviceFarm(request, fake, {
+            sleep: async () => undefined,
+        });
+
+        expect(result.runs[0]).toMatchObject({
+            status: 'failed',
+            detail: 'App installation failed',
+            failureClass: 'infra',
+            videoUrl: null,
+            evidenceWarnings: ['Device Farm suite lookup failed (AccessDeniedException)'],
+        });
+        expect(result.cleanup?.status).toBe('deleted');
     });
 
     it('does not create a pool when the upload fails', async () => {
@@ -408,28 +521,42 @@ describe('summarizeDeviceFarm', () => {
             videoUrl: 'https://devicefarm.example/video.mp4',
             detail: null,
         };
-        const { markdown, failed } = summarizeDeviceFarm([
-            {
-                platform: 'android',
-                device: 'Google Pixel 8 (Android 14)',
-                cleanup: { status: 'deleted', poolArn: 'android-pool' },
-                runs: [
-                    { ...passed, platform: 'android', device: 'Google Pixel 8 (espresso)', run: 1 },
-                ],
-            },
-            {
-                platform: 'ios',
-                device: 'Apple iPhone 16 (iOS 18)',
-                cleanup: { status: 'deleted', poolArn: 'ios-pool' },
-                runs: [{ ...passed, platform: 'ios', device: 'Apple iPhone 16 (xctest)', run: 1 }],
-            },
-            unscheduledIosResult(),
-        ]);
+        const { markdown, failed } = summarizeDeviceFarm(
+            [
+                {
+                    platform: 'android',
+                    device: 'Google Pixel 8 (Android 14)',
+                    cleanup: { status: 'deleted', poolArn: 'android-pool' },
+                    runs: [
+                        {
+                            ...passed,
+                            platform: 'android',
+                            device: 'Google Pixel 8 (espresso)',
+                            run: 1,
+                        },
+                    ],
+                },
+                {
+                    platform: 'ios',
+                    device: 'Apple iPhone 16 (iOS 18)',
+                    cleanup: { status: 'deleted', poolArn: 'ios-pool' },
+                    runs: [
+                        { ...passed, platform: 'ios', device: 'Apple iPhone 16 (xctest)', run: 1 },
+                    ],
+                },
+                unscheduledIosResult(),
+            ],
+            undefined,
+            { ios: 'https://github.com/example/repo/actions/runs/1/artifacts/2' }
+        );
 
         expect(markdown).toContain('## Native smoke — AWS Device Farm');
-        expect(markdown).toContain('| Platform | Device | Run | Result | Duration | Device Farm |');
+        expect(markdown).toContain('| Last checkpoint | Failed checkpoint | Failure class |');
         expect(markdown).toContain('[run](https://console.example/run)');
-        expect(markdown).toContain('[video](https://devicefarm.example/video.mp4)');
+        expect(markdown).toContain(
+            '[GitHub evidence](https://github.com/example/repo/actions/runs/1/artifacts/2)'
+        );
+        expect(markdown).not.toContain('https://devicefarm.example/video.mp4');
         expect(markdown).toContain('android: 1/1 passed.');
         expect(markdown).toContain('ios: 1/1 passed.');
         expect(markdown).toContain('android: deletion confirmed for `android-pool`');
@@ -497,6 +624,175 @@ describe('device farm maestro package', () => {
 });
 
 describe('native smoke runners', () => {
+    it.each(['android', 'ios'] as const)(
+        'retries only failed %s samples and reports recovered and persistent failures',
+        async platform => {
+            for (const outcomes of [
+                ['PASSED'],
+                ['FAILED', 'PASSED'],
+                ['FAILED', 'FAILED'],
+                ['FAILED', 'PASSED', 'FAILED'],
+            ] as const) {
+                const selected =
+                    platform === 'ios'
+                        ? device({
+                              platform: 'IOS',
+                              manufacturer: 'Apple',
+                              name: 'iPhone 16',
+                              os: '18',
+                          })
+                        : device();
+                let scheduled = 0;
+                const client: DeviceFarmClient = {
+                    listDevices: vi.fn(async () => [selected]),
+                    createUpload: vi.fn(async () => ({ arn: 'upload', url: 'https://upload' })),
+                    putBytes: vi.fn(async () => undefined),
+                    getUpload: vi.fn(async () => ({ status: 'SUCCEEDED' })),
+                    createDevicePool: vi.fn(async () => 'pool'),
+                    deleteDevicePool: vi.fn(async () => undefined),
+                    devicePoolExists: vi.fn(async () => false),
+                    scheduleRun: vi.fn(async () => `run-${++scheduled}`),
+                    getRun: vi.fn(async arn => ({
+                        arn,
+                        status: 'COMPLETED',
+                        result: outcomes[scheduled - 1],
+                    })),
+                    listJobs: vi.fn(async () => []),
+                    listSuites: vi.fn(async () => []),
+                    listTests: vi.fn(async () => []),
+                    listArtifacts: vi.fn(async () => []),
+                    stopRun: vi.fn(async () => undefined),
+                };
+                const result = await runDeviceFarmPlan(
+                    {
+                        platform,
+                        projectArn: FALLBACK_PROJECT_ARN,
+                        runs: outcomes.length === 3 ? 2 : 1,
+                        sha: 'abc',
+                        runId: 'test',
+                        sessions: [
+                            {
+                                framework: platform === 'ios' ? 'xctest' : 'espresso',
+                                uploads: [],
+                                test: () => ({
+                                    type: platform === 'ios' ? 'XCTEST_UI' : 'INSTRUMENTATION',
+                                    testPackageArn: 'test',
+                                }),
+                            },
+                        ],
+                    },
+                    client,
+                    { now: () => 0, sleep: async () => undefined }
+                );
+                expect(scheduled).toBe(outcomes.length);
+                expect(result.runs.map(run => run.attempt)).toEqual(
+                    outcomes.map((_, i) => (i === 1 ? 2 : 1))
+                );
+                const report = summarizeDeviceFarm([result], [platform]);
+                expect(report.failed).toBe(outcomes.at(-1) === 'FAILED');
+                const expectedRatio =
+                    outcomes.length === 3 ? '1/2' : outcomes.at(-1) === 'PASSED' ? '1/1' : '0/1';
+                expect(report.markdown).toContain(`${platform}: ${expectedRatio} passed.`);
+                expect(
+                    report.platformAlerts.find(alert => alert.platform === platform)?.flakyCount
+                ).toBe(outcomes.length >= 2 && outcomes[1] === 'PASSED' ? 1 : 0);
+                if (outcomes.length >= 2) expect(report.markdown).toContain('(retry)');
+            }
+        }
+    );
+
+    it.each([
+        'timeout',
+        'slow stop',
+        'definite rejection',
+        'poll error',
+        'stop denied',
+        'stop never completes',
+        'schedule error',
+    ] as const)('avoids orphaning Device Farm runs when %s occurs', async scenario => {
+        let clock = 0;
+        let stopped = false;
+        let scheduled = 0;
+        const client: DeviceFarmClient = {
+            listDevices: vi.fn(async () => [device()]),
+            createUpload: vi.fn(async () => ({ arn: 'upload', url: 'https://upload' })),
+            putBytes: vi.fn(async () => undefined),
+            getUpload: vi.fn(async () => ({ status: 'SUCCEEDED' })),
+            createDevicePool: vi.fn(async () => 'pool'),
+            deleteDevicePool: vi.fn(async () => undefined),
+            devicePoolExists: vi.fn(async () => false),
+            scheduleRun: vi.fn(async () => {
+                scheduled++;
+                if (scenario === 'schedule error') throw new Error('schedule failed');
+                if (scenario === 'definite rejection' && scheduled === 1)
+                    throw new DefiniteScheduleRejection('ArgumentException');
+                return `run-${scheduled}`;
+            }),
+            getRun: vi.fn(async arn => {
+                if (scheduled > 1) return { arn, status: 'COMPLETED', result: 'PASSED' };
+                if (scenario === 'poll error' && !stopped) throw new Error('poll failed');
+                if (
+                    stopped &&
+                    scenario !== 'stop never completes' &&
+                    (scenario !== 'slow stop' || clock >= 120_000)
+                )
+                    return { arn, status: 'COMPLETED', result: 'STOPPED' };
+                return { arn, status: 'RUNNING' };
+            }),
+            listJobs: vi.fn(async () => []),
+            listSuites: vi.fn(async () => []),
+            listTests: vi.fn(async () => []),
+            listArtifacts: vi.fn(async () => []),
+            stopRun: vi.fn(async () => {
+                if (scenario === 'stop denied') throw new Error('denied');
+                stopped = true;
+            }),
+        };
+        const result = await runDeviceFarmPlan(
+            {
+                platform: 'android',
+                projectArn: FALLBACK_PROJECT_ARN,
+                runs: 2,
+                sha: 'abc',
+                runId: 'test',
+                sessions: [
+                    {
+                        framework: 'espresso',
+                        uploads: [],
+                        test: () => ({ type: 'INSTRUMENTATION', testPackageArn: 'test' }),
+                    },
+                ],
+            },
+            client,
+            {
+                now: () => clock,
+                sleep: async ms => {
+                    clock += ms;
+                },
+                runTimeoutMs: 1000,
+                pollIntervalMs: 1000,
+            }
+        );
+        const uncertain = ['stop denied', 'stop never completes', 'schedule error'].includes(
+            scenario
+        );
+        if (scenario === 'slow stop') expect(result.runs[0]?.durationSeconds).toBe(1);
+        if (scenario === 'definite rejection' || scenario === 'schedule error')
+            expect(result.runs[0]?.durationSeconds).toBeNull();
+        if (uncertain) {
+            expect(scheduled).toBe(1);
+            expect(client.deleteDevicePool).not.toHaveBeenCalled();
+            expect(result.cleanup).toMatchObject({ status: 'failed', poolArn: 'pool' });
+            expect(result.runs[0]?.detail).toContain('termination unconfirmed');
+        } else {
+            expect(scheduled).toBe(3); // retry plus the next requested sample
+            expect(result.runs[1]?.status).toBe('passed');
+            expect(result.cleanup?.status).toBe('deleted');
+            if (scenario === 'slow stop') expect(clock).toBeGreaterThanOrEqual(120_000);
+            if (scenario === 'definite rejection') expect(client.stopRun).not.toHaveBeenCalled();
+        }
+    });
+
     it('defaults to espresso and accepts each Android framework choice', () => {
         expect(parseAndroidFrameworks(undefined)).toEqual(['espresso']);
         expect(parseAndroidFrameworks('maestro')).toEqual(['maestro']);
@@ -563,6 +859,8 @@ describe('native smoke runners', () => {
                     result: 'PASSED',
                 })),
                 listJobs: vi.fn(async () => []),
+                listSuites: vi.fn(async () => []),
+                listTests: vi.fn(async () => []),
                 listArtifacts: vi.fn(async () => []),
                 stopRun: vi.fn(async () => undefined),
             };
@@ -655,11 +953,34 @@ describe('native smoke runners', () => {
         expect(swift).toContain('"login-email-submit"');
         expect(swift).toContain('"wallet-heading"');
         expect(swift).toContain('demo@learningeconomy.io');
-        expect(swift).toContain("label == 'Credential card'");
+        expect(swift).toContain('"Portfolio"');
+        expect(swift).toContain('searchField.typeText(credentialTitle)');
+        expect(swift).toContain('keyboard.waitForNonExistence');
+        expect(swift).toContain('wallet-open-capstone-project');
+        expect(swift).toContain('Open Capstone Project');
+        expect(swift).toContain('scrollAndTap(portfolio, named: "Portfolio", in: web');
+        expect(swift).toContain('scrollAndTap(openCredential, named: credentialTitle, in: web');
+        expect(swift).toContain('guard frame == previousFrame, button.isEnabled');
+        expect(swift).not.toContain('XCTNSPredicateExpectation');
+        expect(swift).toContain('pendingCheckpoint = (.walletRendered, .test)');
+        expect(swift).toContain('pendingCheckpoint = (.credentialDetailsOpen, .test)');
+        expect(swift).toContain(
+            'web.coordinate(withNormalizedOffset: .zero).withOffset(centerOffset).tap()'
+        );
+        expect(swift).not.toMatch(/openCredential\.(?:isHittable|tap\()/);
+        expect(swift).toContain('credential-preview-content-');
         expect(espresso).toContain('login-email-submit');
         expect(espresso).toContain('wallet-heading');
-        expect(espresso).toContain("[aria-label='Credential card']");
+        expect(espresso).toContain('wallet-credentials-see-all');
+        expect(espresso).toContain(
+            "#wallet-all-credentials button[id^='wallet-open-capstone-project-']:enabled"
+        );
+        expect(espresso).toContain('credential-preview-content-');
         expect(espresso).toContain('forceJavascriptEnabled');
+        for (const testSource of [swift, espresso]) {
+            expect(testSource).toContain('Capstone Project');
+            expect(testSource).toContain('Hill Valley High School');
+        }
         const gradle = readFileSync(
             resolve(here, '../../android/app/build.gradle.template'),
             'utf8'

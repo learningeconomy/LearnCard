@@ -42,6 +42,7 @@ export const EN_DEFAULTS: Record<string, string> = {
     'credential.verifiedLabel': 'Verified',
     'credential.openAlignmentSource': 'Open alignment source',
     'credential.more': 'More',
+    'credential.moreOptions': 'More options',
     'credential.close': 'Close',
     'credential.by': 'By',
     'credential.verified': 'Verified Credential',

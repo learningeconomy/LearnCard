@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import type { AddPlugin } from '@learncard/core';
 import { initLearnCard } from '@learncard/init';
 import type { NetworkLearnCardFromSeed, NetworkLearnCardFromApiKey } from '@learncard/init';
+import { getDidKitPlugin } from '@learncard/didkit-plugin';
 import { getLCAPlugin } from '@learncard/lca-api-plugin';
 import type { LCAPlugin } from '@learncard/lca-api-plugin';
 
@@ -45,6 +46,20 @@ export const getLearnCard = async (
             'http://localhost:5200/trpc'
         )
     ) as unknown as LearnCard;
+};
+
+/**
+ * Empties the did:web caches this test process holds (DIDKit WASM + the shared fetch cache).
+ *
+ * Deliberately does not build a network LearnCard. getLCAPlugin() starts a background
+ * profile lookup that resolves the user's did:web document a few ms after construction. Used
+ * for clearing, that fetch lands after the clear and re-caches a document read before the
+ * databases were wiped, so the next test's first resolveDid sees stale state.
+ */
+export const clearLocalDidWebCache = async () => {
+    const didkitPlugin = await getDidKitPlugin(didkit);
+
+    await didkitPlugin.methods.clearDidWebCache(undefined as never);
 };
 
 export const USERS = {

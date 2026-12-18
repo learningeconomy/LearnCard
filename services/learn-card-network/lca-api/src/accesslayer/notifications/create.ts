@@ -1,5 +1,6 @@
 import {
     ConsentFlowContractNotificationDataValidator,
+    isReferralUpdateNotification,
     type ConsentFlowContractNotificationData,
     type LCNNotification,
 } from '@learncard/types';
@@ -139,10 +140,56 @@ const isAmbiguousMongoWriteError = (error: unknown): boolean => {
     );
 };
 
+export const isRecognitionNotification = (notification: LCNNotification): boolean =>
+    notification.type === 'RECOGNITION_REVIEW_PENDING' ||
+    notification.type === 'RECOGNITION_AUTOMATIC_APPROVALS' ||
+    notification.type === 'RECOGNITION_CLAIM_READY';
+
 export const createNotification = async (
     notification: LCNNotification
 ): Promise<NotificationCreationResult | false> => {
     try {
+        if (isRecognitionNotification(notification)) {
+            const metadata = notification.data?.metadata;
+            const eventId =
+                notification.type === 'RECOGNITION_CLAIM_READY'
+                    ? metadata?.recognitionDraftId
+                    : metadata?.recognitionBatchId;
+            if (
+                !eventId ||
+                !metadata ||
+                Object.keys(metadata).length !== 1 ||
+                Object.keys(notification.data ?? {}).length !== 1
+            ) {
+                console.warn('recognition.notification.rejected', {
+                    type: notification.type,
+                    reason: 'invalid_routing_metadata',
+                });
+                return false;
+            }
+
+            // SQS and the originating operation can both retry. The inbox entry and
+            // its read state survive re-delivery, and only the first insert pushes.
+            const digest = createHash('sha256')
+                .update(JSON.stringify([notification.type, notification.to.did, eventId]))
+                .digest('hex');
+            const notificationId = `recognition:${digest}`;
+            const result = await Notifications.updateOne(
+                { _id: notificationId },
+                {
+                    $setOnInsert: {
+                        ...notification,
+                        _id: notificationId,
+                        read: false,
+                        archived: false,
+                        sent: new Date().toISOString(),
+                    },
+                },
+                { upsert: true }
+            );
+            return { created: result.upsertedCount === 1 };
+        }
+
         if (notification.type === 'ANNOUNCEMENT') {
             const metadata = notification.data?.metadata;
             if (!metadata?.campaignId || !metadata.campaignCreatedAt) return false;
@@ -168,6 +215,27 @@ export const createNotification = async (
                         read: false,
                         archived: false,
                         sent: new Date().toISOString(),
+                    },
+                },
+                { upsert: true }
+            );
+            return { created: result.upsertedCount === 1 };
+        }
+        if (isReferralUpdateNotification(notification)) {
+            const deliveryKey = notification.data?.metadata?.deliveryKey;
+            if (typeof deliveryKey !== 'string' || !deliveryKey) return false;
+            const digest = createHash('sha256')
+                .update(JSON.stringify([notification.to.did, deliveryKey]))
+                .digest('hex');
+            const notificationId = `contract-referral:${digest}`;
+            const result = await Notifications.updateOne(
+                { _id: notificationId },
+                {
+                    $setOnInsert: {
+                        ...notification,
+                        _id: notificationId,
+                        read: false,
+                        archived: false,
                     },
                 },
                 { upsert: true }

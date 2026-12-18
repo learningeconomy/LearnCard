@@ -8,6 +8,7 @@ import type {
     AppStoreListingRelationships,
 } from '@models';
 import type { SentCredentialInfo } from '@learncard/types';
+import { getSentEndorsementRequestIds } from '@learncard/helpers';
 
 import { getCredentialUri } from '@helpers/credential.helpers';
 import { inflateObject } from '@helpers/objects.helpers';
@@ -89,10 +90,57 @@ export const getReceivedCredentialsForProfile = async (
             sent: sentProps.date as string,
             received: receivedProps.date as string,
             metadata: (receivedProps.metadata ?? sentProps.metadata) as
-                | Record<string, unknown>
-                | undefined,
+                Record<string, unknown> | undefined,
         };
     });
+};
+
+/** Resolve a single request before applying any limit to the sender's delivery history. */
+export const getSentEndorsementForRequest = async (
+    domain: string,
+    from: string,
+    to: string,
+    requestId: string
+): Promise<SentCredentialInfo[]> => {
+    const match = `MATCH (:Profile {profileId: $from})-[sent:CREDENTIAL_SENT {to: $to}]->(credential:Credential)
+                   WHERE sent.\`metadata.type\` = 'endorsement'`;
+    const delivery = `OPTIONAL MATCH (credential)-[received:CREDENTIAL_RECEIVED]->(:Profile {profileId: $to})
+                      RETURN credential.id AS id, properties(sent) AS props, received.date AS received`;
+    const result = await neogma.queryRunner.run(
+        `${match} AND $requestId IN sent.endorsementRequestIds ${delivery} LIMIT 1`,
+        { from, to, requestId }
+    );
+    let row = result.records[0];
+
+    // Pre-index deliveries only have the original link. Never download other credentials or
+    // truncate these candidates before checking their canonical request identity.
+    if (!row) {
+        const legacy = await neogma.queryRunner.run(
+            `${match} AND sent.endorsementRequestIds IS NULL AND sent.\`metadata.sharedUri\` IS NOT NULL
+             ${delivery}`,
+            { from, to }
+        );
+        row = legacy.records.find(record =>
+            getSentEndorsementRequestIds({
+                type: 'endorsement',
+                sharedUri: record.get('props')['metadata.sharedUri'],
+                credentialId: record.get('props')['metadata.credentialId'],
+            }).includes(requestId)
+        );
+    }
+    if (!row) return [];
+
+    const sent = inflateRelationshipProperties(row.get('props'));
+    return [
+        {
+            uri: getCredentialUri(row.get('id'), domain),
+            from,
+            to,
+            sent: sent.date as string,
+            received: row.get('received') ?? undefined,
+            metadata: sent.metadata,
+        },
+    ];
 };
 
 export const getSentCredentialsForProfile = async (
@@ -151,8 +199,7 @@ export const getSentCredentialsForProfile = async (
             sent: sentProps.date as string,
             received: receivedProps?.date as string | undefined,
             metadata: (sentProps.metadata ?? receivedProps?.metadata) as
-                | Record<string, unknown>
-                | undefined,
+                Record<string, unknown> | undefined,
         };
     });
 };
@@ -168,7 +215,7 @@ export const getIncomingCredentialsForProfile = async (
         `MATCH (source)-[relationship:CREDENTIAL_SENT {to: $profileId}]->(credential:Credential)
          WHERE (source:Profile OR source:AppStoreListing)
            AND NOT (credential)-[:CREDENTIAL_RECEIVED]->()
-           AND coalesce(relationship.status, "") <> "revoked"
+           AND NOT coalesce(relationship.status, "") IN ["revoked", "dismissed"]
            ${
                from && from.length > 0
                    ? 'AND ((source:Profile AND source.profileId IN $from) OR (source:AppStoreListing AND source.listing_id IN $from))'
@@ -255,10 +302,10 @@ export const getCredentialStatusForBoostAndProfile = async (
         rawStatus === 'revoked'
             ? 'revoked'
             : rawStatus === 'suspended'
-            ? 'suspended'
-            : receivedProps
-            ? 'claimed'
-            : 'pending';
+              ? 'suspended'
+              : receivedProps
+                ? 'claimed'
+                : 'pending';
 
     return {
         credential,

@@ -16,6 +16,7 @@ const configurations = [
         entryPoints: ['src/index.ts'],
         external: ['@trpc/client', '@trpc/server'],
         format: 'cjs',
+        target: 'node24',
         outfile: 'dist/brain-client.cjs.development.cjs',
     },
     {
@@ -27,6 +28,7 @@ const configurations = [
         minify: true,
         external: ['@trpc/client', '@trpc/server'],
         format: 'cjs',
+        target: 'node24',
         outfile: 'dist/brain-client.cjs.production.min.cjs',
     },
     {

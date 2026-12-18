@@ -7,6 +7,7 @@ import { LaunchPadAppListItem } from 'learn-card-base';
 import { ConsentFlowContractDetails } from '@learncard/types';
 import { isSupportedPersonalField } from '../../helpers/consentPersonalFields';
 import { isRegExp } from 'lodash-es';
+import { hasHcpSection } from './hcpTerms';
 
 import useTheme from '../../theme/hooks/useTheme';
 import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
@@ -42,8 +43,13 @@ const ContractPermissionsAndDetailsText: React.FC<ContractPermissionsAndDetailsT
             return p.toLowerCase();
         });
 
+    // LC-2461: an HCP-only contract (an MCP host's sign-in) has empty credential and
+    // personal sections, but it does ask for access to the HCP categories.
     const isRequestingAccess =
-        isRequestingToRead || isRequestingToWrite || readPersonalFields.length > 0;
+        isRequestingToRead ||
+        isRequestingToWrite ||
+        readPersonalFields.length > 0 ||
+        hasHcpSection(contractDetails.contract);
 
     return (
         <>

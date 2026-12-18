@@ -105,6 +105,33 @@ describe('managed credential refresh notification persistence', () => {
     });
 });
 
+describe('referral update notification persistence', () => {
+    it('keys retries to one in-app notification and preserves its read status', async () => {
+        const update = {
+            type: 'CONSENT_FLOW_TRANSACTION' as const,
+            from: 'did:key:sender',
+            to: { did: 'did:key:learner' },
+            sent: '2026-01-01T00:00:00.000Z',
+            data: {
+                metadata: { type: 'contract-referral-updated', deliveryKey: 'one-referral' },
+            },
+        };
+        mocks.updateOne.mockReset();
+        mocks.updateOne
+            .mockResolvedValueOnce({ upsertedCount: 1 })
+            .mockResolvedValueOnce({ upsertedCount: 0 });
+
+        await expect(createNotification(update)).resolves.toEqual({ created: true });
+        await expect(createNotification(update)).resolves.toEqual({ created: false });
+        const [filter, operation] = mocks.updateOne.mock.calls[0]!;
+        expect(filter).toEqual({ _id: expect.stringMatching(/^contract-referral:/) });
+        expect(mocks.updateOne.mock.calls[1]?.[0]).toEqual(filter);
+        expect(operation).toEqual({
+            $setOnInsert: expect.objectContaining({ read: false, archived: false }),
+        });
+    });
+});
+
 describe('campaign notification persistence', () => {
     const campaignNotification = {
         type: 'ANNOUNCEMENT' as const,
@@ -181,5 +208,72 @@ describe('campaign notification persistence', () => {
             createNotification({ ...campaignNotification, data: undefined })
         ).resolves.toBe(false);
         expect(mocks.updateOne).not.toHaveBeenCalled();
+    });
+});
+
+describe('Recognition notification persistence', () => {
+    it('preserves notification read state across retries and separates the three Recognition notices', async () => {
+        mocks.updateOne.mockReset();
+        mocks.updateOne
+            .mockResolvedValueOnce({ upsertedCount: 1 })
+            .mockResolvedValueOnce({ upsertedCount: 0 })
+            .mockResolvedValueOnce({ upsertedCount: 1 })
+            .mockResolvedValueOnce({ upsertedCount: 1 });
+        const review = {
+            type: 'RECOGNITION_REVIEW_PENDING' as const,
+            to: { did: 'did:web:network.example:users:owner' },
+            from: { did: 'did:web:network.example:users:owner' },
+            data: { metadata: { recognitionBatchId: 'a'.repeat(64) } },
+        };
+        const automatic = {
+            ...review,
+            type: 'RECOGNITION_AUTOMATIC_APPROVALS' as const,
+        };
+        const claim = {
+            ...review,
+            type: 'RECOGNITION_CLAIM_READY' as const,
+            data: { metadata: { recognitionDraftId: '0803e27a-656e-49cf-910d-cd2dbca74fe3' } },
+        };
+
+        await expect(createNotification(review)).resolves.toEqual({ created: true });
+        await expect(createNotification(review)).resolves.toEqual({ created: false });
+        await expect(createNotification(automatic)).resolves.toEqual({ created: true });
+        await expect(createNotification(claim)).resolves.toEqual({ created: true });
+
+        const [first, retry, owner, ready] = mocks.updateOne.mock.calls;
+        expect(first?.[0]).toEqual(retry?.[0]);
+        expect(new Set([first?.[0]._id, owner?.[0]._id, ready?.[0]._id]).size).toBe(3);
+        expect(retry?.[1]).toEqual({
+            $setOnInsert: expect.objectContaining({ read: false, archived: false }),
+        });
+    });
+
+    it('refuses wrong or mixed routing metadata before creating a notification', async () => {
+        mocks.updateOne.mockClear();
+        const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            await expect(
+                createNotification({
+                    type: 'RECOGNITION_REVIEW_PENDING',
+                    to: { did: 'did:web:network.example:users:owner' },
+                    from: { did: 'did:web:network.example:users:owner' },
+                    data: {
+                        metadata: {
+                            recognitionBatchId: 'a'.repeat(64),
+                            recognitionDraftId: '0803e27a-656e-49cf-910d-cd2dbca74fe3',
+                        },
+                    },
+                })
+            ).resolves.toBe(false);
+            expect(mocks.updateOne).not.toHaveBeenCalled();
+            expect(warning.mock.calls).toEqual([
+                [
+                    'recognition.notification.rejected',
+                    { type: 'RECOGNITION_REVIEW_PENDING', reason: 'invalid_routing_metadata' },
+                ],
+            ]);
+        } finally {
+            warning.mockRestore();
+        }
     });
 });

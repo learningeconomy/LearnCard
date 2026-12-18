@@ -1,5 +1,23 @@
 # @learncard/email-templates
 
+## 2.1.0
+
+### Minor Changes
+
+- [#2082](https://github.com/learningeconomy/LearnCard/pull/2082) [`e5c660c32b04275f25975a2a350176fd395d93fb`](https://github.com/learningeconomy/LearnCard/commit/e5c660c32b04275f25975a2a350176fd395d93fb) Thanks [@Custard7](https://github.com/Custard7)! - ClassLink account continuity (LC-2409), server side. lca-api now enforces who may add a ClassLink personal email (`CLASSLINK_ACCOUNT_CONTINUITY_ENABLED`, off by default; `CLASSLINK_ACCOUNT_CONTINUITY_DEFAULT`; per-district `accountContinuity`) and refuses with a stable reason code. When eligible, verifying a personal email promotes it to the account's sign-in email and returns a custom token to sign back in. An independently held real sign-in address is preserved, and a stored alias is kept distinct from the working sign-in address. On demotion the school identity uses its synthetic address; the school email keeps signing in through an alias while the district trusts it and the student used ClassLink within `schoolEmailAliasMaxIdleDays` (default 365, per district, 0 turns it off). Email-code login, network hand-off and the Keycloak bridge (which now requires `email_verified`) resolve users through one helper. New routes: `classlink.getAccountContinuity` and `classlink.removePersonalEmail`, with matching `lca-api-plugin` methods. Recovery tokens now record `proof: 'email-otp'`. Escrow records a digest of the sealed contact (remote mode) so continuity can ask a PIN account to confirm its PIN and re-seal to the new email; confirming is limited to 5 an hour, 10 failed per PIN and 2 uncommitted share versions. Security notices also go to the school address while its alias is live, including a new `escrow-reset-started` email template when a PIN reset starts. Deleting an account or its ClassLink data demotes only the promotion owned by that identity. Already-authorized interrupted account deletions are retried by a bounded server job. Changing or removing the sign-in email needs a ClassLink or sign-in-email code sign-in in the last 24 hours (reason `recent_sign_in_required`) and sends a new `sign-in-email-changed` notice to the previous address and the school address. `classlink.getAccountContinuity` no longer writes; it reports `reconcilePending`, and the new `classlink.reconcilePersonalEmail` mutation (plugin `classlinkReconcilePersonalEmail`) undoes an interrupted change.
+
+    **SDK compatibility:** `classlinkStartPersonalEmail`, `classlinkVerifyPersonalEmail` and `classlinkRemovePersonalEmail` now require a `session` proof from the current Firebase or Keycloak device session. Refresh the proof at mutation time, and prompt the user to sign in again when it is unavailable or no longer recent. The server never trusts another device’s sign-in for this operation.
+
+## 2.0.0
+
+### Major Changes
+
+- [#2201](https://github.com/learningeconomy/LearnCard/pull/2201) [`ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7`](https://github.com/learningeconomy/LearnCard/commit/ec8255df81ecdcc6b75e0337b3f6558ccfa9cfa7) Thanks [@goblincore](https://github.com/goblincore)! - Require Node.js 24 or later for npm installation and use in Node.js. The LearnCard CLI and the CommonJS bundles for the Brain, LearnCloud, and LCA API clients now target Node.js 24. Upgrade Node.js before installing these releases.
+
+### Patch Changes
+
+- [#2124](https://github.com/learningeconomy/LearnCard/pull/2124) [`4de4e98cb57ea3e160365745be47e714c5269c1d`](https://github.com/learningeconomy/LearnCard/commit/4de4e98cb57ea3e160365745be47e714c5269c1d) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - Support React 19. `@learncard/react` widens its `react` / `react-dom` peer range to `^18.0.0 || ^19.0.0` and moves to qrcode.react 4 (whose peer range includes React 19). `@learncard/email-templates` accepts `react` `^18.3.1 || ^19.0.0`. Types are updated for `@types/react` 19 and still compile against 18. Under React 19 the hidden email preview line would otherwise leak into every plain-text part; `@learncard/email-templates` now marks it `data-skip-in-text`.
+
 ## 1.4.0
 
 ### Minor Changes

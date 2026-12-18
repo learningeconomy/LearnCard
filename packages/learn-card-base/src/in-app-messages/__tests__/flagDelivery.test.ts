@@ -17,6 +17,21 @@ describe('versioned campaign delivery', () => {
             readInAppMessagesFlags({ inAppMessagesV2: { messages: [message] } }).flag.messages
         ).toHaveLength(1);
     });
+    it('delivers tours through V2 and keeps legacy siblings', () => {
+        const tour = {
+            id: 'tour',
+            title: 'Guide',
+            presentation: 'tour',
+            tour: { steps: [{ anchor: 'nav.apps', title: 'Apps' }] },
+        };
+        const feed = { messages: [tour, legacy] };
+        expect(
+            readInAppMessagesFlags({ inAppMessages: feed }).flag.messages.map(m => m.id)
+        ).toEqual(['legacy']);
+        expect(
+            readInAppMessagesFlags({ inAppMessagesV2: feed }).flag.messages.map(m => m.id)
+        ).toEqual(['tour', 'legacy']);
+    });
     it('preserves legacy campaigns when the V2 flag is absent', () => {
         expect(
             readInAppMessagesFlags({ inAppMessages: { messages: [legacy] } }).flag.messages.map(

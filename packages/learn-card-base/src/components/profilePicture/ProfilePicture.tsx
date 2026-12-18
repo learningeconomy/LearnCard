@@ -1,6 +1,8 @@
 import React from 'react';
 import { resizeAndChangeQuality } from '@learncard/helpers';
 import useCurrentUser from 'learn-card-base/hooks/useGetCurrentUser';
+import { useIsProfileRestoring } from 'learn-card-base/auth-status/useIsProfileRestoring';
+import { SkeletonBlock } from 'learn-card-base/components/skeleton/SkeletonBlock';
 import { transformWeb3AuthProfileImage } from 'learn-card-base/helpers/web3AuthHelpers';
 import { ensureVisibleBaseColor, getRandomBaseColor } from 'learn-card-base/helpers/colorHelpers';
 
@@ -28,6 +30,7 @@ export const ProfilePicture: React.FC<ProfilePictureProps> = ({
     children,
 }) => {
     const currentUser = useCurrentUser();
+    const isProfileRestoring = useIsProfileRestoring();
     const baseColor = ignoreBaseColor ? '' : ensureVisibleBaseColor(currentUser?.baseColor);
     let src = resizeAndChangeQuality(
         transformWeb3AuthProfileImage(currentUser?.profileImage, currentUser?.typeOfLogin),
@@ -36,6 +39,21 @@ export const ProfilePicture: React.FC<ProfilePictureProps> = ({
     );
     let letterToDisplay =
         currentUser?.name?.substring(0, 1) || currentUser?.email?.substring(0, 1) || '#';
+
+    // Someone else's picture is passed in via `overrideSrc`; only the signed-in user's own
+    // picture waits on their profile. Until it loads there is no name or image to show, only `#`.
+    if (isProfileRestoring && !(overrideSrc && overrideSrcURL)) {
+        return (
+            <div
+                aria-label="profile-picture"
+                aria-busy="true"
+                onClick={onClick}
+                className={`relative ${customContainerClass}`}
+            >
+                <SkeletonBlock className="h-full w-full rounded-full" />
+            </div>
+        );
+    }
 
     if (overrideSrc && overrideSrcURL) {
         src = resizeAndChangeQuality(overrideSrcURL, customSize, 90);

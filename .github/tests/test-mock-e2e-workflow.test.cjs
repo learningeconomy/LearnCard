@@ -18,7 +18,7 @@ const workflow = JSON.parse(
 const steps = workflow.jobs['mock-e2e'].steps;
 const eligibility = steps.findIndex(step => step.id === 'eligibility');
 const setup = steps.findIndex(step => step.uses === './.github/actions/setup');
-const cache = steps.find(step => step.uses === 'actions/cache@v6');
+const cache = steps.find(step => step.uses?.startsWith('actions/cache@'));
 const install = steps.find(step => step.name === 'Install Playwright browser and OS dependencies');
 const full = steps.find(step => step.name === 'Run full mocked E2E');
 assert.ok(eligibility >= 0 && eligibility < setup, 'eligibility must precede dependency install');

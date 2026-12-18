@@ -60,20 +60,8 @@ vi.mock('./ConsentFlowError', () => ({
 }));
 
 // Mock all the heavy dependencies
-vi.mock('@ionic/react', () => ({
-    IonPage: ({ children, className }: React.PropsWithChildren<{ className?: string }>) => (
-        <div data-testid="ion-page" className={className}>
-            {children}
-        </div>
-    ),
-    IonCol: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    IonRow: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    IonSkeletonText: () => <div data-testid="skeleton" />,
-    IonSpinner: () => <div data-testid="spinner" />,
-}));
-
-vi.mock('react-router-dom', () => ({
-    useHistory: vi.fn(),
+vi.mock('react-router', () => ({
+    useNavigate: vi.fn(),
     useLocation: vi.fn(),
 }));
 
@@ -271,11 +259,12 @@ vi.mock('../../theme/hooks/useTheme', () => ({
 }));
 
 // Import after mocks
-import { useHistory, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router';
+import { navigateFromHistory } from 'learn-card-base/test-utils/navigateFromHistory';
 import queryString from 'query-string';
 import ExternalConsentFlowDoor from './ExternalConsentFlowDoor';
 
-const mockUseHistory = useHistory as Mock;
+const mockUseNavigate = useNavigate as Mock;
 const mockUseLocation = useLocation as Mock;
 
 describe('ExternalConsentFlowDoor', () => {
@@ -285,7 +274,7 @@ describe('ExternalConsentFlowDoor', () => {
 
     let queryClient: QueryClient;
     const renderDoor = () =>
-        render(<ExternalConsentFlowDoor login={true} />, {
+        render(<ExternalConsentFlowDoor />, {
             wrapper: ({ children }) => (
                 <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
             ),
@@ -300,7 +289,7 @@ describe('ExternalConsentFlowDoor', () => {
         });
         mockFns.useConsentedContracts.mockReturnValue({ data: [], isLoading: false });
 
-        mockUseHistory.mockReturnValue({ push: mockPush });
+        mockUseNavigate.mockReturnValue(navigateFromHistory({ push: mockPush }));
         mockUseLocation.mockReturnValue({
             search: `?uri=${encodeURIComponent(contractUri)}&returnTo=${encodeURIComponent(
                 returnTo
@@ -470,6 +459,7 @@ describe('ExternalConsentFlowDoor', () => {
         it('should wait for consent query to complete before navigating', async () => {
             // Setup: Start with loading state
             const mockConsentData = {
+                status: 'live',
                 contract: { uri: contractUri, owner: { did: 'did:example:owner' } },
             };
 
@@ -494,7 +484,7 @@ describe('ExternalConsentFlowDoor', () => {
                 isLoading: false,
             });
 
-            rerender(<ExternalConsentFlowDoor login={true} />);
+            rerender(<ExternalConsentFlowDoor />);
 
             // After loading completes, should handle navigation appropriately
             // (either redirect to returnTo or show appropriate UI)
@@ -527,6 +517,97 @@ describe('ExternalConsentFlowDoor', () => {
         });
     });
 
+    describe('already consented, opened from /consent-flow', () => {
+        const consentedWith = (status?: string) =>
+            mockFns.useConsentedContracts.mockReturnValue({
+                data: [
+                    { status, contract: { uri: contractUri, owner: { did: 'did:example:owner' } } },
+                ],
+                isLoading: false,
+            });
+        const originalLocation = window.location;
+
+        beforeEach(() => {
+            mockUseLocation.mockReturnValue({
+                search: `?uri=${encodeURIComponent(contractUri)}&returnTo=${encodeURIComponent(
+                    returnTo
+                )}`,
+                pathname: '/consent-flow',
+            });
+            mockFns.initWallet.mockResolvedValue({
+                id: { did: () => 'did:key:holder' },
+                invoke: {
+                    getAvailableProfiles: mockFns.getAvailableProfiles,
+                    newCredential: vi.fn(() => ({})),
+                    issueCredential: vi.fn(async () => ({})),
+                    newPresentation: vi.fn(async () => ({})),
+                    issuePresentation: vi.fn(async () => 'signed.vp.jwt'),
+                },
+            });
+            Object.defineProperty(window, 'location', {
+                configurable: true,
+                value: { ...originalLocation, href: 'http://localhost/consent-flow' },
+            });
+        });
+        afterEach(() => {
+            Object.defineProperty(window, 'location', {
+                configurable: true,
+                value: originalLocation,
+            });
+        });
+
+        it('sends the person back to returnTo with their DID', async () => {
+            consentedWith('live');
+            renderDoor();
+            fireEvent.click(screen.getByRole('button', { name: /continue as/i }));
+
+            await waitFor(() => expect(window.location.href).toContain(returnTo));
+            const back = new URL(window.location.href);
+            expect(back.searchParams.get('did')).toBe('did:key:holder');
+            expect(mockPush).not.toHaveBeenCalledWith(
+                expect.stringContaining('consent-flow-sync-data')
+            );
+        });
+
+        it.each(['needs_reconsent', 'suspended'])(
+            'sends %s terms to the review before going back',
+            async status => {
+                consentedWith(status);
+                renderDoor();
+                fireEvent.click(screen.getByRole('button', { name: /continue as/i }));
+
+                await waitFor(() =>
+                    expect(mockPush).toHaveBeenCalledWith(
+                        expect.stringContaining('/consent-flow/review?')
+                    )
+                );
+                expect(queryString.stringify).toHaveBeenCalledWith(
+                    expect.objectContaining({ uri: contractUri, returnTo })
+                );
+                expect(mockPush).not.toHaveBeenCalledWith(
+                    expect.stringContaining('consent-flow-sync-data')
+                );
+                expect(window.location.href).toBe('http://localhost/consent-flow');
+            }
+        );
+
+        it.each(['withdrawn', 'consumed'])(
+            'asks for consent again when the earlier consent is %s',
+            async status => {
+                consentedWith(status);
+                renderDoor();
+                fireEvent.click(screen.getByRole('button', { name: /continue as/i }));
+
+                await waitFor(() =>
+                    expect(mockPush).toHaveBeenCalledWith(
+                        expect.stringContaining('consent-flow-sync-data')
+                    )
+                );
+                expect(window.location.href).toBe('http://localhost/consent-flow');
+            }
+        );
+    });
+
     describe('already consented with a challenged callback', () => {
         const taylorBot = 'https://taylorbot.example.test';
         const query = (domain: string) => ({
@@ -540,6 +621,7 @@ describe('ExternalConsentFlowDoor', () => {
             mockFns.useConsentedContracts.mockReturnValue({
                 data: [
                     {
+                        status: 'live',
                         contract: {
                             uri: contractUri,
                             owner: { did: 'did:example:owner' },

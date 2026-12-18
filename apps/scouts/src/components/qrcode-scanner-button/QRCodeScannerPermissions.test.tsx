@@ -17,7 +17,10 @@ vi.mock('@capacitor-mlkit/barcode-scanning', () => ({
         requestPermissions: mocks.requestPermissions,
     },
 }));
-vi.mock('react-router-dom', () => ({ useHistory: () => ({ push: vi.fn() }) }));
+vi.mock('react-router', async () => {
+    const { navigateFromHistory } = await import('learn-card-base/test-utils/navigateFromHistory');
+    return { useNavigate: () => navigateFromHistory({ push: vi.fn() }) };
+});
 vi.mock('learn-card-base', async () => {
     const { useModal } = await import('learn-card-base/components/modals/useModal');
     const { ModalTypes } = await import('learn-card-base/components/modals/types/Modals');
@@ -41,10 +44,6 @@ vi.mock('learn-card-base', async () => {
         getLogger: () => ({ debug: vi.fn(), error: vi.fn() }),
     };
 });
-vi.mock('@ionic/react', () => ({
-    IonRow: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    IonCol: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-}));
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({}) }));
 vi.mock('launchdarkly-react-client-sdk', () => ({ useFlags: () => ({}) }));
 vi.mock('learn-card-base/hooks/useGetCurrentUser', () => ({

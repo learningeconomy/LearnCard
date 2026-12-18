@@ -5,7 +5,9 @@ import { randomUUID } from 'node:crypto';
 import {
     initLearnCard,
     type DidWebNetworkLearnCardFromSeed,
+    type DidWebNetworkLearnCardFromSeedWithEthereum,
     type NetworkLearnCardFromSeed,
+    type NetworkLearnCardFromSeedWithEthereum,
 } from '@learncard/init';
 import { getLCAPlugin, initLCALearnCard, type LCALearnCard } from '@learncard/lca-api-plugin';
 import { generateRandomSeed } from './random';
@@ -47,7 +49,7 @@ export interface ProjectOptions {
      * call. Unset keeps the SDK default (on), except `connectAsDidWeb` with `readOnly`.
      */
     associateDids?: boolean;
-    /** Ethereum plugin chain (`ethereumConfig.network`). Unset keeps the SDK default (mainnet). */
+    /** Ethereum plugin chain (`ethereumConfig.network`). Unset leaves the Ethereum plugin disabled (the SDK default). */
     ethereumChain?: string;
 }
 
@@ -75,8 +77,11 @@ const walletConfig = (
     };
 };
 
-export type NetworkCard = NetworkLearnCardFromSeed['returnValue'];
-export type DidWebCard = DidWebNetworkLearnCardFromSeed['returnValue'];
+export type NetworkCard =
+    NetworkLearnCardFromSeed['returnValue'] | NetworkLearnCardFromSeedWithEthereum['returnValue'];
+export type DidWebCard =
+    | DidWebNetworkLearnCardFromSeed['returnValue']
+    | DidWebNetworkLearnCardFromSeedWithEthereum['returnValue'];
 
 export const parseEnv = (text: string): Record<string, string> => {
     const env: Record<string, string> = {};
@@ -497,10 +502,11 @@ export async function connect(
         });
     }
     out.log('Connecting to the LearnCard Network...');
+    const { ethereumConfig, ...baseWalletConfig } = walletConfig(options, services.cloud, false);
     const config = {
         seed,
         network: services.network,
-        ...walletConfig(options, services.cloud, false),
+        ...baseWalletConfig,
         ...(options.didkit && { didkit: options.didkit }),
     };
     const learnCard = options.lca
@@ -510,6 +516,7 @@ export async function connect(
           })
         : await initLearnCard({
               ...config,
+              ...(ethereumConfig && { ethereumConfig }),
               network: services.network === PRODUCTION_NETWORK ? true : services.network,
           });
     noteCreatedIdentityDid(learnCard.id.did());
@@ -585,7 +592,7 @@ export const connectAsDidWebSigner = async (
         seed,
         network: services.network === PRODUCTION_NETWORK ? true : services.network,
         didWeb,
-        ...(services.cloud && { cloud: { url: services.cloud } }),
+        ...walletConfig(options, services.cloud, true),
         ...(options.didkit && { didkit: options.didkit }),
     });
     return learnCard.addPlugin(

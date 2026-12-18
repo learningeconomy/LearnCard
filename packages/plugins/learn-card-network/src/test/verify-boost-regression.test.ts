@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { VC } from '@learncard/types';
 
 import { getVerifyBoostPlugin } from '../plugin';
+import type { VerifyBoostPlugin } from '../types';
+
+type PluginCard = Parameters<VerifyBoostPlugin['methods']['verifyCredential']>[0];
 
 const trustedIssuer = 'did:web:network.learncard.com';
 const boostId = 'lc:network:network.learncard.com/trpc:boost:test';
@@ -16,7 +19,7 @@ describe('VerifyBoost wrapper transition', () => {
     ])('resolves the registry network from %s', async (boostId, did) => {
         const card = {
             invoke: { verifyCredential: vi.fn().mockResolvedValue(result()) },
-        } as unknown as Parameters<typeof getVerifyBoostPlugin>[0];
+        } as unknown as PluginCard;
         const registryUrl = `data:application/json,${encodeURIComponent(
             JSON.stringify([{ id: 'Test Network', did, url: 'https://registry.example' }])
         )}`;
@@ -34,7 +37,7 @@ describe('VerifyBoost wrapper transition', () => {
     it('does not infer authenticity for a pre-signed Boost without a signed association', async () => {
         const card = {
             invoke: { verifyCredential: vi.fn().mockResolvedValue(result()) },
-        } as unknown as Parameters<typeof getVerifyBoostPlugin>[0];
+        } as unknown as PluginCard;
         const plugin = await getVerifyBoostPlugin(card);
         const verified = await plugin.methods.verifyCredential(card, {
             issuer: trustedIssuer,
@@ -54,9 +57,7 @@ describe('VerifyBoost wrapper transition', () => {
         { id: 'did:web:network.learncard.com:users:issuer' },
     ])('verifies a direct SA credential using its signed Boost network (%j)', async issuer => {
         const verifyCredential = vi.fn().mockResolvedValue(result());
-        const card = { invoke: { verifyCredential } } as unknown as Parameters<
-            typeof getVerifyBoostPlugin
-        >[0];
+        const card = { invoke: { verifyCredential } } as unknown as PluginCard;
         const plugin = await getVerifyBoostPlugin(card);
         const vc = { issuer, boostId, type: ['BoostCredential'] } as unknown as VC;
         const verified = await plugin.methods.verifyCredential(card, vc);
@@ -78,7 +79,7 @@ describe('VerifyBoost wrapper transition', () => {
         async boostId => {
             const card = {
                 invoke: { verifyCredential: vi.fn().mockResolvedValue(result()) },
-            } as unknown as Parameters<typeof getVerifyBoostPlugin>[0];
+            } as unknown as PluginCard;
             const plugin = await getVerifyBoostPlugin(card);
             const verified = await plugin.methods.verifyCredential(card, {
                 issuer: trustedIssuer,
@@ -97,7 +98,7 @@ describe('VerifyBoost wrapper transition', () => {
         async error => {
             const card = {
                 invoke: { verifyCredential: vi.fn().mockResolvedValue(result([error])) },
-            } as unknown as Parameters<typeof getVerifyBoostPlugin>[0];
+            } as unknown as PluginCard;
             const plugin = await getVerifyBoostPlugin(card);
             const verified = await plugin.methods.verifyCredential(card, {
                 issuer: trustedIssuer,
@@ -117,9 +118,7 @@ describe('VerifyBoost wrapper transition', () => {
             .fn()
             .mockResolvedValueOnce(result())
             .mockResolvedValueOnce(result(['Credential revoked']));
-        const card = { invoke: { verifyCredential } } as unknown as Parameters<
-            typeof getVerifyBoostPlugin
-        >[0];
+        const card = { invoke: { verifyCredential } } as unknown as PluginCard;
         const plugin = await getVerifyBoostPlugin(card);
         const verified = await plugin.methods.verifyCredential(card, {
             issuer: trustedIssuer,
@@ -133,9 +132,7 @@ describe('VerifyBoost wrapper transition', () => {
 
     it('continues to verify matching legacy wrappers', async () => {
         const verifyCredential = vi.fn().mockImplementation(async () => result());
-        const card = { invoke: { verifyCredential } } as unknown as Parameters<
-            typeof getVerifyBoostPlugin
-        >[0];
+        const card = { invoke: { verifyCredential } } as unknown as PluginCard;
         const plugin = await getVerifyBoostPlugin(card);
         const verified = await plugin.methods.verifyCredential(card, {
             issuer: trustedIssuer,
@@ -151,7 +148,7 @@ describe('VerifyBoost wrapper transition', () => {
     it('identifies the issuer when a legacy wrapper is outside the trust network', async () => {
         const card = {
             invoke: { verifyCredential: vi.fn().mockImplementation(async () => result()) },
-        } as unknown as Parameters<typeof getVerifyBoostPlugin>[0];
+        } as unknown as PluginCard;
         const plugin = await getVerifyBoostPlugin(card);
         const verified = await plugin.methods.verifyCredential(card, {
             issuer: 'did:example:untrusted',

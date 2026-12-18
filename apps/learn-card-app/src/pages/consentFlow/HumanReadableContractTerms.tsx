@@ -5,6 +5,8 @@ import * as m from '../../paraglide/messages.js';
 import TransP from '../../i18n/TransP';
 import { getLocale } from '../../paraglide/runtime.js';
 import { localizeContractPersonalField } from '../../i18n/contractPersonalField';
+import { categoryName } from '../hcp/hcpModel';
+import { contractHcpAccess } from './hcpTerms';
 
 type HumanReadableContractTermsProps = {
     contractDetails: ConsentFlowContractDetails;
@@ -26,6 +28,8 @@ const HumanReadableContractTerms: React.FC<HumanReadableContractTermsProps> = ({
             return p.toLowerCase();
         });
 
+    const hcpAccess = contractHcpAccess(terms);
+
     const pieces: React.ReactNode[] = [];
 
     if (readPersonalFields.length > 0) {
@@ -36,6 +40,26 @@ const HumanReadableContractTerms: React.FC<HumanReadableContractTermsProps> = ({
         pieces.push(
             <span className="font-notoSans font-[600]">
                 {m['consentFlow.terms.viewPersonal']({ fields: fieldList })}
+            </span>
+        );
+    }
+    const listCategories = (categories: string[]) =>
+        new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(
+            categories.map(categoryName)
+        );
+    if (hcpAccess.read.length > 0) {
+        pieces.push(
+            <span className="font-notoSans font-[600]">
+                {m['consentFlow.terms.viewHcp']({ categories: listCategories(hcpAccess.read) })}
+            </span>
+        );
+    }
+    if (hcpAccess.suggest.length > 0) {
+        pieces.push(
+            <span className="font-notoSans font-[600]">
+                {m['consentFlow.terms.suggestHcp']({
+                    categories: listCategories(hcpAccess.suggest),
+                })}
             </span>
         );
     }

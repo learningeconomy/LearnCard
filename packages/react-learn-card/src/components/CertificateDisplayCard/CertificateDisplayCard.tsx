@@ -17,6 +17,7 @@ type CertificateDisplayCardProps = {
     credential: VC | BoostAchievementCredential;
     categoryType?: LCCategoryEnum;
     verificationItems: VerificationItem[];
+    customBackFaceVerifications?: React.ReactNode;
     issuerOverride?: Profile;
     issueeOverride?: Profile;
     knownDIDRegistry?: KnownDIDRegistryType;
@@ -54,6 +55,7 @@ export const CertificateDisplayCard: React.FC<CertificateDisplayCardProps> = ({
     credential,
     categoryType,
     verificationItems,
+    customBackFaceVerifications,
     issuerOverride,
     issueeOverride,
     subjectImageComponent,
@@ -119,6 +121,7 @@ export const CertificateDisplayCard: React.FC<CertificateDisplayCardProps> = ({
                         credential={credential}
                         categoryType={categoryType}
                         verificationItems={verificationItems}
+                        customBackFaceVerifications={customBackFaceVerifications}
                         getFileMetadata={getFileMetadata}
                         getVideoMetadata={getVideoMetadata}
                         onMediaAttachmentClick={onMediaAttachmentClick}

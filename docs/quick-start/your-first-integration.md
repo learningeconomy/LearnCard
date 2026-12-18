@@ -19,7 +19,7 @@ Choose one option.
 {% tabs %}
 {% tab title="Fastest: one command" %}
 
-You need **Node.js 20 or newer**. In an empty folder, run:
+You need **Node.js 24 or later**. In an empty folder, run:
 
 ```bash
 npx @learncard/cli send
@@ -77,7 +77,7 @@ The response is JSON. `inbox.status` is `PENDING` (new person — they get an em
 {% tab title="Own your keys: one script" %}
 
 **Set up.**
-You need **Node.js 20 or newer**. In an empty folder:
+You need **Node.js 24 or later**. In an empty folder:
 
 ```bash
 npm install @learncard/init
@@ -173,7 +173,7 @@ node --env-file=.env send.mjs you@example.com
 
 {% tab title="Automated / AI agent" %}
 
-For scripts, CI jobs, and AI agents: run on **staging**, never prompt, and read one JSON result per command. You need **Node.js 20 or newer**. In an empty folder dedicated to staging, run:
+For scripts, CI jobs, and AI agents: run on **staging**, never prompt, and read one JSON result per command. You need **Node.js 24 or later**. In an empty folder dedicated to staging, run:
 
 ```bash
 npx @learncard/cli init --network staging --name "Acme Test Issuer" -y --json

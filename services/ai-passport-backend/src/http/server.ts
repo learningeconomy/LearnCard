@@ -63,9 +63,11 @@ import { dataLifecycleService } from '../services/dataLifecycle';
 import { createDataDeletionResponse } from './dataDeletionResponse';
 import {
     withOwnerOperation,
+    assertOwnerOperationActive,
     isDataErasureRequested,
     isDataErasureRequestedError,
 } from '../services/dataErasure';
+import { getTutorRecognitionPilot, submitTutorRecognition } from '../services/tutorRecognition';
 import { logSafeEvent } from '../logging';
 import { createAiInsightHttpResponse } from './aiInsightResponse';
 import { createJsonResponse } from './jsonResponse';
@@ -77,6 +79,7 @@ import {
 } from './uploadRequest';
 import { createHttpRequestBodyGuard } from './requestBody';
 import { isCookieMutationOriginAllowed } from './cookieMutationOrigin';
+import { handleTutorRecognition } from './tutorRecognition';
 
 const CredentialIngestionRequestValidator = z.object({
     source: z.enum(['app_open', 'consent', 'manual']).default('manual'),
@@ -1413,6 +1416,19 @@ export const startHttpServer = async () => {
               }
             }
             break;
+          }
+
+          case "/threads/tutor-recognition": {
+            return await handleTutorRecognition(req, did, jsonResponse, {
+              getPilot: getTutorRecognitionPilot,
+              hasTutorExchange: (owner, threadId) => db.hasTutorRecognitionExchange(owner, threadId),
+              resolveRecipient: async owner =>
+                (await (await getLearnCard()).invoke.getProfile(owner))?.profileId,
+              submit: async pilot => {
+                await assertOwnerOperationActive(did);
+                await submitTutorRecognition(pilot);
+              },
+            });
           }
 
           case "/threads/finish": {

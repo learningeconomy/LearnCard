@@ -6,7 +6,7 @@ description: Wallet SDK methods, signatures, return values, and executable examp
 
 Use `learnCard.invoke.<method>` for plugin methods and `learnCard.id`, `read`, `store`, or `index` for control planes. Each section names the required stack: `initLearnCard()` for verification only, `{ seed }` for local signing and LearnCloud, `{ seed, network: true }` for network operations, or `initLCALearnCard` for hosted signing-authority creation. Import initialization functions from `@learncard/init`; return types below describe resolved values (await promises), except synchronous methods explicitly noted.
 
-The examples require Node.js 20+, `@learncard/init`, and a securely generated 32-byte seed encoded as 64 hexadecimal characters in `SECURE_SEED`. Save a snippet as its named `.mjs` file and run it with `node --env-file=.env <filename>`. Never log or commit the seed. Each runnable block is embedded from a snippet covered by `docs-methods.spec.ts`; the claim-hook shape is illustrative, not executable.
+The examples require Node.js 24 or later, `@learncard/init`, and a securely generated 32-byte seed encoded as 64 hexadecimal characters in `SECURE_SEED`. Save a snippet as its named `.mjs` file and run it with `node --env-file=.env <filename>`. Never log or commit the seed. Each runnable block is embedded from a snippet covered by `docs-methods.spec.ts`; the claim-hook shape is illustrative, not executable.
 
 For network examples, use a dedicated test identity. `PROFILE_ID` is your unique public handle; `OTHER_PROFILE_ID` is a second existing profile you control. Run the Profiles example first for connections, sending, templates, metadata, and grants. Identity and verification do not require a network profile; the default DIDKit loader may still fetch its WASM binary. Network examples use the public endpoints unless you configure a different network and cloud.
 
@@ -265,7 +265,7 @@ Expected output: `request: sent`. The E2E test signs in as the second profile, c
 | --------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `send`                                              | `({ type: 'boost', recipient, templateUri?, template?, signedCredential?, ... })` | `SendResponse`, including `credentialUri`, `uri`, `activityId` |
 | `sendCredential`                                    | `(profileId, vc, metadataOrEncrypt?, encrypt?)`                                   | Credential URI                                                 |
-| `getSentCredentials`                                | `(to?)`                                                                           | `SentCredentialInfo[]`                                         |
+| `getSentCredentials`                                | `(to?, endorsementRequestId?)`                                                    | `SentCredentialInfo[]`                                         |
 | `getReceivedCredentials`                            | `(from?)`                                                                         | `SentCredentialInfo[]`                                         |
 | `getIncomingCredentials`                            | `(from?)`                                                                         | `SentCredentialInfo[]`                                         |
 | `acceptCredential`                                  | `(uri, { skipNotification?, metadata? }?)`                                        | Boolean                                                        |
@@ -277,6 +277,8 @@ Expected output: `request: sent`. The E2E test signs in as the second profile, c
 | `deletePresentation`                                | `(uri)`                                                                           | Boolean                                                        |
 
 Supply at least one of `templateUri`, `template`, or `signedCredential` to `send`. The older `sendBoost(profileId, boostUri)` form still exists; new integrations should use `send`. Network acceptance does not automatically maintain your separate LearnCloud personal index; add a storage reference there if your application needs it.
+
+`getSentCredentials(to)` returns up to 25 deliveries by default. To reopen a specific endorsement, pass the recipient's profile ID and the result of `getEndorsementRequestDigest(invitationUrl)` from `@learncard/helpers`. Check that the digest is defined first. This returns only the matching delivery or an empty list; never pass the invitation URL itself as the second argument.
 
 <!-- snippet: methods/send-accept.mjs -->
 

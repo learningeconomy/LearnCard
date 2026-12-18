@@ -1,11 +1,12 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { useHistory } from 'react-router-dom';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useNavigate } from 'react-router';
 import { Capacitor } from '@capacitor/core';
 import { getVCDisplayCardVariant } from '@learncard/react';
 import { getLogger } from 'learn-card-base';
+import { getClrLearnerProfile } from '../../clr-renderer/clrLearnerIdentity';
 const log = getLogger('boost-claim-card');
 
-import { IonSpinner, useIonAlert, IonPage } from '@ionic/react';
+import { useAppAlert } from 'learn-card-base/ui/overlays/useAppAlert';
 
 import VCDisplayCardWrapper2 from 'learn-card-base/components/vcmodal/VCDisplayCardWrapper2';
 import RenderMethodDisplay from '../../render-method/RenderMethodDisplay';
@@ -60,6 +61,23 @@ import { BoostPreviewDisplayViewEnum } from 'learn-card-base/stores/boostPreview
 import * as m from '../../../paraglide/messages.js';
 import { useDuplicateCredentialGuard } from '../../credentials/duplicate-credential/useDuplicateCredentialGuard';
 import type { DuplicateCredentialLookup } from '../../credentials/duplicate-credential/findDuplicateCredential';
+import ClrTranscriptFullPage from '../../clr-transcript/surfaces/ClrTranscriptFullPage';
+import {
+    ClrTranscriptSurface,
+    normalizeClrTranscriptDisplayModel,
+} from 'learn-card-base/helpers/credentials/clr/renderer';
+import { getSingleClrSubject } from 'learn-card-base/helpers/credentials/clr/selectors';
+import {
+    isClrChildEndorsementTargetId,
+    type ClrChildEndorsementTarget,
+} from '../../clr-renderer/clrChildEndorsementTarget';
+import { setSharedClrChildEndorsement } from '../../clr-renderer/clrChildEndorsementSharing';
+import {
+    stageClrChildEndorsement,
+    type StagedClrChildEndorsement,
+} from './indexClrChildEndorsement';
+import { AppPage } from 'learn-card-base/ui/chrome';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 type BoostClaimCardProps = {
     credential: VC | VP;
@@ -72,6 +90,7 @@ type BoostClaimCardProps = {
     acceptCredentialCompleted?: boolean;
     successCallback?: () => void;
     onDismiss?: () => void;
+    onDismissEndorsement?: () => void;
     notification?: LCNNotification;
     duplicateLookup?: DuplicateCredentialLookup;
     hideEndorsementRequestCard?: boolean;
@@ -88,23 +107,48 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
     successCallback,
     onDismiss,
     notification,
+    onDismissEndorsement,
     duplicateLookup,
     hideEndorsementRequestCard,
     lifecycleStatus,
 }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const isLoggedIn = useIsLoggedIn();
     const { newModal, closeModal } = useModal();
     const { initWallet } = useWallet();
     const { isMobile } = useDeviceTypeByWidth();
     const [credential, setCredential] = useState(_credential);
-    const [vcVerifications, setVCVerifications] = useState<VerificationItem[]>([]);
+    const [verificationResult, setVerificationResult] = useState<{
+        credential: VC;
+        items: VerificationItem[];
+    }>();
+    const currentVerification =
+        verificationResult && verificationResult.credential === credential
+            ? verificationResult
+            : undefined;
+    const vcVerifications = currentVerification?.items ?? [];
     const { data: resolvedCredential } = useGetResolvedCredential(credentialUri, !credential);
 
-    const { seed, pin, uri } = parseShareLinkParams(notification?.data?.metadata?.sharedUri);
-    const sharedUri = notification?.data?.metadata?.sharedUri;
-    const relationship = notification?.data?.metadata?.relationship;
-    const credentialId = notification?.data?.metadata?.credentialId;
+    const metadata = notification?.data?.metadata;
+    const sharedUri = typeof metadata?.sharedUri === 'string' ? metadata.sharedUri : undefined;
+    const { seed, pin, uri } = parseShareLinkParams(sharedUri ?? '');
+    const rawRelationship = metadata?.relationship;
+    const relationship =
+        rawRelationship &&
+        typeof rawRelationship === 'object' &&
+        'label' in rawRelationship &&
+        typeof rawRelationship.label === 'string' &&
+        'type' in rawRelationship &&
+        typeof rawRelationship.type === 'string'
+            ? { label: rawRelationship.label, type: rawRelationship.type }
+            : undefined;
+    const credentialId =
+        typeof metadata?.credentialId === 'string' ? metadata.credentialId : undefined;
+    const claimedChildId = credential && getSingleClrSubject(credential)?.id;
+    const [verifiedChild, setVerifiedChild] = useState<ClrChildEndorsementTarget | null>(null);
+    const isChildEndorsement =
+        isClrChildEndorsementTargetId(claimedChildId) ||
+        isClrChildEndorsementTargetId(credentialId);
 
     useEffect(() => {
         if (resolvedCredential) {
@@ -113,13 +157,18 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
     }, [resolvedCredential]);
 
     useEffect(() => {
+        if (!credential) return;
+        let cancelled = false;
         const verify = async () => {
             const wallet = await initWallet();
             const verifications = await wallet?.invoke?.verifyCredential(credential, {}, true);
-            setVCVerifications(verifications);
+            if (!cancelled) setVerificationResult({ credential, items: verifications });
         };
 
         verify();
+        return () => {
+            cancelled = true;
+        };
     }, [credential]);
 
     const { track } = useAnalytics();
@@ -139,7 +188,7 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
     } = useAcceptCredentialMutation();
     const { addVCtoWallet } = useWallet();
 
-    const [presentAlert, dismissAlert] = useIonAlert();
+    const [presentAlert, dismissAlert] = useAppAlert();
     const { presentToast } = useToast();
     const { isCheckingDuplicate, requestDuplicateResolution, duplicateCredentialPrompt } =
         useDuplicateCredentialGuard();
@@ -160,9 +209,21 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
     })();
     const renderMethod = getSvgMustacheRenderMethod(credential as VC);
     const selectedDisplayView = boostPreviewStore.useTracked.selectedDisplayView();
-    const displayCredential = unwrapBoostCredential(credential as VC) as VC;
+    const displayCredential = useMemo(
+        () => unwrapBoostCredential(credential as VC) as VC,
+        [credential]
+    );
 
-    const _isClr = isClrCredential(credential);
+    const _isClr = isClrCredential(displayCredential);
+    const clrModel = useMemo(
+        () =>
+            _isClr
+                ? normalizeClrTranscriptDisplayModel(
+                      displayCredential as unknown as Record<string, unknown>
+                  )
+                : null,
+        [_isClr, displayCredential]
+    );
     const linkedCredentialCount = _isClr ? getClrLinkedCredentialCounts(credential) : 0;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
     const clrAchievements: any[] =
@@ -201,7 +262,7 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
 
     // A credential that fails verification because it's revoked can't be claimed
     // (the backend rejects acceptCredential with "Credential has been revoked").
-    const isRevoked = vcVerifications.some(
+    const isRevoked = (verificationResult?.items ?? []).some(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is a typing change, out of scope for this lint-only PR
         (v: any) =>
             v?.status !== 'Success' &&
@@ -281,6 +342,17 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
 
     const handleBoostCredential = async (visibility?: boolean) => {
         const wallet = await initWallet();
+        const child = isChildEndorsement ? verifiedChild : null;
+        if (
+            isChildEndorsement &&
+            (!child ||
+                child.id !== claimedChildId ||
+                child.id !== credentialId ||
+                child.learnerDid !== (await getClrLearnerProfile(wallet).catch(() => undefined)))
+        ) {
+            presentToast(m['endorsement.child.unavailable'](), { type: ToastTypeEnum.Error });
+            return;
+        }
 
         if (isRevoked) {
             presentToast(m['claim.revokedToast'](), {
@@ -302,15 +374,63 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                 // LC-1853: freeze pre-mutation profile snapshot for accurate totalItemsAfter.
                 capture();
             }
+            const handleSaveFailure = (error: unknown) => {
+                if (tracksClaimAttempt) {
+                    completeClaimAttempt(AnalyticsEvents.CREDENTIAL_CLAIM_FAILED, {
+                        error_code: getClaimErrorCode(error),
+                    });
+                }
+                setIsClaimLoading(false);
+                log.error('Unable to save credential', error);
+                presentToast(m['toasts.claimOops'](), {
+                    duration: 4000,
+                    type: ToastTypeEnum.Error,
+                });
+            };
             setIsClaimLoading(true);
+            let stagedEndorsement: StagedClrChildEndorsement | undefined;
+            if (child) {
+                try {
+                    if (!credentialUri) throw new Error('Missing endorsement delivery URI');
+                    stagedEndorsement = await stageClrChildEndorsement({
+                        wallet,
+                        deliveryUri: credentialUri,
+                        endorsement: credential as VC,
+                        targetId: child.id,
+                        relationship,
+                        sharedUri,
+                    });
+                } catch (error) {
+                    handleSaveFailure(error);
+                    return;
+                }
+            }
             try {
                 mutate(
                     { uri: credentialUri, metadata: notification?.data?.metadata },
                     {
-                        async onSuccess() {
+                        async onSuccess(accepted) {
                             try {
-                                if (_isEndorsement) {
-                                    await wallet.invoke.storeEndorsement(credential, {
+                                if (child && stagedEndorsement) {
+                                    if (!accepted) throw new Error('Endorsement was not accepted');
+                                    await stagedEndorsement.promote();
+                                    if (visibility) {
+                                        try {
+                                            await setSharedClrChildEndorsement(
+                                                wallet.invoke,
+                                                child,
+                                                stagedEndorsement.id,
+                                                { endorsement: credential as VC, relationship }
+                                            );
+                                        } catch (error) {
+                                            log.warn('clr.endorsement.publish-failed', error);
+                                            presentToast(m['endorsement.child.publishFailed'](), {
+                                                type: ToastTypeEnum.Error,
+                                            });
+                                        }
+                                    }
+                                } else if (_isEndorsement) {
+                                    await wallet.invoke.storeEndorsement(credential as VC, {
                                         credentialId,
                                         relationship,
                                         sharedUri,
@@ -326,17 +446,7 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                                     }
                                 }
                             } catch (error) {
-                                if (tracksClaimAttempt) {
-                                    completeClaimAttempt(AnalyticsEvents.CREDENTIAL_CLAIM_FAILED, {
-                                        error_code: getClaimErrorCode(error),
-                                    });
-                                }
-                                setIsClaimLoading(false);
-                                log.error('Unable to save accepted credential', error);
-                                presentToast(m['toasts.claimOops'](), {
-                                    duration: 4000,
-                                    type: ToastTypeEnum.Error,
-                                });
+                                handleSaveFailure(error);
                                 return;
                             }
 
@@ -382,8 +492,9 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                                 await successCallback?.();
 
                                 if (category === CredentialCategoryEnum.family) {
-                                    history.replace(
-                                        `/families?boostUri=${credentialUri}&showPreview=true`
+                                    navigate(
+                                        `/families?boostUri=${credentialUri}&showPreview=true`,
+                                        { replace: true }
                                     );
                                 }
 
@@ -487,11 +598,20 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
     const isIssuerViewSelected =
         Boolean(renderMethod) && selectedDisplayView === BoostPreviewDisplayViewEnum.Issuer;
     const shouldUseHostCardPadding =
-        !credential ||
-        isIssuerViewSelected ||
-        getVCDisplayCardVariant(displayCredential, category) !== 'ribbon';
+        !clrModel &&
+        (!credential ||
+            isIssuerViewSelected ||
+            getVCDisplayCardVariant(displayCredential, category) !== 'ribbon');
 
-    const credentialDisplay = (
+    const credentialDisplay = clrModel ? (
+        <ClrTranscriptFullPage
+            model={clrModel}
+            boost={displayCredential}
+            certifiedWrapper={credential !== displayCredential ? credential : undefined}
+            boostUri={credentialUri}
+            options={{ viewer: 'student', surface: ClrTranscriptSurface.Full }}
+        />
+    ) : (
         <AccessibleCredentialCard
             label={getCredentialName(credential as VC) || m['claim.modal.credentialFallback']()}
         >
@@ -535,6 +655,7 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                 credential={selectedCredential}
                 // categoryType={categoryType}
                 verificationItems={vcVerifications}
+                verificationCredential={currentVerification?.credential}
                 hideEndorsementRequestCard={hideEndorsementRequestCard}
                 customLinkedCredentialsComponent={customLinkedCredentialsComponent}
                 renderMethodCredential={credential as VC}
@@ -550,18 +671,27 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
     if (_isEndorsement) {
         return (
             <ViewEndorsementRequest
-                sharedLink={{ seed, pin, uri }}
+                sharedLink={{ seed: seed ?? '', pin: pin ?? '', uri: uri ?? '', credentialId }}
                 notification={notification}
                 endorsementVC={credential}
                 handleSaveEndorsement={handleBoostCredential}
                 isClaimed={isClaimed}
                 isLoading={isClaimLoading || isCheckingDuplicate}
+                onVerifiedChildTarget={setVerifiedChild}
+                onDismissEndorsement={
+                    isChildEndorsement && onDismissEndorsement
+                        ? () => {
+                              onDismissEndorsement();
+                              closeModal();
+                          }
+                        : undefined
+                }
             />
         );
     }
 
     return (
-        <IonPage className="flex items-center justify-center boost-cms-preview">
+        <AppPage className="flex items-center justify-center boost-cms-preview">
             <h1 className="sr-only">
                 {getCredentialName(credential as VC) || m['claim.modal.credentialFallback']()}
             </h1>
@@ -594,7 +724,7 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                             </div>
                         </div>
                     )}
-                    <section className="flex flex-1 h-full overflow-y-auto items-start justify-center relative boost-cms-preview [&::part(scroll)]:px-0">
+                    <section className="flex flex-1 h-full overflow-y-auto items-start justify-center relative boost-cms-preview">
                         <section className="flex flex-col items-center justify-center w-full">
                             <section
                                 className={`boost-preview-display w-full mt-[var(--ion-safe-area-top,0px)] max-h-full disable-scrollbars ${
@@ -603,7 +733,7 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                             >
                                 {credential && !selectedImage && (
                                     <>
-                                        {isIssuerViewSelected && renderMethod ? (
+                                        {!clrModel && isIssuerViewSelected && renderMethod ? (
                                             <RenderMethodDisplay
                                                 vc={displayCredential}
                                                 renderMethod={renderMethod}
@@ -631,7 +761,7 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                                         <section className="flex overflow-hidden flex-col items-center justify-between relative max-w-[400px] h-full max-h-[600px] min-h-[600px] p-7 w-full rounded-3xl shadow-3xl bg-white vc-display-card-full-container">
                                             <div className="w-full grow h-full flex items-center justify-center bg-white">
                                                 <section className="loading-spinner-container flex flex-col items-center justify-center h-full w-full opacity-50 ">
-                                                    <IonSpinner
+                                                    <AppSpinner
                                                         role="status"
                                                         aria-label={m['common.loading']()}
                                                         color="dark"
@@ -649,6 +779,7 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                             credential={selectedCredential}
                             // categoryType={categoryType}
                             verificationItems={vcVerifications}
+                            verificationCredential={currentVerification?.credential}
                             hideEndorsementRequestCard={hideEndorsementRequestCard}
                             customLinkedCredentialsComponent={customLinkedCredentialsComponent}
                             renderMethodCredential={credential as VC}
@@ -656,7 +787,7 @@ export const BoostClaimCard: React.FC<BoostClaimCardProps> = ({
                     )}
                 </div>
             </BoostFooterLayout>
-        </IonPage>
+        </AppPage>
     );
 };
 

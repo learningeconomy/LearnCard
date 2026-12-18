@@ -10,13 +10,15 @@ import { awsLambdaRequestHandler } from '@trpc/server/adapters/aws-lambda';
 import * as Sentry from '@sentry/serverless';
 
 import { appRouter, createContext } from './src/app';
+import { createHcpAuthApp, hcpLambdaRequest } from './src/hcp';
+import { getRecognitionOAuthServer } from './src/recognition/oauth/runtime';
 import { publicShareLinkCacheControlHeaders } from './src/routes';
 import { deliverQueuedNotification } from './src/helpers/notificationQueue.helpers';
 import { processCampaignDispatchJob } from './src/helpers/campaign-queue.helpers';
 import { startSkillEmbeddingBackfill } from './src/helpers/skill-embedding.helpers';
 import { createOpenApiAwsLambdaHandler } from './src/helpers/shim';
 import {
-    handleTrpcError,
+    createTrpcErrorHandler,
     sentryBeforeSend,
     getTracesSampleRate,
 } from './src/helpers/sentry.helpers';
@@ -46,6 +48,8 @@ Sentry.AWSLambda.init({
 startSkillEmbeddingBackfill().catch(err =>
     console.error('Skill embedding backfill startup error:', err)
 );
+
+const handleTrpcError = createTrpcErrorHandler(Object.keys(appRouter._def.procedures));
 
 type HttpHandler = ReturnType<typeof serverlessHttp>;
 
@@ -85,6 +89,25 @@ export const credentialRefreshHandler = lazyHttpHandler(async () => {
     };
 });
 
+// LC-2464: HCP OAuth AS + MCP for auth.<tenant> hosts. Built on first request so a bad
+// HCP config fails that function's requests, not every handler's cold start.
+let hcpAuthProxy: ReturnType<typeof serverlessHttp> | undefined;
+export const hcpAuthHandler: ReturnType<typeof serverlessHttp> = async (event, context) => {
+    hcpAuthProxy ??= serverlessHttp(createHcpAuthApp(), { request: hcpLambdaRequest });
+    return hcpAuthProxy(event, context);
+};
+
+let recognitionOAuthProxy: ReturnType<typeof serverlessHttp> | undefined;
+export const recognitionOAuthHandler: ReturnType<typeof serverlessHttp> = async (
+    event,
+    context
+) => {
+    const oauth = getRecognitionOAuthServer();
+    if (!oauth) return { statusCode: 404, body: '' };
+    recognitionOAuthProxy ??= serverlessHttp(oauth.app);
+    return recognitionOAuthProxy(event, context);
+};
+
 export const campaignUnsubscribeHandler = lazyHttpHandler(async () => {
     const { default: app } = await import('./src/campaign-unsubscribe');
     const proxy = serverlessHttp(toServerlessApplication(app.server));
@@ -103,6 +126,7 @@ export const _openApiHandler = createOpenApiAwsLambdaHandler({
                 'Access-Control-Allow-Origin': '*',
                 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
                 'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+                'Access-Control-Expose-Headers': 'X-Request-Id',
                 ...publicShareLinkCacheControlHeaders(meta.paths),
             },
         };
@@ -123,6 +147,7 @@ export const _trpcHandler = withInboxBatchBodyLimit(
                     'Access-Control-Allow-Origin': '*',
                     'Access-Control-Allow-Methods': '*',
                     'Access-Control-Allow-Headers': 'authorization',
+                    'Access-Control-Expose-Headers': 'X-Request-Id',
                     ...publicShareLinkCacheControlHeaders(paths),
                 },
             };
@@ -140,6 +165,8 @@ export const openApiHandler = Sentry.AWSLambda.wrapHandler(
                     'Access-Control-Allow-Origin': '*',
                     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
                     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+                    'Access-Control-Expose-Headers': 'X-Request-Id',
+                    'X-Request-Id': event.requestContext.requestId,
                 },
             };
         }
@@ -157,11 +184,21 @@ export const trpcHandler = Sentry.AWSLambda.wrapHandler(
                     'Access-Control-Allow-Origin': '*',
                     'Access-Control-Allow-Headers': '*',
                     'Access-Control-Allow-Methods': '*',
+                    'Access-Control-Expose-Headers': 'X-Request-Id',
+                    'X-Request-Id': event.requestContext.requestId,
                 },
             };
         }
 
-        return _trpcHandler(event, context);
+        const result = await _trpcHandler(event, context);
+        return {
+            ...result,
+            headers: {
+                ...result.headers,
+                'Access-Control-Expose-Headers': 'X-Request-Id',
+                'X-Request-Id': event.requestContext.requestId,
+            },
+        };
     }
 );
 

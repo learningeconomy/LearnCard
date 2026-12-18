@@ -10,6 +10,7 @@
     "OIDC_EXPECTED_AUDIENCE": "learncard",
     "OIDC_TRUSTED_ISSUERS": "https://securetoken.google.com/learncard",
     "POSTMARK_FROM_EMAIL": "inbox@learncard.com",
+    "READABLE_DELIVERY_CLOUD_URL": "https://cloud.learncard.com",
     "SENTRY_ENV": "lcn-production",
     "SHARE_LINK_MAINTENANCE_ALLOW_INSECURE_LOOPBACK": "false",
     "SHARE_LINK_MAINTENANCE_AUDIENCE": "did:web:cloud.learncard.com",

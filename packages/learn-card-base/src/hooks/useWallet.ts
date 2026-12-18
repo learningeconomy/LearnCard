@@ -28,11 +28,15 @@ import type { InfiniteData } from '@tanstack/react-query';
 import type { CredentialMetadata, LCR } from 'learn-card-base/types/credential-records';
 import { getOrCreateSharedUriForWallet } from './useSharedUrisInTerms';
 import { loadContractAudience } from './consentAudience';
+import { getProfileFieldGenerationForUri } from './profileFieldGeneration';
 import { getOrFetchConsentedContracts } from './useConsentedContracts';
 import { queueAiInsightCredentialRefresh } from 'learn-card-base/react-query/mutations/ai-passport';
 import { isLearnCardAiPassportContractUri } from 'learn-card-base/constants/aiPassport';
 import { getLogger } from '../logging/logger';
-import { enqueuePendingContractSyncSafely } from '../stores/pendingContractSyncStore';
+import {
+    enqueuePendingContractSyncSafely,
+    type CredentialSyncSource,
+} from '../stores/pendingContractSyncStore';
 import {
     addCredentialSummary,
     getCredentialFactsEpoch,
@@ -331,7 +335,7 @@ export const useWallet = () => {
      * not supported by the audience-copy cache or the persisted retry worker.
      */
     const syncCredentialToContracts = async (
-        { record, category }: { record: LCR; category: CredentialCategory },
+        { record, category }: CredentialSyncSource,
         wallet?: BespokeLearnCard,
         // Owned by one claim attempt (one actor, credential and network), not a global cache.
         // Supplying this also makes partial failures visible to the recovery UI.
@@ -357,8 +361,17 @@ export const useWallet = () => {
             });
             // Batch sync credentials to contracts, respecting share settings
             const outcomes = await Promise.allSettled(
-                allContracts.map(async ({ contract, terms, uri: termsUri, status }) => {
-                    if (status !== 'live' || syncedTerms.has(termsUri)) return;
+                allContracts.map(async consent => {
+                    const { contract, terms, uri: termsUri, status, oneTime, expiresAt } = consent;
+                    if (
+                        status !== 'live' ||
+                        oneTime ||
+                        (expiresAt && Date.parse(expiresAt) <= Date.now()) ||
+                        (contract.expiresAt && Date.parse(contract.expiresAt) <= Date.now()) ||
+                        terms.read.credentials.sharing === false ||
+                        syncedTerms.has(termsUri)
+                    )
+                        return;
 
                     const categoryInfo = terms.read.credentials.categories[category];
 
@@ -406,7 +419,18 @@ export const useWallet = () => {
                                     [category]: [sharedUri],
                                 },
                                 audience.audienceVersion,
-                                true
+                                true,
+                                ...(category.startsWith('VerifiableData:')
+                                    ? ([
+                                          {
+                                              [category]: await getProfileFieldGenerationForUri(
+                                                  learnCard,
+                                                  record.uri,
+                                                  category
+                                              ),
+                                          },
+                                      ] as const)
+                                    : ([] as const))
                             );
                             // Remember the acknowledged mutation before any cache/refresh work.
                             syncedTerms.add(termsUri);
@@ -955,13 +979,11 @@ export const useWallet = () => {
         location: 'SQLite' | 'LearnCloud' | 'all' = 'LearnCloud'
     ) => {
         const wallet = await getWallet();
-        let credentials: LCR[] = [];
-
         if (category && category !== 'Achievement' && location === 'LearnCloud') {
             return wallet.index[location].get<LCR>({ category });
         }
 
-        credentials = await wallet.index[location].get<LCR>();
+        const credentials = await wallet.index[location].get<LCR>();
 
         if (!category) return credentials;
 
@@ -1016,18 +1038,23 @@ export const useWallet = () => {
     };
 
     // Remove all credentials
-    const removeAllVCsFromWallet = async () => {
-        const wallet = await getWallet();
+    const removeAllVCsFromWallet = async (primaryWallet?: BespokeLearnCard) => {
+        const wallet = primaryWallet ?? (await getWallet());
 
         try {
-            await Promise.all([
+            const [, remoteRemoved] = await Promise.all([
                 wallet.index.SQLite?.removeAll?.(),
                 wallet.index.LearnCloud.removeAll?.(),
             ]);
+            // Account deletion requires a positive acknowledgement from the remote index.
+            if (primaryWallet && remoteRemoved !== true) return false;
 
-            await queueAiInsightRefreshAfterWalletRemoval('bulk credential removal', {
-                location: 'all',
-            });
+            // Account deletion must not reopen a wallet or queue new AI Passport work.
+            if (!primaryWallet) {
+                await queueAiInsightRefreshAfterWalletRemoval('bulk credential removal', {
+                    location: 'all',
+                });
+            }
 
             return true;
         } catch (e) {

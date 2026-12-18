@@ -28,6 +28,18 @@ export const localizeMessage = (message: InAppMessage, locale: string): InAppMes
                     action.label,
             })),
         })),
+        tour: message.tour && {
+            steps: message.tour.steps.map((step, index) => ({
+                ...step,
+                title:
+                    exact?.steps?.[index]?.title ?? language?.steps?.[index]?.title ?? step.title,
+                body: exact?.steps?.[index]?.body ?? language?.steps?.[index]?.body ?? step.body,
+                actionLabel:
+                    exact?.steps?.[index]?.actionLabels?.[0] ??
+                    language?.steps?.[index]?.actionLabels?.[0] ??
+                    step.actionLabel,
+            })),
+        },
         iframe: message.iframe
             ? {
                   ...message.iframe,

@@ -27,7 +27,16 @@ export const cancelReferral = async (referrer, { contractUri, requestId }) =>
 // Reconcile current state when a webhook is delayed or unavailable.
 // The caller sees only requests and data its role and current consent allow.
 export const pollReferral = async (client, { contractUri, learnerDid }) => {
-    const requests = await client.invoke.getContractSentRequests(contractUri);
+    const requests = [];
+    let requestCursor;
+    do {
+        const page = await client.invoke.getPaginatedContractSentRequests(contractUri, {
+            limit: 25,
+            ...(requestCursor ? { cursor: requestCursor } : {}),
+        });
+        requests.push(...page.records);
+        requestCursor = page.hasMore ? page.cursor : undefined;
+    } while (requestCursor);
     const records = [];
     let cursor;
     let hasMore;

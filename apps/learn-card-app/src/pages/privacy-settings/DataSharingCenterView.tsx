@@ -1,8 +1,11 @@
+import { Link } from 'react-router';
+import { useHcpEnabled } from '../hcp/useHcpEnabled';
+import YourInfoCard from '../hcp/your-info/YourInfoCard';
 import React from 'react';
 import { PendingContractRequests } from '../../components/contract-requests/ContractRequest';
 import * as m from '../../paraglide/messages.js';
 
-import { IonSpinner } from '@ionic/react';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 import TrustSummaryCard from './components/TrustSummaryCard';
 import ConnectedAppsSection from './components/ConnectedAppsSection';
@@ -31,6 +34,7 @@ const DataSharingCenterView: React.FC<DataSharingCenterViewProps> = ({
     onSavedOpened,
     showOwnerLinks = true,
 }) => {
+    const hcpEnabled = useHcpEnabled();
     const { isLoading, isMinor, contracts, onContractsUpdate, ai, profile, diagnostics, shared } =
         vm;
     const hasSharedSection = Boolean(
@@ -55,7 +59,7 @@ const DataSharingCenterView: React.FC<DataSharingCenterViewProps> = ({
                     aria-live="polite"
                     className="relative z-10 flex flex-col items-center justify-center min-h-[60vh] gap-3"
                 >
-                    <IonSpinner aria-hidden="true" name="crescent" className="w-8 h-8" />
+                    <AppSpinner aria-hidden="true" name="crescent" className="w-8 h-8" />
                     <p className="text-grayscale-600 text-sm">{m['dataSharing.loadingCenter']()}</p>
                 </div>
             ) : (
@@ -69,6 +73,22 @@ const DataSharingCenterView: React.FC<DataSharingCenterViewProps> = ({
                     <div className="flex flex-col gap-6">
                         <PendingContractRequests />
                         <TrustSummaryCard contracts={contracts} />
+                        {/* LC-2462: Your info replaces the /hcp card. The /hcp card stays
+                            as the way to HCP apps and activity until those pages land. */}
+                        {hcpEnabled && <YourInfoCard />}
+                        {hcpEnabled && (
+                            <Link
+                                to="/hcp"
+                                className="block p-5 bg-white rounded-[20px] border border-grayscale-200"
+                            >
+                                <h2 className="text-[15px] font-semibold text-grayscale-900">
+                                    {m['hcp.title']()}
+                                </h2>
+                                <p className="text-sm text-grayscale-600 mt-1">
+                                    {m['hcp.subtitle']()}
+                                </p>
+                            </Link>
+                        )}
 
                         {shared && (
                             <SharedLinksSection

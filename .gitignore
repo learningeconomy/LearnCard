@@ -15,6 +15,23 @@ node_modules
 .env.staging
 .env.backup
 
+# Secret overlays written by scripts/pull-env.sh for non-dev environments
+# (`<target .env>.<infisical env slug>`, e.g. .env.staging, .env.prod). The slug
+# is arbitrary, so ignore every `.env.*` next to each pull-env target; only the
+# tracked .env.example stays visible. Keep in sync with LOCAL_ENV_FILES there.
+services/learn-card-network/brain-service/.env.*
+!services/learn-card-network/brain-service/.env.example
+services/learn-card-network/learn-cloud-service/.env.*
+!services/learn-card-network/learn-cloud-service/.env.example
+apps/learn-card-app/.env.*
+!apps/learn-card-app/.env.example
+services/learn-card-network/lca-api/.env.*
+!services/learn-card-network/lca-api/.env.example
+services/learn-card-network/vc-api-service/.env.*
+!services/learn-card-network/vc-api-service/.env.example
+services/ai-passport-backend/.env.*
+!services/ai-passport-backend/.env.example
+
 # Editor directories and files
 .vscode/*
 .idea

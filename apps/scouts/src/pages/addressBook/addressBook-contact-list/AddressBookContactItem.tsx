@@ -1,10 +1,9 @@
-import React from 'react';
-import { useHistory } from 'react-router-dom';
+import React, { type JSX } from 'react';
+import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 
 import CaretLeft from 'learn-card-base/svgs/CaretLeft';
 import AddressBookContactDetailsView from './AddressBookContactDetailsView';
-import { IonItem, useIonAlert } from '@ionic/react';
 import useHighlightedCredentials from 'apps/scouts/src/hooks/useHighlightedCredentials';
 import GirlScoutsIcon from 'apps/scouts/src/components/svgs/GirlScoutsLogo';
 import WorldScoutIcon from 'apps/scouts/src/components/svgs/WorldScoutsIcon';
@@ -23,6 +22,8 @@ import {
 } from 'learn-card-base';
 import { LCNProfileConnectionStatusEnum, LCNProfile, VC } from '@learncard/types';
 import * as m from '../../../paraglide/messages.js';
+import { AppItem } from 'learn-card-base/ui/list';
+import { useAppAlert } from 'learn-card-base/ui/overlays';
 
 type AddressBookContactItemProps = {
     contact: LCNProfile;
@@ -64,7 +65,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
     resolvedCredential,
 }) => {
     const queryClient = useQueryClient();
-    const history = useHistory();
+    const navigate = useNavigate();
     const { newModal, closeModal } = useModal();
     const { isDesktop } = useDeviceTypeByWidth();
 
@@ -109,7 +110,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
         troopTypes[chosenHighlightedCred?.credentialSubject?.achievement?.achievementType] ?? '';
 
     const { presentToast } = useToast();
-    const [presentAlert, dismissAlert] = useIonAlert();
+    const [presentAlert, dismissAlert] = useAppAlert();
 
     const { mutate: connectMutate, isLoading: connectLoading } = useConnectWithMutation();
     const { mutate: acceptMutate, isLoading: acceptLoading } = useAcceptConnectionRequestMutation();
@@ -137,7 +138,9 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
             {
                 onSuccess: async () => {
                     await queryClient.cancelQueries({ queryKey: ['getSearchProfiles', search] });
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                     queryClient.setQueryData(['getSearchProfiles', search], (prev: any) =>
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                         prev?.map((connection: any) =>
                             connection.profileId === profileId
                                 ? {
@@ -153,6 +156,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                         hasDismissButton: true,
                     });
                 },
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                 onError: (error: any) => {
                     presentToast(
                         error?.message || m['addressBook.toasts.unableToSendConnectionRequest'](),
@@ -176,7 +180,9 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
             {
                 onSuccess: async () => {
                     await queryClient.cancelQueries({ queryKey: ['getSearchProfiles', search] });
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                     queryClient.setQueryData(['getSearchProfiles', search], (prev: any) =>
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                         prev?.map((connection: any) =>
                             connection.profileId === profileId
                                 ? {
@@ -188,6 +194,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                         )
                     );
                 },
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                 onError: (error: any) => {
                     presentToast(
                         error?.message || m['addressBook.toasts.unableToCancelRequest'](),
@@ -211,7 +218,9 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
             {
                 onSuccess: async () => {
                     await queryClient.cancelQueries({ queryKey: ['getSearchProfiles', search] });
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                     queryClient.setQueryData(['getSearchProfiles', search], (prev: any) =>
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                         prev?.map((connection: any) =>
                             connection.profileId === profileId
                                 ? {
@@ -223,12 +232,15 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                         )
                     );
                     await queryClient.cancelQueries({ queryKey: ['getConnectionRequests'] });
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                     queryClient.setQueryData(['getConnectionRequests'], (prev: any) => {
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                         const updated = prev?.filter((req: any) => req.profileId !== profileId);
                         setConnectionCount(updated?.length);
                         return updated;
                     });
                 },
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                 onError: (error: any) => {
                     presentToast(
                         error?.message || m['addressBook.toasts.unableToAcceptRequest'](),
@@ -249,14 +261,17 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
             {
                 onSuccess: async () => {
                     await queryClient.cancelQueries({ queryKey: ['getBlockedProfiles'] });
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                     queryClient.setQueryData(['getBlockedProfiles'], (prev: any) => {
                         const updated = prev?.filter(
+                            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                             (profile: any) => profile.profileId !== profileId
                         );
                         setConnectionCount(updated?.length);
                         return updated;
                     });
                 },
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any -- existing loose type; tightening it is out of scope for the React 19 upgrade
                 onError: (error: any) => {
                     presentToast(error?.message || m['addressBook.toasts.unableToUnblockUser'](), {
                         type: ToastTypeEnum.Error,
@@ -290,7 +305,7 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
                 handleBlockUser={handleBlockUser}
                 showUnblockButton={showUnblockButton}
                 handleUnblockUser={handleUnblockUser}
-                history={history}
+                history={navigate}
             />,
             {
                 sectionClassName: 'max-w-[400px]!',
@@ -564,13 +579,13 @@ export const AddressBookContactItem: React.FC<AddressBookContactItemProps> = ({
     );
 
     return (
-        <IonItem
+        <AppItem
             lines="none"
             className="w-full max-w-3xl ion-no-border px-3 py-4 flex items-center justify-between cursor-pointer"
         >
             {userDetails}
             {boostOrArrowButton}
-        </IonItem>
+        </AppItem>
     );
 };
 

@@ -55,6 +55,8 @@ export type {
     EscrowPinLockedData,
     EscrowPinSignInData,
     AccountSecuredData,
+    EscrowResetStartedData,
+    SignInEmailChangedData,
     ContractRequestInviteData,
 } from './render';
 export type { EscrowHoldCancelledReason } from './templates/escrow-hold-cancelled';

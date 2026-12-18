@@ -2,7 +2,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router';
 
 import ProfileDeveloperProgram from './ProfileDeveloperProgram';
 import LaunchPadBecomeAnApp from '../../pages/launchPad/LaunchPadBecomeAnApp';
@@ -57,7 +57,10 @@ const renderEntry = (): void => {
     render(
         <MemoryRouter>
             <ProfileDeveloperProgram />
-            <Route path="/app-store/developer" render={() => <h1>Developer portal</h1>} />
+            <Routes>
+                <Route path="/app-store/developer/*" element={<h1>Developer portal</h1>} />
+                <Route path="*" element={null} />
+            </Routes>
         </MemoryRouter>
     );
 };
@@ -83,7 +86,7 @@ describe('profile Developer Program entry', () => {
             renderEntry();
             expect(
                 screen.getByRole('button', {
-                    name: role === 'developer' ? 'Developer Program' : 'Become a Developer',
+                    name: 'Developer Program',
                 })
             ).toBeTruthy();
         }
@@ -114,14 +117,15 @@ describe('profile Developer Program entry', () => {
     );
 
     it('supports opening the portal using only the keyboard', async () => {
+        const user = userEvent.setup();
         state.role = 'developer';
         renderEntry();
-        userEvent.tab();
+        await user.tab();
         expect(document.activeElement).toBe(
             screen.getByRole('button', { name: 'Developer Program' })
         );
         await act(async () => {
-            await userEvent.type(document.activeElement as HTMLElement, '{enter}', {
+            await user.type(document.activeElement as HTMLElement, '{enter}', {
                 skipClick: true,
             });
         });
@@ -134,7 +138,7 @@ describe('profile Developer Program entry', () => {
         const button = screen.getByRole('button', { name: 'Developer Program' });
         button.focus();
         expect(document.activeElement).toBe(button);
-        expect(button.className).toContain('focus-visible:ring-2');
+        expect(button.parentElement?.className).toContain('focus-visible:ring-2');
         fireEvent.click(button);
         expect(screen.getByRole('heading', { name: 'Developer portal' })).toBeTruthy();
         expect(state.closeAllModals).toHaveBeenCalledOnce();
@@ -144,7 +148,10 @@ describe('profile Developer Program entry', () => {
         render(
             <MemoryRouter>
                 <LaunchPadBecomeAnApp />
-                <Route path="/app-store/developer" render={() => <h1>Developer portal</h1>} />
+                <Routes>
+                    <Route path="/app-store/developer/*" element={<h1>Developer portal</h1>} />
+                    <Route path="*" element={null} />
+                </Routes>
             </MemoryRouter>
         );
         fireEvent.click(screen.getByRole('button', { name: /Developer Program/ }));
@@ -154,14 +161,9 @@ describe('profile Developer Program entry', () => {
     it.each(['learner', 'teacher', null])('invites a %s to confirm a role change', role => {
         state.role = role;
         renderEntry();
-        expect(screen.queryByRole('button', { name: 'Developer Program' })).toBeNull();
-        expect(screen.getByRole('heading', { name: 'Developer Program' })).toBeTruthy();
-        expect(
-            screen.getByText(
-                'Interested in building with LearnCard? Switch to the Developer role to explore developer tools.'
-            )
-        ).toBeTruthy();
-        const button = screen.getByRole('button', { name: 'Become a Developer' });
+        expect(screen.getByRole('button', { name: 'Developer Program' })).toBeTruthy();
+        const button = screen.getByRole('button', { name: 'Developer Program' });
+        expect(button.textContent).toBe('Developer Program');
         button.focus();
         expect(document.activeElement).toBe(button);
         fireEvent.click(button);

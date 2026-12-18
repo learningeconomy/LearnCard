@@ -1,8 +1,95 @@
 import { JWE, EncryptedRecord } from '@learncard/types';
 import stringify from 'json-stringify-deterministic';
 import pbkdf2Hmac from 'pbkdf2-hmac';
+import { deriveSecp256k1KeyBytesFromSeed } from '@learncard/didkey-plugin';
 
 import { LearnCloudDependentLearnCard } from './types';
+
+const HEX_SEED = /^[0-9a-f]{1,64}$/i;
+
+const bytesToBase64Url = (bytes: Uint8Array): string =>
+    btoa(String.fromCharCode(...bytes))
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+
+const hexSeedToBytes = (seed: string): Uint8Array => {
+    const hex = seed.padStart(64, '0');
+    const bytes = new Uint8Array(32);
+
+    for (let i = 0; i < 32; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+
+    return bytes;
+};
+
+/**
+ * Frozen PBKDF2 input for LearnCloud index hashes. It must stay byte-identical to what
+ * origin/main used, the active `id.keypair('secp256k1').d`, or existing index lookups stop
+ * matching.
+ *
+ * On main the DIDKey plugin used the raw seed as its secp256k1 key, so that `d` was
+ * base64url(seed bytes). The DIDKey plugin now derives secp256k1 via labelled HKDF. We use the
+ * seed from `getKey` only when the active secp256k1 key is exactly the key the DIDKey plugin
+ * derives from that seed. The seed is read from the provider that owns the active key (see
+ * `activeSecp256k1Provider`), never from the global `invoke.getKey`, which a later plugin can
+ * override.
+ * Then we feed base64url of the seed bytes (left-padded to 32 bytes the same way the DIDKey
+ * plugin pads short seeds), i.e. main's raw-seed `d`. In every other case (no `getKey`, an
+ * unrelated `getKey`, imported or custom keys) we read the active secp256k1.d exactly as main
+ * did.
+ *
+ * Do not copy this pattern for new keys; use the labelled HKDF registry in
+ * @learncard/didkey-plugin instead.
+ */
+type IdPlugin = {
+    id?: { did?: unknown; keypair?: (learnCard: unknown, algorithm: string) => unknown };
+    methods?: { getKey?: (learnCard: unknown) => unknown };
+};
+
+/**
+ * The plugin that answers `learnCard.id.keypair('secp256k1')`, found the same way core routes
+ * the ID plane: the first plugin implementing `id` whose `keypair` returns without throwing.
+ * Invoke methods are last-plugin-wins, so `learnCard.invoke.getKey` may belong to a different
+ * plugin; reading the owner's own `methods.getKey` avoids that.
+ */
+const activeSecp256k1Provider = (learnCard: LearnCloudDependentLearnCard): IdPlugin | undefined =>
+    (learnCard.plugins as IdPlugin[]).find(plugin => {
+        if (!plugin.id || !('did' in plugin.id) || !plugin.id.keypair) return false;
+
+        try {
+            return plugin.id.keypair(learnCard, 'secp256k1') !== undefined;
+        } catch {
+            return false;
+        }
+    });
+
+/**
+ * The owning provider's seed, or undefined when it has no `getKey` or seed export is
+ * unavailable (`getKey` throws). Only the `getKey` call is guarded: main never called it, so a
+ * provider that can't export its seed must keep main's `secp256k1.d` input instead of failing.
+ */
+const readOwnerSeed = (learnCard: LearnCloudDependentLearnCard): unknown => {
+    const owner = activeSecp256k1Provider(learnCard);
+
+    try {
+        return owner?.methods?.getKey?.(learnCard);
+    } catch {
+        return undefined;
+    }
+};
+
+const legacyIndexKeyInput = (learnCard: LearnCloudDependentLearnCard): string => {
+    const secp256k1 = learnCard.id.keypair('secp256k1');
+    const seed = readOwnerSeed(learnCard);
+
+    if (typeof seed !== 'string' || !HEX_SEED.test(seed)) return secp256k1.d;
+
+    const seedBytes = hexSeedToBytes(seed);
+    const ownsActiveKey =
+        bytesToBase64Url(deriveSecp256k1KeyBytesFromSeed(seedBytes)) === secp256k1.d;
+
+    return ownsActiveKey ? bytesToBase64Url(seedBytes) : secp256k1.d;
+};
 
 export const hash = async (
     learnCard: LearnCloudDependentLearnCard,
@@ -16,7 +103,7 @@ export const hash = async (
 
     const uint8Message = new TextEncoder().encode(message);
 
-    const pk = learnCard.id.keypair('secp256k1').d;
+    const pk = legacyIndexKeyInput(learnCard);
     const hmacKey = await pbkdf2Hmac(pk, 'salt', 1000, 32);
     const cryptoKey = await crypto.subtle.importKey(
         'raw',

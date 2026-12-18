@@ -1,3 +1,4 @@
+import { logSendDenial } from '@helpers/send-denial-diagnostics';
 import {
     assertInboxRefreshEnabled,
     inboxRefreshRequestDigest,
@@ -62,7 +63,7 @@ import {
     logCredentialFailed,
 } from '@helpers/activity.helpers';
 
-import { t, profileRoute, credentialProfileRoute } from '@routes';
+import { t, profileRoute, credentialProfileRoute, type Context } from '@routes';
 
 import {
     getBoostByUri,
@@ -111,6 +112,7 @@ import {
     isProfileBoostOwner,
     sendBoost,
     issueClaimLinkBoost,
+    isDirectRecognitionClaimHolder,
     ClaimLinkStorageRejectedError,
     isDraftBoost,
     isEditableBoost,
@@ -228,6 +230,13 @@ import {
 } from '@helpers/refresh-send-intent.helpers';
 import { getCredentialRefreshRuntimeEnvironment } from '@environment';
 import { getCredentialRefresh } from '@accesslayer/credential-refresh';
+import {
+    getApprovedRecognitionClaim,
+    isApprovedRecognitionRecipient,
+    isRecognitionClaimChallenge,
+    matchesApprovedRecognitionTemplate,
+    type BoundRecognitionApproval,
+} from 'src/recognition/approvals';
 import { prepareRefreshStatusEntries } from '@helpers/managed-status.helpers';
 import { getCredentialStatusRootId, getStatusManagement } from '@helpers/status-list.helpers';
 import { getBitstringStatusListEntries } from '@learncard/helpers';
@@ -413,6 +422,7 @@ const managedRefreshServiceFor = (refreshId: string, domain: string) => ({
  * retried call reuses the same boost/allocation, or returns the completed result.
  */
 const prepareManagedRefreshSend = async (params: {
+    diagnostics?: { requestId?: string; profileId?: string };
     statusBinding?: 'server';
     /** Internal signing already owns allocation; preserve its existing request digest. */
     serverSigning?: boolean;
@@ -504,6 +514,8 @@ const prepareManagedRefreshSend = async (params: {
     }
 
     if (template?.status === 'DRAFT') {
+        if (params.diagnostics)
+            logSendDenial({ reason: 'template_draft', status: 403, ...params.diagnostics });
         throw new TRPCError({
             code: 'FORBIDDEN',
             message: 'Draft Boosts can not be sent. Only Published Boosts can be sent.',
@@ -537,6 +549,12 @@ const prepareManagedRefreshSend = async (params: {
             canProfileIssueBoost(profile, boost!)
         ))
     ) {
+        if (params.diagnostics)
+            logSendDenial({
+                reason: 'template_permission_denied',
+                status: 401,
+                ...params.diagnostics,
+            });
         throw new TRPCError({
             code: 'UNAUTHORIZED',
             message: 'Profile does not have permissions to issue boost',
@@ -544,6 +562,8 @@ const prepareManagedRefreshSend = async (params: {
     }
 
     if (isDraftBoost(boost)) {
+        if (params.diagnostics)
+            logSendDenial({ reason: 'template_draft', status: 403, ...params.diagnostics });
         throw new TRPCError({
             code: 'FORBIDDEN',
             message: 'Draft Boosts can not be sent. Only Published Boosts can be sent.',
@@ -629,6 +649,23 @@ const getClaimLinkFailureDetails = (
     }
     if (error instanceof TRPCError) return { name, code: error.code };
     return { name };
+};
+
+const getRecognitionClaimForRecipient = async (
+    user: Context['user'],
+    profile: ProfileType,
+    boostUri: string,
+    challenge: string
+): Promise<BoundRecognitionApproval | null> => {
+    if (!isRecognitionClaimChallenge(challenge)) return null;
+
+    const unavailable = new TRPCError({ code: 'NOT_FOUND', message: 'Claim link is unavailable.' });
+    if (!isDirectRecognitionClaimHolder(user)) throw unavailable;
+
+    const approval = await getApprovedRecognitionClaim(boostUri, challenge);
+    if (!approval || !isApprovedRecognitionRecipient(approval, profile)) throw unavailable;
+
+    return approval;
 };
 
 export const boostsRouter = t.router({
@@ -1147,6 +1184,10 @@ export const boostsRouter = t.router({
                 'send',
                 async () => {
                     const { profile } = ctx.user;
+                    const sendDiagnostics = {
+                        requestId: ctx.requestId,
+                        profileId: ctx.user.isHolderVerified ? profile.profileId : undefined,
+                    };
                     const { contractUri } = input;
                     const { domain } = ctx;
 
@@ -1278,6 +1319,11 @@ export const boostsRouter = t.router({
                     // allocation) goes through the idempotency intent instead of the generic
                     // boost creation below.
                     if (input.template?.status === 'DRAFT') {
+                        logSendDenial({
+                            reason: 'template_draft',
+                            status: 403,
+                            ...sendDiagnostics,
+                        });
                         throw new TRPCError({
                             code: 'FORBIDDEN',
                             message:
@@ -1288,6 +1334,7 @@ export const boostsRouter = t.router({
                         refreshRequested && input.idempotencyKey && !input.signedCredential
                             ? await prepareManagedRefreshSend({
                                   serverSigning: true,
+                                  diagnostics: sendDiagnostics,
                                   profile,
                                   targetProfile: refreshTargetProfile!,
                                   domain,
@@ -1431,6 +1478,11 @@ export const boostsRouter = t.router({
                             canProfileIssueBoost(profile, boost!)
                         ))
                     ) {
+                        logSendDenial({
+                            reason: 'template_permission_denied',
+                            status: 401,
+                            ...sendDiagnostics,
+                        });
                         throw new TRPCError({
                             code: 'UNAUTHORIZED',
                             message: 'Profile does not have permissions to issue boost',
@@ -1438,6 +1490,11 @@ export const boostsRouter = t.router({
                     }
 
                     if (isDraftBoost(boost)) {
+                        logSendDenial({
+                            reason: 'template_draft',
+                            status: 403,
+                            ...sendDiagnostics,
+                        });
                         throw new TRPCError({
                             code: 'FORBIDDEN',
                             message:
@@ -4265,6 +4322,9 @@ export const boostsRouter = t.router({
         .mutation(async ({ ctx, input }) => {
             const { profile } = ctx.user;
             const { boostUri, challenge = uuid(), claimLinkSA, options = {} } = input ?? {};
+            if (isRecognitionClaimChallenge(challenge)) {
+                throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid claim challenge.' });
+            }
             const normalizedClaimLinkSA = {
                 ...claimLinkSA,
                 name: claimLinkSA.name.toLowerCase(),
@@ -4335,7 +4395,15 @@ export const boostsRouter = t.router({
         .output(z.string())
         .mutation(async ({ ctx, input }) => {
             const { profile } = ctx.user;
-            const { boostUri, challenge, requestId } = input;
+            const { challenge } = input;
+            const recognition = await getRecognitionClaimForRecipient(
+                ctx.user,
+                profile,
+                input.boostUri,
+                challenge
+            );
+            const boostUri = recognition?.boostUri ?? input.boostUri;
+            const requestId = recognition?.requestId ?? input.requestId;
             const request = requestId
                 ? {
                       profileId: profile.profileId,
@@ -4390,9 +4458,26 @@ export const boostsRouter = t.router({
             const boostOwner = await getBoostOwner(boost);
             if (!boostOwner)
                 throw new TRPCError({ code: 'NOT_FOUND', message: 'Could not find boost owner' });
-            const saOwner = generatorProfileId
-                ? ((await getProfileByProfileId(generatorProfileId)) ?? boostOwner)
-                : boostOwner;
+            if (
+                recognition &&
+                (boostOwner.type !== 'profile' ||
+                    boostOwner.profile.profileId !== recognition.issuerProfileId ||
+                    boostOwner.profile.did !== recognition.issuerDid ||
+                    generatorProfileId !== recognition.issuerProfileId ||
+                    !matchesApprovedRecognitionTemplate(recognition, boost) ||
+                    claimLinkSA.endpoint !== recognition.signingAuthority.endpoint ||
+                    claimLinkSA.name !== recognition.signingAuthority.name ||
+                    !(await canProfileIssueBoost(boostOwner.profile, boost)))
+            ) {
+                throw new TRPCError({
+                    code: 'PRECONDITION_FAILED',
+                    message: 'The approved recognition is no longer available.',
+                });
+            }
+            const saOwner =
+                !recognition && generatorProfileId
+                    ? ((await getProfileByProfileId(generatorProfileId)) ?? boostOwner)
+                    : boostOwner;
             const saOwnerProfile: ProfileType =
                 'profileId' in saOwner ? saOwner : getBoostOwnerProfile(saOwner);
             const saOwnerIssuer =
@@ -4410,11 +4495,17 @@ export const boostsRouter = t.router({
                 claimLinkSA.endpoint,
                 claimLinkSA.name
             );
-            if (!signingAuthority)
+            if (
+                !signingAuthority ||
+                (recognition &&
+                    (saOwnerProfile.profileId !== recognition.issuerProfileId ||
+                        signingAuthority.relationship.did !== recognition.signingAuthority.did))
+            ) {
                 throw new TRPCError({
                     code: 'NOT_FOUND',
                     message: 'Could not find signing authority for boost',
                 });
+            }
             const claimRequest = request
                 ? {
                       ...request,
@@ -4462,7 +4553,12 @@ export const boostsRouter = t.router({
                     () => {
                         storageStarted = true;
                     },
-                    claimRequest?.ownerToken
+                    claimRequest?.ownerToken,
+                    recognition
+                        ? recognition.automaticApproval
+                            ? 'automatic'
+                            : 'human'
+                        : undefined
                 );
                 if (request) {
                     issuanceStage = 'reconciliation';
@@ -4568,16 +4664,27 @@ export const boostsRouter = t.router({
         )
         .output(ClaimLinkRequestStatusValidator)
         .mutation(async ({ ctx, input }) => {
+            const { challenge } = input;
+            const { profile } = ctx.user;
+            const recognition = await getRecognitionClaimForRecipient(
+                ctx.user,
+                profile,
+                input.boostUri,
+                challenge
+            );
+            const boostUri = recognition?.boostUri ?? input.boostUri;
             const previous = await recoverClaimLinkRequest(
                 {
-                    profileId: ctx.user.profile.profileId,
-                    ...input,
+                    profileId: profile.profileId,
+                    boostUri,
+                    challenge,
+                    requestId: recognition?.requestId ?? input.requestId,
                     domain: ctx.domain,
                 },
                 useClaimLinkForBoost
             );
             if (previous.status !== 'absent') return previous;
-            const availability = await getClaimLinkAvailability(input.boostUri, input.challenge);
+            const availability = await getClaimLinkAvailability(boostUri, challenge);
             return availability === 'available'
                 ? previous
                 : { status: 'terminal' as const, reason: availability };

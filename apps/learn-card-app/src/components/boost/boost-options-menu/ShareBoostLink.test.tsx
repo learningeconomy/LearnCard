@@ -4,10 +4,24 @@ import { QueryClient, QueryClientProvider, useMutation } from '@tanstack/react-q
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as m from '../../../paraglide/messages.js';
 
-const { createLink, track, getProfile } = vi.hoisted(() => ({
+const {
+    createLink,
+    track,
+    getProfile,
+    initWallet,
+    presentToast,
+    resolveShared,
+    registerShare,
+    copy,
+} = vi.hoisted(() => ({
     createLink: vi.fn(),
     track: vi.fn(),
     getProfile: vi.fn(),
+    initWallet: vi.fn(),
+    presentToast: vi.fn(),
+    resolveShared: vi.fn(),
+    registerShare: vi.fn(),
+    copy: vi.fn(),
 }));
 
 vi.mock('learn-card-base', () => {
@@ -21,8 +35,9 @@ vi.mock('learn-card-base', () => {
         useGetProfile: (...args: unknown[]) => getProfile(...args),
         useShareBoostMutation: () => useMutation({ mutationFn: createLink, retry: false }),
         ToastTypeEnum: { Error: 'error' },
-        useToast: () => ({ presentToast: vi.fn() }),
+        useToast: () => ({ presentToast }),
         useTenantBaseUrl: () => 'http://localhost:3000',
+        useWallet: () => ({ initWallet }),
     };
 });
 vi.mock('learn-card-base/helpers/credentialHelpers', () => ({
@@ -38,6 +53,7 @@ vi.mock('learn-card-base/helpers/credentialHelpers', () => ({
         typeof image === 'string' ? image : image?.id,
     isBoostCredential: () => false,
     unwrapBoostCredential: (credential: object) => credential,
+    resolveSharedCredential: (...args: unknown[]) => resolveShared(...args),
 }));
 vi.mock('learn-card-base/helpers/walletHelpers', () => ({ getEmojiFromDidString: () => '' }));
 vi.mock('learn-card-base/svgs/X', () => ({ default: () => null }));
@@ -49,6 +65,10 @@ vi.mock('learn-card-base/components/CredentialBadge/CredentialVerificationDispla
 vi.mock('@analytics', () => ({
     AnalyticsEvents: { GENERATE_SHARE_LINK: 'generated', CREDENTIAL_QR_PRESENTED: 'qr-presented' },
     useAnalytics: () => ({ track }),
+}));
+vi.mock('@capacitor/clipboard', () => ({ Clipboard: { write: copy } }));
+vi.mock('../../clr-renderer/clrChildEndorsementSharing', () => ({
+    registerClrEndorsementShare: (...args: unknown[]) => registerShare(...args),
 }));
 
 import ShareBoostLink from './ShareBoostLink';
@@ -77,6 +97,97 @@ describe('ShareBoostLink error recovery', () => {
         getProfile.mockReturnValue({ data: undefined });
     });
     afterEach(cleanup);
+
+    it('warns once when CLR endorsements cannot be included and keeps the link usable', async () => {
+        const link = 'https://learncard.app/share-boost?uri=credential&seed=secret&pin=1234';
+        createLink.mockResolvedValue({ link });
+        initWallet.mockResolvedValue({
+            invoke: { getProfile: async () => ({ did: 'did:example:learner' }) },
+        });
+        resolveShared.mockResolvedValue(credential);
+        registerShare.mockRejectedValueOnce(new Error('registration failed'));
+        copy.mockResolvedValue(undefined);
+        const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+        render(
+            <QueryClientProvider client={client}>
+                <ShareBoostLink
+                    boost={{ ...credential, type: ['VerifiableCredential', 'ClrCredential'] }}
+                    categoryType={'Achievement' as never}
+                />
+            </QueryClientProvider>
+        );
+        expect(await screen.findByRole('img', { name: /share.*qr code/i })).toBeInTheDocument();
+        expect(presentToast).toHaveBeenCalledOnce();
+        expect(presentToast).toHaveBeenCalledWith(m['toasts.boost.clrEndorsementsUnavailable'](), {
+            type: 'error',
+            hasDismissButton: true,
+        });
+        expect(screen.getByRole('link', { name: /add to linkedin/i })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /copy link/i }));
+        await waitFor(() => expect(copy).toHaveBeenCalledWith({ string: link }));
+        client.clear();
+    });
+
+    it('does not warn when a CLR has no endorsement targets', async () => {
+        createLink.mockResolvedValue({
+            link: 'https://learncard.app/share-boost?uri=credential&seed=secret&pin=1234',
+        });
+        initWallet.mockResolvedValue({
+            invoke: { getProfile: async () => ({ did: 'did:example:learner' }) },
+        });
+        resolveShared.mockResolvedValue(credential);
+        registerShare.mockResolvedValue(undefined);
+        const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+        render(
+            <QueryClientProvider client={client}>
+                <ShareBoostLink
+                    boost={{ ...credential, type: ['VerifiableCredential', 'ClrCredential'] }}
+                    categoryType={'Achievement' as never}
+                />
+            </QueryClientProvider>
+        );
+        expect(await screen.findByRole('img', { name: /share.*qr code/i })).toBeInTheDocument();
+        expect(presentToast).not.toHaveBeenCalled();
+        client.clear();
+    });
+
+    it('warns when the CLR learner profile is unavailable', async () => {
+        createLink.mockResolvedValue({
+            link: 'https://learncard.app/share-boost?uri=credential&seed=secret&pin=1234',
+        });
+        initWallet.mockResolvedValue({ invoke: { getProfile: async () => null } });
+        const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+        render(
+            <QueryClientProvider client={client}>
+                <ShareBoostLink
+                    boost={{ ...credential, type: ['VerifiableCredential', 'ClrCredential'] }}
+                    categoryType={'Achievement' as never}
+                />
+            </QueryClientProvider>
+        );
+        expect(await screen.findByRole('img', { name: /share.*qr code/i })).toBeInTheDocument();
+        expect(presentToast).toHaveBeenCalledOnce();
+        expect(presentToast).toHaveBeenCalledWith(m['toasts.boost.clrEndorsementsUnavailable'](), {
+            type: 'error',
+            hasDismissButton: true,
+        });
+        expect(registerShare).not.toHaveBeenCalled();
+        client.clear();
+    });
+
+    it('does not warn for an ordinary credential share', async () => {
+        createLink.mockResolvedValue({ link: 'https://learncard.app/share-boost?uri=credential' });
+        const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+        render(
+            <QueryClientProvider client={client}>
+                <ShareBoostLink boost={credential} categoryType={'Achievement' as never} />
+            </QueryClientProvider>
+        );
+        expect(await screen.findByRole('img', { name: /share.*qr code/i })).toBeInTheDocument();
+        expect(presentToast).not.toHaveBeenCalled();
+        expect(initWallet).not.toHaveBeenCalled();
+        client.clear();
+    });
 
     it.each([
         ['compact', true],

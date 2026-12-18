@@ -19,6 +19,9 @@ type PassportCredentialCardProps = {
     className?: string;
     /** Stable WebView hook for indexed cards in the native smoke flow. */
     cardIndex?: number;
+    getOpenButtonAttributes?: React.ComponentProps<
+        typeof BoostEarnedCard
+    >['getOpenButtonAttributes'];
 };
 
 export const resolveEndorsementTargetName = async (sharedUri?: string): Promise<string | null> => {
@@ -33,6 +36,7 @@ const PassportCredentialCard: React.FC<PassportCredentialCardProps> = ({
     record,
     className,
     cardIndex,
+    getOpenButtonAttributes,
 }) => {
     const category = resolveActivityCategory(record.category);
     const isEndorsement = record.category === 'Endorsement';
@@ -67,6 +71,7 @@ const PassportCredentialCard: React.FC<PassportCredentialCardProps> = ({
         >
             <BoostEarnedCard
                 record={record}
+                getOpenButtonAttributes={getOpenButtonAttributes}
                 titleOverride={titleOverride}
                 loading={isResolvingTitle}
                 displayIssuerAsSubject={isEndorsement}

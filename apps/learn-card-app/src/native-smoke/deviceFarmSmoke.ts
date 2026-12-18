@@ -7,9 +7,14 @@ import { promisify } from 'node:util';
 import {
     readSmokeResultFiles,
     renderSmokeSummary,
+    safeSmokeTestName,
+    safeSmokeText,
+    smokePlatformAlerts,
     smokeReportFailed,
     type DevicePoolCleanup,
     type SmokeDeviceRun,
+    type SmokeFailureMedia,
+    type SmokePlatformAlert,
     type SmokePlatform,
     type SmokeResultFile,
     type SmokeRunStatus,
@@ -25,6 +30,12 @@ export const DEVICE_FARM_REGION = 'us-west-2';
 
 export const DEVICE_FARM_JOB_TIMEOUT_MINUTES = 20;
 
+// AWS may need to finish device setup and teardown after accepting StopRun.
+export const DEVICE_FARM_STOP_CONFIRM_TIMEOUT_MS = 5 * 60_000;
+
+/** A single ScheduleRun request was conclusively rejected before creating a run. */
+export class DefiniteScheduleRejection extends Error {}
+
 export const MAESTRO_FLOW_NAME = 'smoke-signin-wallet.yaml';
 
 export const MAESTRO_ARCHIVE_ENTRY = `.maestro/${MAESTRO_FLOW_NAME}`;
@@ -37,9 +48,7 @@ const PROJECT_ARN =
 
 const DEVICE_ARN = /^arn:aws:devicefarm:us-west-2:(?:\d{12})?:device:[A-Za-z0-9_-]+$/;
 
-const ARTIFACT_QUERIES = ['FILE', 'LOG', 'SCREENSHOT'] as const;
-
-export type DeviceFarmArtifactQuery = (typeof ARTIFACT_QUERIES)[number];
+export type DeviceFarmArtifactQuery = 'FILE' | 'LOG' | 'SCREENSHOT';
 
 export type DeviceFarmDevice = {
     arn: string;
@@ -72,6 +81,8 @@ export type DeviceFarmJob = {
     arn: string;
     name?: string;
     result?: string;
+    message?: string;
+    os?: string;
 };
 
 export type DeviceFarmArtifact = {
@@ -110,6 +121,8 @@ export type DeviceFarmClient = {
     scheduleRun: (input: DeviceFarmScheduleRequest) => Promise<string>;
     getRun: (arn: string) => Promise<DeviceFarmRun>;
     listJobs: (runArn: string) => Promise<DeviceFarmJob[]>;
+    listSuites: (jobArn: string) => Promise<DeviceFarmJob[]>;
+    listTests: (suiteArn: string) => Promise<DeviceFarmJob[]>;
     listArtifacts: (arn: string, type: DeviceFarmArtifactQuery) => Promise<DeviceFarmArtifact[]>;
     stopRun: (arn: string) => Promise<void>;
 };
@@ -387,9 +400,33 @@ export const deviceFarmConsoleUrl = (arn: string): string | null => {
 };
 
 export const videoArtifactUrl = (artifacts: DeviceFarmArtifact[]): string | null => {
-    const video = artifacts.find(artifact => artifact.type === 'VIDEO' && artifact.url);
+    const video = artifacts.find(
+        artifact => ['VIDEO', 'VIDEO_LOG'].includes(artifact.type ?? '') && artifact.url
+    );
     return video?.url ?? null;
 };
+
+const automationArtifactUrl = (artifacts: DeviceFarmArtifact[]): string | null =>
+    artifacts.find(
+        artifact =>
+            artifact.url &&
+            [
+                'AUTOMATION_OUTPUT',
+                'XCTEST_LOG',
+                'INSTRUMENTATION_OUTPUT',
+                'TESTSPEC_OUTPUT',
+            ].includes(artifact.type ?? '')
+    )?.url ??
+    artifacts.find(artifact => artifact.type === 'DEVICE_LOG' && artifact.url)?.url ??
+    null;
+
+const failureScreenshotUrl = (artifacts: DeviceFarmArtifact[]): string | null =>
+    artifacts.find(
+        item =>
+            item.type === 'SCREENSHOT' &&
+            item.url &&
+            /^LC-Smoke-Failure(?:[._-]|$)/i.test(item.name ?? '')
+    )?.url ?? null;
 
 export const runDurationSeconds = (run: DeviceFarmRun): number | null => {
     if (run.started && run.stopped) {
@@ -430,7 +467,107 @@ export const interpretDeviceFarmRun = (
         sessionId: job?.arn ?? null,
         sessionUrl: deviceFarmConsoleUrl(job?.arn ?? run.arn),
         videoUrl: videoArtifactUrl(artifacts),
-        detail: status === 'passed' ? null : `Device Farm result: ${run.result ?? 'unknown'}`,
+        os: job?.os,
+        detail:
+            status === 'passed'
+                ? null
+                : safeSmokeText(job?.message || '') ||
+                  `Device Farm result: ${run.result ?? 'unknown'}`,
+    };
+};
+
+const readRunEvidence = async (
+    client: DeviceFarmClient,
+    run: DeviceFarmRun,
+    context: Parameters<typeof interpretDeviceFarmRun>[3]
+): Promise<SmokeDeviceRun | null> => {
+    const warnings = new Set<string>();
+    const lookup = async <T>(label: string, request: () => Promise<T[]>): Promise<T[]> => {
+        try {
+            return await request();
+        } catch (error) {
+            const code =
+                error instanceof Error
+                    ? /\(([A-Za-z][A-Za-z0-9]+)\) when calling/.exec(error.message)?.[1]
+                    : undefined;
+            warnings.add(`${label} failed${code ? ` (${code})` : ''}`);
+            return [];
+        }
+    };
+    const jobs = await lookup('Device Farm job lookup', () => client.listJobs(run.arn));
+    const failed = run.result?.toUpperCase() !== 'PASSED';
+    const artifacts: DeviceFarmArtifact[] = [];
+    const readArtifacts = async (arn: string, scope: string) => {
+        const listed = await lookup(`${scope} file lookup`, () =>
+            client.listArtifacts(arn, 'FILE')
+        );
+        if (!videoArtifactUrl(listed) || !automationArtifactUrl(listed)) {
+            listed.push(
+                ...(await lookup(`${scope} log lookup`, () => client.listArtifacts(arn, 'LOG')))
+            );
+        }
+        return listed;
+    };
+    const readScreenshots = (arn: string, scope: string) =>
+        lookup(`${scope} screenshot lookup`, () => client.listArtifacts(arn, 'SCREENSHOT'));
+    let failedTest: DeviceFarmJob | undefined;
+    let failedProviderPhase = false;
+    for (const job of jobs) {
+        artifacts.push(...(await readArtifacts(job.arn, 'Device Farm job artifact')));
+        if (context.framework === 'maestro' && videoArtifactUrl(artifacts) && !failed) continue;
+
+        // Prefer the smoke test's log and screenshot over setup, teardown, or job artifacts.
+        const suites = await lookup('Device Farm suite lookup', () => client.listSuites(job.arn));
+        for (const suite of suites) {
+            if (/^(setup|teardown) suite$/i.test(suite.name ?? '')) {
+                failedProviderPhase ||=
+                    failed && /^(FAILED|ERRORED|STOPPED)$/i.test(suite.result ?? '');
+                continue;
+            }
+            const tests = await lookup('Device Farm test lookup', () =>
+                client.listTests(suite.arn)
+            );
+            const failures = tests.filter(test =>
+                ['FAILED', 'ERRORED', 'STOPPED', 'WARNED'].includes(
+                    test.result?.toUpperCase() ?? ''
+                )
+            );
+            failedTest ??= failures[0];
+            for (const test of failures.length ? failures : tests) {
+                const listed = await readArtifacts(test.arn, 'Device Farm test artifact');
+                if (failed && failures.includes(test)) {
+                    listed.push(...(await readScreenshots(test.arn, 'Device Farm test artifact')));
+                }
+                artifacts.unshift(...listed);
+                if (videoArtifactUrl(artifacts) && automationArtifactUrl(artifacts)) break;
+            }
+        }
+        if (failed && !failureScreenshotUrl(artifacts)) {
+            artifacts.push(...(await readScreenshots(job.arn, 'Device Farm job artifact')));
+        }
+    }
+    const interpreted = interpretDeviceFarmRun(run, jobs, artifacts, context);
+    if (!interpreted) return null;
+    const testMessage = safeSmokeText(failedTest?.message || '');
+    const infrastructureFailure =
+        failed &&
+        !failedTest &&
+        (failedProviderPhase || /^App installation failed\b/i.test(interpreted.detail ?? ''));
+    if (failedProviderPhase && failedTest)
+        warnings.add('Device Farm setup or teardown also failed');
+    return {
+        ...interpreted,
+        detail: testMessage || interpreted.detail,
+        failedTest: failedTest?.name ? safeSmokeTestName(failedTest.name) : undefined,
+        automationLogUrl: automationArtifactUrl(artifacts),
+        screenshotUrl: failed ? failureScreenshotUrl(artifacts) : null,
+        failureClass: infrastructureFailure
+            ? 'infra'
+            : failed && artifacts.some(item => item.type === 'APPLICATION_CRASH_REPORT')
+              ? 'app'
+              : undefined,
+        artifactLookupAttempted: jobs.length > 0,
+        evidenceWarnings: [...warnings],
     };
 };
 
@@ -471,6 +608,11 @@ export const parseJobs = (body: unknown): DeviceFarmJob[] => {
                 arn: record.arn,
                 name: deviceName ?? stringField(record.name),
                 result: stringField(record.result),
+                message: stringField(record.message),
+                os:
+                    device && typeof device === 'object'
+                        ? stringField((device as { os?: unknown }).os)
+                        : undefined,
             },
         ];
     });
@@ -648,15 +790,7 @@ export const runAndroidOnDeviceFarm = async (
                         `android run ${run} ${current.status ?? 'unknown'} ${current.result ?? ''}`
                     );
                     if ((current.status ?? '').toUpperCase() !== 'COMPLETED') return null;
-                    const jobs = await client.listJobs(runArn).catch(() => []);
-                    const artifacts: DeviceFarmArtifact[] = [];
-                    for (const job of jobs) {
-                        for (const type of ARTIFACT_QUERIES) {
-                            const page = await client.listArtifacts(job.arn, type).catch(() => []);
-                            artifacts.push(...page);
-                        }
-                    }
-                    return interpretDeviceFarmRun(current, jobs, artifacts, context);
+                    return readRunEvidence(client, current, context);
                 };
                 let interpreted: SmokeDeviceRun | null = null;
                 const deadline = started + runTimeoutMs;
@@ -771,90 +905,133 @@ export const runDeviceFarmPlan = async (
     log(`created temporary device pool ${poolArn}`);
     const result: SmokeResultFile = { platform: request.platform, device: label, runs: [] };
     const { runs } = result;
+    let retryUsed = false;
+    let activeRunUncertain = false;
     try {
-        for (const session of request.sessions) {
+        sessions: for (const session of request.sessions) {
             for (let run = 1; run <= request.runs; run += 1) {
-                const started = now();
-                const context = {
-                    platform: request.platform,
-                    device: label,
-                    run,
-                    framework: session.framework,
-                };
-                try {
-                    const runArn = await client.scheduleRun({
-                        projectArn: request.projectArn,
-                        appArn: uploaded.app ?? '',
-                        devicePoolArn: poolArn,
-                        name: `lc-smoke-${session.framework}-${run}-${sha}`.slice(0, 256),
-                        test: session.test(uploaded),
-                        executionConfiguration: {
-                            jobTimeoutMinutes: DEVICE_FARM_JOB_TIMEOUT_MINUTES,
-                            videoCapture: true,
-                        },
-                    });
-                    log(`scheduled ${session.framework} ${runArn}`);
-                    let interpreted: SmokeDeviceRun | null = null;
-                    const deadline = started + runTimeoutMs;
-                    while (now() < deadline) {
-                        const current = await client.getRun(runArn);
-                        log(
-                            `${request.platform} ${session.framework} run ${run} ${current.status ?? 'unknown'} ${current.result ?? ''}`
-                        );
-                        if ((current.status ?? '').toUpperCase() !== 'COMPLETED') {
-                            await sleep(pollIntervalMs);
-                            continue;
+                for (let attempt = 1; attempt <= 2; attempt += 1) {
+                    const started = now();
+                    const context = {
+                        platform: request.platform,
+                        device: label,
+                        run,
+                        framework: session.framework,
+                    };
+                    let runArn: string | undefined;
+                    let completed = false;
+                    try {
+                        runArn = await client.scheduleRun({
+                            projectArn: request.projectArn,
+                            appArn: uploaded.app ?? '',
+                            devicePoolArn: poolArn,
+                            name: `lc-smoke-${session.framework}-${run}-attempt-${attempt}-${sha}`.slice(
+                                0,
+                                256
+                            ),
+                            test: session.test(uploaded),
+                            executionConfiguration: {
+                                jobTimeoutMinutes: DEVICE_FARM_JOB_TIMEOUT_MINUTES,
+                                videoCapture: true,
+                            },
+                        });
+                        log(`scheduled ${session.framework} ${runArn}`);
+                        let interpreted: SmokeDeviceRun | null = null;
+                        const deadline = started + runTimeoutMs;
+                        while (now() < deadline) {
+                            const current = await client.getRun(runArn);
+                            log(
+                                `${request.platform} ${session.framework} run ${run} ${current.status ?? 'unknown'} ${current.result ?? ''}`
+                            );
+                            if ((current.status ?? '').toUpperCase() !== 'COMPLETED') {
+                                await sleep(pollIntervalMs);
+                                continue;
+                            }
+                            completed = true;
+                            interpreted = await readRunEvidence(client, current, context);
+                            break;
                         }
-                        const jobs = await client.listJobs(runArn).catch(() => []);
-                        const artifacts: DeviceFarmArtifact[] = [];
-                        for (const job of jobs) {
-                            for (const type of ARTIFACT_QUERIES) {
-                                artifacts.push(
-                                    ...(await client.listArtifacts(job.arn, type).catch(() => []))
+                        if (!interpreted) {
+                            throw new Error('Timed out waiting for Device Farm');
+                        }
+                        runs.push(
+                            interpreted.durationSeconds === null
+                                ? {
+                                      ...interpreted,
+                                      durationSeconds: Math.max(
+                                          0,
+                                          Math.round((now() - started) / 1000)
+                                      ),
+                                  }
+                                : interpreted
+                        );
+                    } catch (error) {
+                        const detail = error instanceof Error ? error.message : String(error);
+                        const durationSeconds = runArn
+                            ? Math.max(0, Math.round((now() - started) / 1000))
+                            : null;
+                        log(`${request.platform} ${session.framework} run ${run} error: ${detail}`);
+                        // A failed schedule call can be ambiguous: AWS may have accepted it
+                        // even if the runner did not receive the ARN. Never start another run.
+                        if (!runArn) {
+                            activeRunUncertain = !(error instanceof DefiniteScheduleRejection);
+                        } else if (!completed) {
+                            try {
+                                await client.stopRun(runArn);
+                                completed = await waitUntil(
+                                    DEVICE_FARM_STOP_CONFIRM_TIMEOUT_MS,
+                                    pollIntervalMs,
+                                    now,
+                                    sleep,
+                                    async () =>
+                                        (await client.getRun(runArn!)).status?.toUpperCase() ===
+                                        'COMPLETED'
+                                );
+                            } catch (stopError) {
+                                log(
+                                    `Could not confirm Device Farm run stopped: ${stopError instanceof Error ? stopError.message : String(stopError)}`
                                 );
                             }
+                            if (!completed) activeRunUncertain = true;
                         }
-                        interpreted = interpretDeviceFarmRun(current, jobs, artifacts, context);
-                        break;
-                    }
-                    if (!interpreted) {
-                        await client.stopRun(runArn).catch(() => undefined);
                         runs.push({
                             ...errorRun(
                                 request.platform,
                                 `${label} (${session.framework})`,
                                 run,
-                                'Timed out waiting for Device Farm'
+                                activeRunUncertain
+                                    ? `${detail}; run termination unconfirmed`
+                                    : detail
                             ),
-                            status: 'timed_out',
-                            durationSeconds: Math.max(0, Math.round((now() - started) / 1000)),
-                            buildId: runArn,
-                            sessionUrl: deviceFarmConsoleUrl(runArn),
+                            status:
+                                detail === 'Timed out waiting for Device Farm'
+                                    ? 'timed_out'
+                                    : 'error',
+                            durationSeconds,
+                            buildId: runArn ?? null,
+                            sessionUrl: runArn ? deviceFarmConsoleUrl(runArn) : null,
                         });
-                        continue;
                     }
-                    runs.push(
-                        interpreted.durationSeconds === null
-                            ? {
-                                  ...interpreted,
-                                  durationSeconds: Math.max(
-                                      0,
-                                      Math.round((now() - started) / 1000)
-                                  ),
-                              }
-                            : interpreted
-                    );
-                } catch (error) {
-                    const detail = error instanceof Error ? error.message : String(error);
-                    log(`${request.platform} ${session.framework} run ${run} error: ${detail}`);
-                    runs.push(
-                        errorRun(request.platform, `${label} (${session.framework})`, run, detail)
+                    const sample = runs[runs.length - 1]!;
+                    sample.attempt = attempt;
+                    sample.sampleId = `${session.framework}:${run}`;
+                    if (activeRunUncertain) break sessions;
+                    if (sample.status === 'passed' || attempt === 2 || retryUsed) break;
+                    retryUsed = true;
+                    log(
+                        `${request.platform} ${session.framework} run ${run} failed; retrying once`
                     );
                 }
             }
         }
     } finally {
-        result.cleanup = await confirmPoolCleanup(client, poolArn, { now, sleep, log });
+        result.cleanup = activeRunUncertain
+            ? {
+                  status: 'failed',
+                  poolArn,
+                  detail: 'Device Farm run termination unconfirmed; pool retained for manual recovery',
+              }
+            : await confirmPoolCleanup(client, poolArn, { now, sleep, log });
     }
     return result;
 };
@@ -1041,15 +1218,23 @@ const isUnscheduledIos = (file: unknown): file is UnscheduledIosResult => {
 
 export const summarizeDeviceFarm = (
     files: unknown[],
-    expectedPlatforms: SmokePlatform[] = ['android', 'ios']
-): { markdown: string; failed: boolean } => {
+    expectedPlatforms: SmokePlatform[] = ['android', 'ios'],
+    evidenceUrls: Partial<Record<SmokePlatform, string>> = {},
+    failureMedia: SmokeFailureMedia = {}
+): { markdown: string; failed: boolean; platformAlerts: SmokePlatformAlert[] } => {
     const scheduled = readSmokeResultFiles(files.filter(file => !isUnscheduledIos(file)));
     const missingPlatforms = expectedPlatforms.filter(
         platform => !scheduled.some(file => file.platform === platform)
     );
-    const markdown = renderSmokeSummary(scheduled, missingPlatforms);
+    const platformAlerts = smokePlatformAlerts(
+        scheduled,
+        missingPlatforms,
+        evidenceUrls,
+        failureMedia
+    );
     return {
-        markdown: `${markdown}\n\nVideo links are presigned Device Farm FILE artifacts (artifact type VIDEO) and expire. The run link is the console page for that job.`,
+        markdown: renderSmokeSummary(scheduled, missingPlatforms, evidenceUrls, platformAlerts),
         failed: smokeReportFailed(scheduled, missingPlatforms),
+        platformAlerts,
     };
 };

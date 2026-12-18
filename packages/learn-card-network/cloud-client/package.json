@@ -1,6 +1,9 @@
 {
     "name": "@learncard/learn-cloud-client",
-    "version": "1.7.0",
+    "version": "2.0.0",
+    "engines": {
+        "node": ">=24"
+    },
     "description": "",
     "type": "module",
     "main": "./dist/index.cjs",
@@ -36,7 +39,7 @@
         "@learncard/learn-cloud-service": "workspace:*",
         "@learncard/types": "workspace:*",
         "dts-bundle-generator": "^6.10.0",
-        "esbuild": "^0.27.1",
+        "esbuild": "^0.28.2",
         "rollup": "^4.50.0",
         "rollup-plugin-dts": "^6.2.0",
         "vitest": "4.1.11"

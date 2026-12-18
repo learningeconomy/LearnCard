@@ -1,24 +1,25 @@
 import React from 'react';
-import { IonIcon } from '@ionic/react';
-import { codeSlashOutline } from 'ionicons/icons';
-import { useHistory } from 'react-router-dom';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { codeSlashOutline } from 'learn-card-base/icons/ionicons';
+import { useNavigate } from 'react-router';
 import { ModalTypes, switchedProfileStore, useGetProfile, useModal } from 'learn-card-base';
 
 import { LearnCardRolesEnum } from '../onboarding/onboarding.helpers';
 import * as m from '../../paraglide/messages.js';
 import DeveloperRoleConfirmation from './DeveloperRoleConfirmation';
+import CaretListItem from './CaretListItem';
 
 const ProfileDeveloperProgram: React.FC = () => {
     const { data: profile, isPending, isError } = useGetProfile();
     const profileType = switchedProfileStore.use.profileType();
-    const history = useHistory();
+    const navigate = useNavigate();
     const { closeAllModals, newModalWithToken, forceCloseModalByToken } = useModal();
     const isDeveloper =
         profile && 'role' in profile && profile.role === LearnCardRolesEnum.developer;
 
     const handleOpenProgram = (): void => {
         closeAllModals();
-        history.push('/app-store/developer');
+        navigate('/app-store/developer');
     };
 
     const handleBecomeDeveloper = (): void => {
@@ -29,6 +30,7 @@ const ProfileDeveloperProgram: React.FC = () => {
             <DeveloperRoleConfirmation
                 saving={saving}
                 onClose={() => forceCloseModalByToken(token)}
+                onComplete={handleOpenProgram}
             />,
             {
                 className: '[--lc-gutter:24px] [&:is(aside)]:h-dvh! [&:is(aside)]:px-6!',
@@ -45,27 +47,18 @@ const ProfileDeveloperProgram: React.FC = () => {
     }
 
     return (
-        <div className="w-full rounded-[20px] border border-white/80 bg-white/80 p-4 shadow-sm backdrop-blur-[10px] font-poppins">
-            {!isDeveloper && (
-                <div className="mb-4">
-                    <h2 className="mb-1 text-base font-semibold text-grayscale-900">
-                        {m['launchpad.becomeAnApp.developerProgram']()}
-                    </h2>
-                    <p className="text-sm text-grayscale-600 leading-relaxed">
-                        {m['profile.developerProgram.invitation']()}
-                    </p>
-                </div>
-            )}
-            <button
-                type="button"
+        <div className="[&>button]:focus-visible:outline-none [&>button]:focus-visible:ring-2 [&>button]:focus-visible:ring-emerald-500 [&>button]:focus-visible:rounded-[20px]">
+            <CaretListItem
+                icon={
+                    <AppIcon
+                        icon={codeSlashOutline}
+                        aria-hidden="true"
+                        className="block h-[30px] w-[30px] text-grayscale-700"
+                    />
+                }
+                mainText={m['launchpad.becomeAnApp.developerProgram']()}
                 onClick={isDeveloper ? handleOpenProgram : handleBecomeDeveloper}
-                className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-[20px] bg-grayscale-900 text-white font-medium text-sm hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
-            >
-                <IonIcon icon={codeSlashOutline} aria-hidden="true" className="shrink-0 text-lg" />
-                {isDeveloper
-                    ? m['launchpad.becomeAnApp.developerProgram']()
-                    : m['profile.developerProgram.chooseRole']()}
-            </button>
+            />
         </div>
     );
 };

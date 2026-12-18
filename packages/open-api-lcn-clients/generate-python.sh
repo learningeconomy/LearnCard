@@ -7,7 +7,7 @@ CLIENT_ROOT="$ROOT/packages/open-api-lcn-clients"
 OUTPUT="${1:-$CLIENT_ROOT/python-client}"
 OUTPUT="$(realpath -ms "$OUTPUT")"
 GENERATOR_IMAGE='openapitools/openapi-generator-cli@sha256:2ab0a9680222de65dc9d3baf861aa02b99e1b80c211d8221ebf3ae8f8a102524'
-BUN_IMAGE='oven/bun@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d'
+BUN_IMAGE='oven/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18'
 
 validate_output() {
     if [[ "$OUTPUT" != "$(realpath -m "$OUTPUT")" || -L "$OUTPUT" ]]; then
@@ -48,6 +48,12 @@ docker run --rm --network none --user "$(id -u):$(id -g)" \
     -v "$ROOT:/workspace:ro" -v "$SCHEMA_DIR:/schema" \
     -w /workspace/services/learn-card-network/brain-service "$BUN_IMAGE" \
     bun --conditions=development scripts/export-openapi.ts /schema/openapi.json
+
+# The Python backend cannot represent a null-only `type`, but handles the
+# equivalent `enum: [null]`. Normalize the temporary schema, never the API document.
+docker run --rm --network none --user "$(id -u):$(id -g)" \
+    -v "$ROOT:/workspace:ro" -v "$SCHEMA_DIR:/schema" \
+    "$BUN_IMAGE" bun /workspace/packages/open-api-lcn-clients/prepare-python-openapi.ts /schema/openapi.json
 
 VERSION="$(docker run --rm --network none "$GENERATOR_IMAGE" version)"
 [[ "$VERSION" == '7.25.0' ]] || { echo "Unexpected generator version: $VERSION" >&2; exit 1; }

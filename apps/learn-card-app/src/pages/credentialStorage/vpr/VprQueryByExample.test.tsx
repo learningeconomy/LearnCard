@@ -31,11 +31,6 @@ vi.mock('learn-card-base', () => ({
     chapiStore: { set: { isChapiInteraction: mocks.reset } },
     redirectStore: { set: { authRedirect: vi.fn() } },
 }));
-vi.mock('@ionic/react', () => ({
-    IonPage: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    IonContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    IonIcon: () => null,
-}));
 vi.mock('../../../theme/hooks/useTheme', () => ({
     default: () => ({ getThemedCategory: () => undefined }),
 }));
@@ -112,7 +107,7 @@ describe('shared verifier credential picker', () => {
         fireEvent.click(screen.getByRole('button', { name: 'View selected' }));
         expect(screen.getAllByRole('checkbox')).toHaveLength(2);
         fireEvent.click(screen.getByRole('button', { name: 'Review' }));
-        const review = mocks.modal.mock.calls[0][0] as React.ReactElement;
+        const review = mocks.modal.mock.calls[0][0] as React.ReactElement<Record<string, unknown>>;
         expect(review.props.vcsToShare).toEqual(mocks.credentials.map(result => result.data));
         expect(review.props.onSubmit).toBe(onSubmit);
         expect(review.props.categoriesById).toEqual({

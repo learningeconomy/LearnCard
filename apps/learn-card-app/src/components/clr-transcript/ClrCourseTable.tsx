@@ -4,6 +4,7 @@ import {
 } from 'learn-card-base/helpers/credentials/clr/presentation';
 import React, { useState } from 'react';
 import { ClrCreditValues } from './ClrCreditValues';
+import { ClrRecordEndorsementCount } from '../clr-renderer/ClrRecordEndorsementCount';
 import {
     summarizeClrCredits,
     formatClrCreditTotal,
@@ -23,6 +24,8 @@ import type {
     CompetencyDisplayModel,
     AssociationDisplayModel,
 } from 'learn-card-base/helpers/credentials/clr/renderer';
+import type { ClrVerificationSnapshot } from 'learn-card-base/helpers/credentials/clr/verification.types';
+import { ClrRecordVerification } from './ClrVerificationSummary';
 
 // Size against the transcript, which may be narrower than the viewport in a panel.
 // Share the tracks between headings and rows so outcome columns stay aligned.
@@ -38,6 +41,8 @@ const ClrCourseTable: React.FC<{
     adminMode?: boolean;
     competencies?: CompetencyDisplayModel[];
     associations?: AssociationDisplayModel[];
+    verification?: ClrVerificationSnapshot;
+    publisherDid?: string;
 }> = ({
     courses,
     onSelectCourse,
@@ -45,6 +50,8 @@ const ClrCourseTable: React.FC<{
     adminMode = false,
     competencies = [],
     associations = [],
+    verification,
+    publisherDid,
 }) => {
     const groups = groupByTerm(courses);
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -155,7 +162,20 @@ const ClrCourseTable: React.FC<{
                                                     <span className="text-xs font-medium text-grayscale-900 wrap-anywhere leading-snug">
                                                         {course.name?.value ?? 'Course'}
                                                     </span>
+                                                    <ClrRecordEndorsementCount
+                                                        recordId={course.sourceCredentialId}
+                                                    />
                                                 </div>
+                                                <ClrRecordVerification
+                                                    node={
+                                                        verification?.records[
+                                                            course.sourceCredentialId
+                                                        ]
+                                                    }
+                                                    recordId={course.sourceCredentialId}
+                                                    recordName={course.name?.value ?? 'Course'}
+                                                    publisherDid={publisherDid}
+                                                />
                                                 {adminMode && course.earnedAt?.value && (
                                                     <p className="text-[10px] text-grayscale-400 mt-0.5">
                                                         {formatClrDate(course.earnedAt.value)}

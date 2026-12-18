@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { PendingContractRequests } from '../contract-requests/ContractRequest';
 import { ContractAudience } from '../contract-requests/ContractAudience';
+import { AddReferralOutcomeButton } from '../contract-requests/AddReferralOutcomeButton';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('manage-data-sharing-modal');
 
-import { IonSpinner } from '@ionic/react';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 import {
     ChevronLeft,
     ChevronRight,
@@ -34,8 +35,10 @@ import XApiDataFeedModal from './XApiDataFeedModal';
 import * as m from '../../paraglide/messages.js';
 import { useConsentedContracts } from 'learn-card-base/hooks/useConsentedContracts';
 import { useAiConsentToggle } from '../../hooks/useAiConsentToggle';
+import { useContractProfileFieldLabel } from '../../hooks/useContractProfileFieldLabel';
 import TransP from '../../i18n/TransP';
 import { buildPermissionText } from './consentSummary';
+import { categoryName } from '../../pages/hcp/hcpModel';
 import { hasOpenNewOptionsWindow } from '@learncard/helpers';
 
 type ManageDataSharingModalProps = {
@@ -153,7 +156,7 @@ const ManageDataSharingModal: React.FC<ManageDataSharingModalProps> = ({ onClose
         return (
             <div className="bg-white rounded-[20px] p-8 min-w-[350px] max-w-[450px]">
                 <div className="flex flex-col items-center justify-center min-h-[200px]">
-                    <IonSpinner name="crescent" className="w-8 h-8 mb-4" />
+                    <AppSpinner name="crescent" className="w-8 h-8 mb-4" />
                     <p className="text-grayscale-600">{m['dataSharing.loading']()}</p>
                 </div>
             </div>
@@ -245,7 +248,7 @@ export const ConsentedContractRow: React.FC<ConsentedContractRowProps> = ({
     onUpdate,
 }) => {
     const { closeModal, newModal } = useModal();
-    const history = useHistory();
+    const navigate = useNavigate();
     // Contract details are already in the record
     const contractDetails = contract.contract;
 
@@ -263,7 +266,7 @@ export const ConsentedContractRow: React.FC<ConsentedContractRowProps> = ({
 
         if (hasPendingUpdate) {
             closeModal();
-            history.push(`/consent-flow/review?uri=${encodeURIComponent(contractDetails.uri)}`);
+            navigate(`/consent-flow/review?uri=${encodeURIComponent(contractDetails.uri)}`);
             return;
         }
         newModal(
@@ -323,7 +326,13 @@ type ContractDetailViewProps = {
     onUpdate?: () => Promise<unknown> | void;
 };
 
-export const ContractDetailView: React.FC<ContractDetailViewProps> = ({ contract, onUpdate }) => {
+export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
+    contract: initialContract,
+    onUpdate,
+}) => {
+    const { data: currentContracts } = useConsentedContracts();
+    const contract =
+        currentContracts?.find(record => record.uri === initialContract.uri) ?? initialContract;
     const contractDetails = contract.contract;
     const { closeModal, newModal } = useModal();
     const { initWallet } = useWallet();
@@ -495,6 +504,12 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({ contract
                     </div>
 
                     <div className="shrink-0 flex flex-col gap-2.5 px-6 py-5 border-t border-grayscale-100">
+                        {contract.status === 'live' && (
+                            <AddReferralOutcomeButton
+                                contractUri={contractUri}
+                                onComplete={() => void onUpdate?.()}
+                            />
+                        )}
                         {redirectUrl && (
                             <button
                                 onClick={handleOpenApp}
@@ -566,6 +581,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({ contract
 };
 
 const PermissionsList: React.FC<{ contract: ConsentedContract }> = ({ contract }) => {
+    const getProfileFieldLabel = useContractProfileFieldLabel();
     // Filter to only show categories where sharing is enabled (matching AppInstallConsentModal logic)
     const acceptedReadCategories = contract.terms?.read?.credentials?.categories
         ? Object.entries(contract.terms.read.credentials.categories)
@@ -586,10 +602,12 @@ const PermissionsList: React.FC<{ contract: ConsentedContract }> = ({ contract }
               .map(([category]) => category)
         : [];
 
-    const hasReadCategories = acceptedReadCategories.length > 0;
+    const hcpCategories = contract.terms?.hcp?.categories ?? [];
+    const hasReadCategories = acceptedReadCategories.length > 0 || hcpCategories.length > 0;
     const hasWriteCategories = acceptedWriteCategories.length > 0;
+    const outcomeCount = contract.terms?.outcomes?.length ?? 0;
 
-    if (!hasReadCategories && !hasWriteCategories) {
+    if (!hasReadCategories && !hasWriteCategories && !outcomeCount) {
         return (
             <p className="text-sm text-grayscale-500 italic">
                 {m['dataSharing.noDataPermissions']()}
@@ -607,6 +625,11 @@ const PermissionsList: React.FC<{ contract: ConsentedContract }> = ({ contract }
                         {m['dataSharing.readAccess']()}
                     </span>
                 </div>
+                {outcomeCount > 0 && (
+                    <p className="mb-2 text-xs text-grayscale-700">
+                        {m['referralOutcomes.count']({ count: outcomeCount })}
+                    </p>
+                )}
 
                 {hasReadCategories ? (
                     <div className="flex flex-wrap gap-1.5">
@@ -620,16 +643,25 @@ const PermissionsList: React.FC<{ contract: ConsentedContract }> = ({ contract }
                                     {metadata?.IconWithShape && (
                                         <metadata.IconWithShape className="w-3.5 h-3.5" />
                                     )}
-                                    {metadata?.title || category}
+                                    {getProfileFieldLabel(category) ??
+                                        (metadata?.title || category)}
                                 </span>
                             );
                         })}
+                        {hcpCategories.map(category => (
+                            <span
+                                key={`hcp:${category}`}
+                                className="inline-flex items-center gap-1 px-2 py-1 bg-white text-cyan-700 rounded-full text-xs font-medium border border-cyan-200"
+                            >
+                                {categoryName(category)}
+                            </span>
+                        ))}
                     </div>
-                ) : (
+                ) : !outcomeCount ? (
                     <p className="text-xs text-cyan-600 italic">
                         {m['dataSharing.noReadPermissions']()}
                     </p>
-                )}
+                ) : null}
             </div>
 
             {/* Write Permissions */}
@@ -653,7 +685,8 @@ const PermissionsList: React.FC<{ contract: ConsentedContract }> = ({ contract }
                                     {metadata?.IconWithShape && (
                                         <metadata.IconWithShape className="w-3.5 h-3.5" />
                                     )}
-                                    {metadata?.title || category}
+                                    {getProfileFieldLabel(category) ??
+                                        (metadata?.title || category)}
                                 </span>
                             );
                         })}

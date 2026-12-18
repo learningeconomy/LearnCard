@@ -1,24 +1,28 @@
 import { enterSharePrivacy, isShareViewerPath } from './components/share-links/sharePrivacy';
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
-import { useLocation, useHistory } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import queryString from 'query-string';
 
-import { IonSplitPane } from '@ionic/react';
+import { AppSplitPane } from 'learn-card-base/ui/app-shell/AppSplitPane';
 import SideMenu from './components/sidemenu/SideMenu';
 import NewMyData from './components/new-my-data/NewMyData';
 import ViewSharedBoost from './components/creds-bundle/ViewSharedBoost';
 import MobileNavBar from './components/mobile-nav-bar/MobileNavBar';
 import { preloadRoutes } from './components/mobile-nav-bar/RoutesOutlet';
 import { afterFirstScreen } from 'learn-card-base/helpers/firstScreen';
+import { ClassLinkRouteGate } from './pages/auth/ClassLinkHandoff';
+import { ClassLinkAwareModals } from './pages/auth/ClassLinkAwareModals';
 import LoginLoadingPage from './pages/login/LoginPageLoader/LoginLoader';
 import GenericErrorBoundary from './components/generic/GenericErrorBoundary';
 import { ShareInsightsWithUserWrapper } from './pages/ai-insights/share-insights/ShareInsightsWithUser';
 import AiSessionAssessmentPreviewContainer from './components/ai-assessment/AiSessionAssessmentPreviewContainer';
 import { RequestInsightsFromUserModalWrapper } from './pages/ai-insights/request-insights/RequestInsightsFromUserModal';
 import useAutoConsentLearnCardAi from './hooks/useAutoConsentLearnCardAi';
+import { usePendingHcpForgetRetry } from 'learn-card-base/hcp/usePendingHcpForget';
+import { useSyncHcpHeldCredentialsGate } from './pages/hcp/useHcpHeldCredentialsEnabled';
 
 import {
     useIsLoggedIn,
@@ -46,12 +50,17 @@ import {
     redirectStore,
 } from 'learn-card-base';
 import { useAppAuth } from './providers/AuthCoordinatorProvider';
+import { useRecoverySetupAutoOpen } from './components/recovery/useRecoverySetupAutoOpen';
 import { useAuthStatus } from 'learn-card-base';
 import { OfflineBootGate } from './components/network-listener/OfflineBootGate';
 import { connectivityStore } from 'learn-card-base';
 import { useQueryClient } from '@tanstack/react-query';
 
 import endorsementsRequestStore from './stores/endorsementsRequestStore';
+import {
+    createEndorsementShareLinkInfo,
+    getEndorsementRequestId,
+} from './components/boost-endorsements/EndorsementRequestForm/endorsement-request.helpers';
 import { useFirebase } from './hooks/useFirebase';
 import { useKeycloakRedirect } from './auth/useKeycloakRedirect';
 import { assertCurrentKeycloakReauth } from './auth/keycloakReauth';
@@ -60,7 +69,7 @@ import MyLearnCardModal, {
 } from './components/learncard/MyLearnCardModal';
 import { useSentryIdentify } from './constants/useSentryIdentify';
 
-import { Modals, getLogger } from 'learn-card-base';
+import { getLogger } from 'learn-card-base';
 import { SharedI18nProvider } from './i18n/SharedI18nProvider';
 import { LocaleProfileSync } from './i18n/useSyncLocaleToProfile';
 import { useSetAnalyticsUserId, useAnalytics, useScreenView } from '@analytics';
@@ -74,15 +83,44 @@ import { useFinalizeInboxCredentials } from './hooks/useFinalizeInboxCredentials
 import { useTranscriptPrompt } from './hooks/useTranscriptPrompt';
 import useConsentFlow from './pages/consentFlow/useConsentFlow';
 import { runCredentialIndexBackfills } from 'learn-card-base/helpers/credentialVisibilityBackfill';
-import ReducedMotionManager from './components/accessibility/ReducedMotionManager';
 import { observeDashboardLongTasks, useDashboardPathMark } from './helpers/dashboardPathMarks';
+import { useDashboardAsHome } from './pages/dashboard/hooks/useDashboardAsHome';
+import { isDashboardBootLanding } from './pages/dashboard/hooks/isDashboardBootLanding';
+import {
+    DASHBOARD_BOOT_PRELOAD_TIMEOUT_MS,
+    primeDashboardPageBounded,
+} from './pages/dashboard/hooks/primeDashboardPage';
 
 const log = getLogger('app-router');
 
 const AppRouter: React.FC = () => {
     const location = useLocation();
     const isShareViewer = isShareViewerPath(location.pathname);
-    const { state: coordinatorState, walletReady } = useAppAuth();
+    const {
+        state: coordinatorState,
+        walletReady,
+        classLinkPage,
+        classLinkSignInHandoff: signInHandoff,
+        classLinkDestinationProgress,
+        onClassLinkSignInComplete,
+        capabilities,
+        recoveryMethodCount,
+        openRecoverySetup: openRecoverySetupFromApp,
+    } = useAppAuth();
+    const showDestinationProgress = classLinkDestinationProgress && !isShareViewer;
+    // App-wide, not only on the dashboard: onboarding can end on a pending claim or a
+    // consent flow, and those accounts still need the one-time recovery setup.
+    const readyForRecoveryPrompt =
+        walletReady && !isShareViewer && coordinatorState.status === 'ready';
+    useRecoverySetupAutoOpen({
+        did: readyForRecoveryPrompt ? coordinatorState.did : undefined,
+        recoverySupported: capabilities.recovery,
+        recoveryMethodCount,
+        escrowEnrollment: readyForRecoveryPrompt ? coordinatorState.escrowEnrollment : undefined,
+        contactShared:
+            readyForRecoveryPrompt && coordinatorState.authUser?.recoveryContactShared === true,
+        openRecoverySetup: openRecoverySetupFromApp,
+    });
 
     // Initial-load gate: when true, render the loader instead of <Routes>.
     //
@@ -113,7 +151,37 @@ const AppRouter: React.FC = () => {
         !walletReady &&
         (authStatus.tag === 'unauthenticated' || authStatus.tag === 'resolving');
 
-    const initLoading =
+    // Captured once: boot landing destination doesn't follow in-app navigations.
+    const initialPathRef = useRef(window.location.pathname);
+
+    // Authenticated `/` (dashboard-as-home) and a direct `/dashboard` visit both
+    // mount DashboardPageRoute without ROUTE_PRELOAD. Keep fetch-only boot warm,
+    // then import while LoginLoadingPage is still up so the first mount can
+    // page_direct (LC-2415) without a speculative boot import().
+    const dashboardAsHome = useDashboardAsHome();
+    const landsOnDashboard = isDashboardBootLanding(initialPathRef.current, dashboardAsHome);
+    const [dashboardImportReady, setDashboardImportReady] = useState(() => !landsOnDashboard);
+
+    useEffect(() => {
+        if (!landsOnDashboard) {
+            setDashboardImportReady(true);
+            return;
+        }
+        if (!walletReady) return;
+        let cancelled = false;
+        // Same wait-then-import as ROUTE_PRELOAD['/dashboard'], but started under
+        // the boot loader so `/` redirects and direct `/dashboard` still page_direct.
+        // Bound the whole wait+import (not just waitForPrefetch) so a hung import()
+        // cannot leave LoginLoadingPage up forever — see DASHBOARD_BOOT_PRELOAD_TIMEOUT_MS.
+        void primeDashboardPageBounded(DASHBOARD_BOOT_PRELOAD_TIMEOUT_MS).finally(() => {
+            if (!cancelled) setDashboardImportReady(true);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [walletReady, landsOnDashboard]);
+
+    const authBlockingLoader =
         !isShareViewer &&
         !(
             walletReady ||
@@ -122,7 +190,13 @@ const AppRouter: React.FC = () => {
             coordinatorState.status === 'needs_recovery' ||
             coordinatorState.status === 'error'
         );
-    useDashboardPathMark('shell_commit', !showOfflineBootGate && !initLoading);
+    const dashboardBlockingLoader =
+        Boolean(walletReady) && landsOnDashboard && !dashboardImportReady;
+    const initLoading = authBlockingLoader || dashboardBlockingLoader;
+    useDashboardPathMark(
+        'shell_commit',
+        !showOfflineBootGate && !initLoading && !showDestinationProgress
+    );
 
     // Native splash bridge. The Capacitor splash is configured with
     // launchAutoHide=false so it stays visible during the entire JS bootstrap
@@ -153,7 +227,7 @@ const AppRouter: React.FC = () => {
         return () => clearTimeout(t);
     }, []);
     const { verifySignInLinkAndLogin, verifyAppleLogin } = useFirebase();
-    const history = useHistory();
+    const navigate = useNavigate();
 
     const isLoggedIn = useIsLoggedIn();
     const isOnboardingOpen = redirectStore.use.isOnboardingOpen();
@@ -215,7 +289,7 @@ const AppRouter: React.FC = () => {
     const pin = params.pin;
     const endorsementRequest = params.endorsementRequest;
     const endorsementCredentialId = params.credentialId;
-    const draftEndorsementRequest = endorsementsRequestStore.useTracked.endorsementRequest();
+    const openedEndorsementLink = useRef<string>(undefined);
 
     // Insights Consent
     const insightsConsent = params.insightsConsent;
@@ -258,7 +332,7 @@ const AppRouter: React.FC = () => {
         assertCurrentKeycloakReauth(intent, (await authProvider?.getCurrentUser())?.id);
         if (!(await refreshAuthSession())) throw new Error('Session could not be restored');
         assertCurrentKeycloakReauth(intent, (await authProvider?.getCurrentUser())?.id);
-        history.replace(intent.returnTo);
+        navigate(intent.returnTo, { replace: true });
         if (intent.action === 'account-recovery') {
             newModal(<MyLearnCardModal branding={BrandingEnum.learncard} resumeRecovery />);
         } else if (intent.action === 'secure-account') {
@@ -298,7 +372,7 @@ const AppRouter: React.FC = () => {
     useEffect(() => {
         if (params.myNewDataOpen) {
             const { myNewDataOpen: _unused, ...allOtherSearchParams } = params;
-            history.replace({ search: queryString.stringify(allOtherSearchParams) });
+            navigate({ search: queryString.stringify(allOtherSearchParams) }, { replace: true });
             newModal(
                 <NewMyData />,
                 { sectionClassName: 'max-w-[350px]!' },
@@ -310,7 +384,7 @@ const AppRouter: React.FC = () => {
     useEffect(() => {
         if (params.summaryUri && isMobile) {
             const { summaryUri, ...allOtherSearchParams } = params;
-            history.replace({ search: queryString.stringify(allOtherSearchParams) });
+            navigate({ search: queryString.stringify(allOtherSearchParams) }, { replace: true });
             newModal(
                 <AiSessionAssessmentPreviewContainer summaryUri={summaryUri as string} />,
                 {},
@@ -324,42 +398,77 @@ const AppRouter: React.FC = () => {
             const email = params.email as string;
             redirectStore.set.email(email);
 
-            history.replace(`/login?verifyCode=true`);
+            navigate(`/login?verifyCode=true`, { replace: true });
         }
     }, []);
 
     useEffect(() => {
-        if (boostUri && endorsementRequest) {
-            // Clear any stale draft data from previous sessions to prevent auto-submit
-            endorsementsRequestStore.set.endorsementRequest({
-                description: '',
-                qualification: '',
-                mediaAttachments: [],
-                relationship: null,
-            });
-            endorsementsRequestStore.set.credentialInfo(undefined);
-
-            // Set credentialInfo so ViewSharedBoost can access the params
-            // (needed for both logged-in and logged-out users, especially on native deep links)
-            endorsementsRequestStore.set.credentialInfo({
-                uri: boostUri as string,
-                seed: seed as string,
-                pin: pin as string,
-                credentialId:
-                    typeof endorsementCredentialId === 'string'
-                        ? endorsementCredentialId
-                        : undefined,
-            });
-            newModal(
-                <ViewSharedBoost
-                    key={`${String(boostUri)}:${String(seed)}:${String(pin)}`}
-                    showEndorsementRequest
-                />,
-                {},
-                { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
-            );
+        if (!boostUri || !endorsementRequest) {
+            openedEndorsementLink.current = undefined;
+            return;
         }
-    }, [boostUri, seed, pin, endorsementRequest, endorsementCredentialId, newModal]);
+        const linkKey = JSON.stringify([boostUri, seed, pin, endorsementCredentialId]);
+        // A matching draft may still need to resume after sign-in during this visit.
+        const existingInfo = endorsementsRequestStore.get.credentialInfo();
+        const draftId = endorsementsRequestStore.get.draftChildRequestId();
+        const currentId =
+            typeof boostUri === 'string' &&
+            typeof seed === 'string' &&
+            typeof pin === 'string' &&
+            typeof endorsementCredentialId === 'string'
+                ? getEndorsementRequestId(
+                      createEndorsementShareLinkInfo({
+                          uri: boostUri,
+                          seed,
+                          pin,
+                          credentialId: endorsementCredentialId,
+                      })
+                  )
+                : undefined;
+        if (draftId && draftId === currentId && existingInfo) {
+            if (isLoggedIn && openedEndorsementLink.current !== `draft:${linkKey}`) {
+                openedEndorsementLink.current = `draft:${linkKey}`;
+                newModal(
+                    <ViewSharedBoost showDraftSuccess showEndorsementRequest={false} />,
+                    {},
+                    { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
+                );
+            }
+            return;
+        }
+        if (
+            openedEndorsementLink.current === linkKey ||
+            openedEndorsementLink.current === `draft:${linkKey}`
+        )
+            return;
+        openedEndorsementLink.current = linkKey;
+        endorsementsRequestStore.set.endorsementRequest({
+            description: '',
+            qualification: '',
+            mediaAttachments: [],
+            relationship: null,
+        });
+        endorsementsRequestStore.set.credentialInfo(undefined);
+        endorsementsRequestStore.set.draftChildRequestId(undefined);
+
+        // Set credentialInfo so ViewSharedBoost can access the params
+        // (needed for both logged-in and logged-out users, especially on native deep links)
+        endorsementsRequestStore.set.credentialInfo({
+            uri: boostUri as string,
+            seed: seed as string,
+            pin: pin as string,
+            credentialId:
+                typeof endorsementCredentialId === 'string' ? endorsementCredentialId : undefined,
+        });
+        newModal(
+            <ViewSharedBoost
+                key={`${String(boostUri)}:${String(seed)}:${String(pin)}`}
+                showEndorsementRequest
+            />,
+            {},
+            { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
+        );
+    }, [boostUri, seed, pin, endorsementRequest, endorsementCredentialId, newModal, isLoggedIn]);
 
     useEffect(() => {
         // Skip entirely if this is a fresh endorsement link click - the first useEffect handles it
@@ -399,6 +508,8 @@ const AppRouter: React.FC = () => {
     usePrefetchBoosts(enablePrefetch);
     useSyncConsentFlow(enablePrefetch);
     usePendingContractSync(enablePrefetch);
+    useSyncHcpHeldCredentialsGate();
+    usePendingHcpForgetRetry(enablePrefetch);
 
     // Idle-prefetch route chunks once logged in so navigation from any page
     // (side menu, mobile nav, wallet squares, deep link) lands on a warm cache
@@ -413,7 +524,9 @@ const AppRouter: React.FC = () => {
             .then(() => {
                 if (cancelled) return;
                 // Lazy-import to avoid a circular import on the Routes module graph.
-                return import('./Routes').then(m => m.prefetchRoutes({ aiEnabled: isAiEnabled }));
+                return import('./AppRoutes').then(m =>
+                    m.prefetchRoutes({ aiEnabled: isAiEnabled })
+                );
             })
             .catch(() => undefined);
         return () => {
@@ -430,22 +543,23 @@ const AppRouter: React.FC = () => {
     }, [enablePrefetch]);
 
     // Warm the landing chunks immediately — while the boot loader or login
-    // form is still up, before auth resolves. The post-login redirect
-    // (→ /dashboard) and the post-boot mount of the refreshed route would
-    // otherwise only START downloading their chunk after navigation, leaving
-    // a white Suspense gap between the loader and the app on a cold cache.
-    // The full prefetch above stays gated on login; this is just the entry
+    // form is still up, before auth resolves. fetch()-only (warmRoute) so a 503
+    // can't poison the module map. Dashboard import() is not done here: `/` and
+    // `/dashboard` bypass ROUTE_PRELOAD, so AppRouter primes the import above once
+    // auth + destination are confirmed, still under LoginLoadingPage (LC-2415).
+    // The full idle prefetch above stays gated on login; this is just the entry
     // routes: the default landing pages plus wherever the URL already points.
-    const initialPathRef = useRef(window.location.pathname);
     useEffect(() => {
         observeDashboardLongTasks();
         // Lets the shell mount Routes without suspending once the wallet is ready.
         preloadRoutes().catch(() => undefined);
-        import('./Routes')
+        import('./AppRoutes')
             .then(m => {
-                void m.ROUTE_PRELOAD['/dashboard']?.();
-                void m.ROUTE_PRELOAD['/wallet']?.();
-                void m.ROUTE_PRELOAD[initialPathRef.current]?.();
+                // Speculative warm is fetch-only (LC-2437). Dashboard import() waits
+                // until auth + destination are confirmed (see dashboard boot prime effect).
+                m.warmRoute('/dashboard');
+                m.warmRoute('/wallet');
+                m.warmRoute(initialPathRef.current);
             })
             .catch(() => undefined);
     }, []);
@@ -460,7 +574,7 @@ const AppRouter: React.FC = () => {
     useScreenView();
     useAutoVerifyContactMethodWithProofOfLogin();
     useFinalizeInboxCredentials();
-    useTranscriptPrompt();
+    useTranscriptPrompt(signInHandoff);
 
     const saved_email = window.localStorage.getItem('emailForSignIn');
 
@@ -488,7 +602,7 @@ const AppRouter: React.FC = () => {
 
             if (params.get('verifyCode') === 'true' && isNative) {
                 redirectStore.set.email(params.get('email') as string);
-                history.replace('/login?verifyCode=true');
+                navigate('/login?verifyCode=true', { replace: true });
             } else if (!isEndorsementLink) {
                 // Only run auth verification for non-endorsement links
                 if (authLink) {
@@ -551,6 +665,8 @@ const AppRouter: React.FC = () => {
     // recreated, resetting its internal step state (bouncing the user back to
     // the age gate). Keeping it as a persistent sibling of the loader/app
     // content preserves the live modal instance across the transition. It
+    // An explicit ClassLink account handoff is the exception: it discards prompt
+    // instances from the account being replaced. The ordinary modal host
     // must also survive error fallbacks: the LC-2086 feedback flow lets an
     // error boundary open a feedback composer through the modal host, so the
     // host cannot unmount when the guarded surface swaps to its fallback.
@@ -565,43 +681,52 @@ const AppRouter: React.FC = () => {
                 <div id="app-router" style={{ display: `${showScanner ? 'none' : 'block'}` }}>
                     {showOfflineBootGate ? (
                         <OfflineBootGate />
-                    ) : initLoading ? (
-                        <LoginLoadingPage />
                     ) : (
-                        <>
-                            <a
-                                href="#main"
-                                onClick={event => {
-                                    event.preventDefault();
-                                    document.getElementById('main')?.focus();
-                                }}
-                                className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:left-4 focus-visible:top-4 focus-visible:z-[10000] focus-visible:rounded-[20px] focus-visible:bg-white focus-visible:px-4 focus-visible:py-3 focus-visible:text-sm focus-visible:font-medium focus-visible:text-grayscale-900 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
-                            >
-                                Skip to main content
-                            </a>
-                            <IonSplitPane
-                                contentId="main"
-                                className={
-                                    collapsed
-                                        ? 'side-menu-split-pane-container-collapsed'
-                                        : 'side-menu-split-pane-container-visible'
-                                }
-                            >
-                                <GenericErrorBoundary>
-                                    {isLoggedIn && !hideSideMenu && (
-                                        <SideMenu branding={BrandingEnum.learncard} />
-                                    )}
-                                    <div id="main" tabIndex={-1} className="w-full">
-                                        <MobileNavBar />
-                                    </div>
-                                </GenericErrorBoundary>
-                            </IonSplitPane>
-                        </>
+                        <ClassLinkRouteGate
+                            handlerKey={location.key}
+                            page={classLinkPage}
+                            showDestinationProgress={showDestinationProgress}
+                            initializing={initLoading}
+                            onSignInComplete={onClassLinkSignInComplete}
+                        >
+                            {initLoading ? (
+                                <LoginLoadingPage />
+                            ) : (
+                                <>
+                                    <a
+                                        href="#main"
+                                        onClick={event => {
+                                            event.preventDefault();
+                                            document.getElementById('main')?.focus();
+                                        }}
+                                        className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:left-4 focus-visible:top-4 focus-visible:z-[10000] focus-visible:rounded-[20px] focus-visible:bg-white focus-visible:px-4 focus-visible:py-3 focus-visible:text-sm focus-visible:font-medium focus-visible:text-grayscale-900 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                    >
+                                        Skip to main content
+                                    </a>
+                                    <AppSplitPane
+                                        contentId="main"
+                                        className={
+                                            collapsed
+                                                ? 'side-menu-split-pane-container-collapsed'
+                                                : 'side-menu-split-pane-container-visible'
+                                        }
+                                    >
+                                        <GenericErrorBoundary>
+                                            {isLoggedIn && !hideSideMenu && (
+                                                <SideMenu branding={BrandingEnum.learncard} />
+                                            )}
+                                            <div id="main" tabIndex={-1} className="w-full">
+                                                <MobileNavBar />
+                                            </div>
+                                        </GenericErrorBoundary>
+                                    </AppSplitPane>
+                                </>
+                            )}
+                        </ClassLinkRouteGate>
                     )}
                 </div>
             </GenericErrorBoundary>
-            <Modals />
-            <ReducedMotionManager />
+            <ClassLinkAwareModals suspended={signInHandoff} />
         </SharedI18nProvider>
     );
 };

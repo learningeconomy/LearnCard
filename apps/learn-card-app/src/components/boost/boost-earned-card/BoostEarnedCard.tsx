@@ -1,7 +1,7 @@
 import { useFlags } from 'launchdarkly-react-client-sdk';
 import ShareLinkCreate from '../../share-links/ShareLinkCreate';
 /* eslint-disable @typescript-eslint/no-explicit-any -- legacy credential shapes and callback APIs are intentionally untyped. */
-import React from 'react';
+import React, { type JSX } from 'react';
 import moment from 'moment';
 import { ErrorBoundary } from 'react-error-boundary';
 import { getLocale } from '../../../paraglide/runtime.js';
@@ -28,7 +28,7 @@ import {
     BoostCategoryOptionsEnum,
     newCredsStore,
 } from 'learn-card-base';
-import { IonCol } from '@ionic/react';
+import { AppCol } from 'learn-card-base/ui/layout';
 
 import BadgeSkeleton from 'learn-card-base/components/boost/boostSkeletonLoaders/BadgeSkeleton';
 
@@ -85,6 +85,10 @@ type BoostEarnedCardProps = {
     sizeMd?: number;
     sizeSm?: number;
     useWrapper?: boolean;
+    getOpenButtonAttributes?: (
+        credential: VC,
+        card: { instanceId: string; title?: string; issuerName?: string }
+    ) => Pick<React.ComponentPropsWithoutRef<'button'>, 'id' | 'aria-label'> | undefined;
     showChecked?: boolean;
     verifierState?: boolean;
     hasBeenClicked?: boolean;
@@ -118,6 +122,7 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
     sizeSm = 4,
     sizeMd = 4,
     useWrapper = true,
+    getOpenButtonAttributes,
     onCheckMarkClick,
     initialCheckmarkState,
     showChecked,
@@ -138,6 +143,7 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
     displayIssuerAsSubject = false,
     renderPreviewTrigger,
 }) => {
+    const instanceId = React.useId();
     const { newModal, closeModal, closeAllModals } = useModal({
         mobile: ModalTypes.FullScreen,
         desktop: ModalTypes.FullScreen,
@@ -209,6 +215,8 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
         : subjectProfileImageElement;
     const displaySubjectName = displayIssuerAsSubject ? issuerName || issuerDid : issueeName;
     const title = titleOverride ?? credentialTitle;
+    const openButtonAttributes =
+        credential && getOpenButtonAttributes?.(credential, { instanceId, title, issuerName });
 
     const isCertificate = displayType === DisplayTypeEnum.Certificate;
     const isID = displayType === DisplayTypeEnum.ID || categoryType === 'ID';
@@ -506,12 +514,15 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
     }
 
     if (!useWrapper) {
+        const canOpenCredential = Boolean(cred) && !showSkeleton;
         return (
             <ErrorBoundary fallback={<div>Something went wrong</div>}>
                 <BoostGenericCardWrapper
                     lifecycleStatus={lifecycleStatus}
+                    openDisabled={!canOpenCredential}
+                    openButtonAttributes={openButtonAttributes}
                     innerOnClick={
-                        cred && !showSkeleton
+                        canOpenCredential
                             ? () => {
                                   resetIonicModalBackground();
                                   presentModal();
@@ -594,11 +605,11 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
     if (verifierState) {
         return (
             <ErrorBoundary fallback={<div>Something went wrong</div>}>
-                <IonCol
+                <AppCol
                     size={isCardView && !isInSkillsModal ? '6' : '12'}
-                    size-sm={isCardView && !isInSkillsModal ? '4' : undefined}
-                    size-md={isCardView && !isInSkillsModal ? '4' : undefined}
-                    size-lg={isCardView && !isInSkillsModal ? '3' : undefined}
+                    sizeSm={isCardView && !isInSkillsModal ? '4' : undefined}
+                    sizeMd={isCardView && !isInSkillsModal ? '4' : undefined}
+                    sizeLg={isCardView && !isInSkillsModal ? '3' : undefined}
                     className={`flex justify-center items-center relative ${
                         isCardView ? '' : 'p-0'
                     }`}
@@ -663,7 +674,7 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
                         isCLR={isClrCredential}
                         trustedVerifierOnly
                     />
-                </IonCol>
+                </AppCol>
             </ErrorBoundary>
         );
     }
@@ -674,15 +685,16 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
 
     return (
         <ErrorBoundary fallback={<div>Something went wrong</div>}>
-            <IonCol
+            <AppCol
                 size={isCardView && !isInSkillsModal ? '6' : '12'}
-                size-sm={isCardView && !isInSkillsModal ? sizeSm : undefined}
-                size-md={isCardView && !isInSkillsModal ? sizeMd : undefined}
-                size-lg={isCardView && !isInSkillsModal ? sizeLg : undefined}
+                sizeSm={isCardView && !isInSkillsModal ? sizeSm : undefined}
+                sizeMd={isCardView && !isInSkillsModal ? sizeMd : undefined}
+                sizeLg={isCardView && !isInSkillsModal ? sizeLg : undefined}
                 className={`flex justify-center items-center relative ${isCardView ? '' : 'p-0'}`}
             >
                 <BoostGenericCardWrapper
                     lifecycleStatus={lifecycleStatus}
+                    openButtonAttributes={showSkeleton ? undefined : openButtonAttributes}
                     innerOnClick={
                         cred && !showSkeleton
                             ? () => {
@@ -772,7 +784,7 @@ export const BoostEarnedCard: React.FC<BoostEarnedCardProps> = ({
                     isCLR={isClrCredential}
                     trustedVerifierOnly
                 />
-            </IonCol>
+            </AppCol>
         </ErrorBoundary>
     );
 };

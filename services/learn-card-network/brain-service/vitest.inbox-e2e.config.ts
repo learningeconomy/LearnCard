@@ -11,10 +11,15 @@ export default createVitestConfig(serviceIntegrationPreset, {
         include: [
             'test/inbox-security.e2e.ts',
             'test/inbox-batch.spec.ts',
+            'test/inbox-single-idempotency.spec.ts',
             'test/atomic-counter.e2e.ts',
             'test/credential-storage.neo4j.spec.ts',
             'test/app-credential-delivery.neo4j.spec.ts',
             'test/inbox.spec.ts',
+            // Delegate-bound issuance: hosted CI runs only this config for the inbox.
+            'test/delegate-grant-acceptance.spec.ts',
+            'test/delegate-grant-management.spec.ts',
+            'test/delegate-grant-storage.spec.ts',
         ],
         alias: { '@instance': require.resolve('./test/helpers/mock-instance.ts') },
         env: {

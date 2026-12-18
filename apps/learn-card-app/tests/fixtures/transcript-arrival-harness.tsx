@@ -1,8 +1,9 @@
+import 'virtual:react-router/inject-hmr-runtime';
 import React, { createContext } from 'react';
 import { createRoot } from 'react-dom/client';
-import { setupIonicReact } from '@ionic/react';
+import { initAppPlatform } from 'learn-card-base/ui/app-shell/appPlatform';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import type { VC } from '@learncard/types';
 
 import '../../src/tailwind.css';
@@ -21,7 +22,7 @@ import { TranscriptOptInCard } from '../../src/components/classlink/TranscriptOp
 import type { AppAuthContextValue } from '../../src/providers/AuthCoordinatorProvider';
 import type { BespokeLearnCard } from 'learn-card-base/types/learn-card';
 
-setupIonicReact();
+initAppPlatform();
 
 const params = new URLSearchParams(window.location.search);
 const scenario = params.get('scenario') ?? 'requesting';
@@ -30,6 +31,7 @@ const USER_DID = 'did:key:z6MkHarnessUser';
 const ISSUER_DID = 'did:key:z6MkHarnessIssuer';
 const REQUEST_ID = 'req-harness-1';
 const REQUESTED_AT = '2026-01-01T00:00:00.000Z';
+const SENT_AT = '2026-01-02T00:00:00.000Z';
 const STATE_DISPLAY_NAME = 'Example State';
 /**
  * The network reports `from` as the sender's LCN profileId (never a DID); the app
@@ -115,11 +117,12 @@ const transcriptsGetStatus = async () => ({
 
 const getIncomingCredentials = async () => {
     if (scenario === 'non-matching-sender') {
-        return [{ uri: 'lc:credential:wrong-sender', from: OTHER_PROFILE_ID }];
+        credentialsByUri.set('lc:credential:wrong-sender', CLR_VC);
+        return [{ uri: 'lc:credential:wrong-sender', from: OTHER_PROFILE_ID, sent: SENT_AT }];
     }
     if (scenario === 'requesting-arrived') {
         credentialsByUri.set('lc:credential:transcript', CLR_VC);
-        return [{ uri: 'lc:credential:transcript', from: ISSUER_PROFILE_ID }];
+        return [{ uri: 'lc:credential:transcript', from: ISSUER_PROFILE_ID, sent: SENT_AT }];
     }
     return [];
 };

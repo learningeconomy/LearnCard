@@ -11,6 +11,7 @@ const buildOptions = {
         'isomorphic-fetch',
         '@learncard/core',
         '@learncard/didkit-plugin',
+        '@learncard/didkey-plugin',
         '@learncard/helpers',
         '@learncard/learn-cloud-client',
         '@learncard/types',

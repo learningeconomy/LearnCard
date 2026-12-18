@@ -301,24 +301,25 @@ The record carries identifiers only. It never contains shared credentials or per
 
 ### Event types
 
-| Type                 | Sent to the Integrations of | Meaning                                                                                                                          |
-| -------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `request_sent`       | Owner, requester            | A contract request was sent                                                                                                      |
-| `request_accepted`   | Owner, requester            | The target consented with that request. Written just before the consent event                                                    |
-| `request_denied`     | Owner, requester            | The target declined                                                                                                              |
-| `request_cancelled`  | Owner, requester            | The request was cancelled                                                                                                        |
-| `request_expired`    | Owner, requester            | A request sent to an email address expired before anyone with that email signed in (30 days)                                     |
-| `consent_created`    | Owner, writers, recipients  | New consent. The connection is live                                                                                              |
-| `consent_updated`    | Owner, writers, recipients  | Terms changed or consent was given again. `reason` is `"expiry_extended"` or `"share_until_passed"` in the cases explained below |
-| `consent_withdrawn`  | Owner, writers, recipients  | Consent ended. `reason: "contract_retired"` when the contract was retired                                                        |
-| `credentials_synced` | Owner, writers, recipients  | The consenter shared more credentials                                                                                            |
-| `consent_paused`     | Owner, writers, recipients  | A contract update needs new consent (`reason: "needs_reconsent"`). Access is paused                                              |
-| `consent_suspended`  | Owner, writers, recipients  | The re-consent deadline passed without an answer                                                                                 |
-| `consent_expired`    | Owner, writers, recipients  | The consent expired (see [Expiry](#expiry)). Can occur again after a renewal                                                     |
-| `contract_retired`   | Owner, writers, recipients  | The contract was retired. One `consent_withdrawn` per active consent is sent as well                                             |
-| `integration.test`   | The Integration you tested  | Test delivery only. Never in the feed                                                                                            |
+| Type                 | Sent to the Integrations of | Meaning                                                                                                                               |
+| -------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `request_sent`       | Owner, requester            | A contract request was sent                                                                                                           |
+| `request_accepted`   | Owner, requester            | The target consented with that request. Written just before the consent event                                                         |
+| `request_denied`     | Owner, requester            | The target declined                                                                                                                   |
+| `request_cancelled`  | Owner, requester            | The request was cancelled                                                                                                             |
+| `request_expired`    | Owner, requester            | A request sent to an email address expired before anyone with that email signed in (30 days)                                          |
+| `referral_attached`  | Owner, writers, recipients  | A new referral reference was attached to a live connection. Its sharing permissions stay the same. Event ID is `<requestId>:attached` |
+| `consent_created`    | Owner, writers, recipients  | New consent. The connection is live                                                                                                   |
+| `consent_updated`    | Owner, writers, recipients  | Terms changed or consent was given again. `reason` is `"expiry_extended"` or `"share_until_passed"` in the cases explained below      |
+| `consent_withdrawn`  | Owner, writers, recipients  | Consent ended. `reason: "contract_retired"` when the contract was retired                                                             |
+| `credentials_synced` | Owner, writers, recipients  | The consenter shared more credentials                                                                                                 |
+| `consent_paused`     | Owner, writers, recipients  | A contract update needs new consent (`reason: "needs_reconsent"`). Access is paused                                                   |
+| `consent_suspended`  | Owner, writers, recipients  | The re-consent deadline passed without an answer                                                                                      |
+| `consent_expired`    | Owner, writers, recipients  | The consent expired (see [Expiry](#expiry)). Can occur again after a renewal                                                          |
+| `contract_retired`   | Owner, writers, recipients  | The contract was retired. One `consent_withdrawn` per active consent is sent as well                                                  |
+| `integration.test`   | The Integration you tested  | Test delivery only. Never in the feed                                                                                                 |
 
-For a request sent to an email address (`targetEmail`), `request_sent`, `request_denied`, `request_cancelled` and `request_expired` carry no `subject*` fields, and `request_sent` is sent once, when the request is made, whether or not the email belongs to an account. The subject appears from `request_accepted` on.
+For a request sent to an email address (`targetEmail`), `request_sent`, `request_denied`, `request_cancelled` and `request_expired` carry no `subject*` fields, and `request_sent` is sent once, when the request is made, whether or not the email belongs to an account. The subject appears in `request_accepted` for consent or `referral_attached` when the learner accepts an update to an existing connection.
 
 The requester is the profile that sent the referral. It receives the request events of its own requests. It receives consent events only while it is also the contract owner, a writer or a data recipient: a profile that has been removed as a data recipient stops receiving them, even for people it referred.
 
@@ -539,6 +540,7 @@ global without sharing class LearnCardWebhook {
 - A failed or rejected delivery never removes the record from the feed. Failed deliveries are not replayed after you fix your endpoint; read the feed to catch up.
 - **Disabling contract events stops deliveries.** Records that were still waiting, for a first attempt or for a retry, are closed without being sent (delivery failure reason `disabled`). They stay in the feed. Records from before a disable are not sent after events are enabled again; read the feed to catch up.
 - Use [`getIntegrationWebhook`](#read-configuration-and-health) to see whether deliveries are arriving, why the last one failed, and how many are waiting.
+- To check a specific delivery, call `getIntegrationEventDelivery(integrationId, eventId)` with the event record's `eventId`. The result includes the delivery state and delivery key. It returns `null` when the event is missing or has expired.
 - Records written while the Integration had no `webhookUrl` are feed-only. They are not sent later when a URL is added.
 
 ## Read the feed
@@ -632,6 +634,7 @@ Both patterns keep a table of connections keyed by `termsUri`. Apply each record
 
 | Type                                   | Effect on your table                                                                                                                                                                               |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `referral_attached`                    | Update the existing connection’s request ID and any visible referral reference. Preserve its status and permissions.                                                                               |
 | `consent_created`, `consent_updated`   | Insert or update the connection as `live` (this includes `reason: "expiry_extended"`). Exception: with `reason: "share_until_passed"`, leave the status as it is and read the consented data again |
 | `consent_paused`                       | Set status `needs_reconsent`, but only for a connection you hold                                                                                                                                   |
 | `consent_suspended`                    | Set status `suspended`, but only for a connection you hold                                                                                                                                         |
@@ -710,12 +713,13 @@ An event tells you that something changed. It is not permission to use data. Bef
 
 ## Reference
 
-| SDK method                               | REST route                                     | Scope                 |
-| ---------------------------------------- | ---------------------------------------------- | --------------------- |
-| `setIntegrationWebhook(id, url \| null)` | `POST /integration/{id}/webhook`               | `integrations:write`  |
-| `getIntegrationWebhook(id)`              | `GET /integration/{id}/webhook`                | `integrations:read`   |
-| `sendIntegrationTestEvent(id)`           | `POST /integration/{id}/webhook/test`          | `integrations:write`  |
-| `rotateIntegrationWebhookSecret(id)`     | `POST /integration/{id}/webhook-secret/rotate` | `integrations:write`  |
-| `updateIntegration(id, updates)`         | `POST /integration/update/{id}`                | `integrations:write`  |
-| `getIntegrationEvents(id, options?)`     | `GET /integration/{id}/events`                 | `integrations:read`   |
-| `getContractConnections(uri, options?)`  | `GET /consent-flow-contracts/connections`      | `contracts-data:read` |
+| SDK method                                 | REST route                                        | Scope                 |
+| ------------------------------------------ | ------------------------------------------------- | --------------------- |
+| `setIntegrationWebhook(id, url \| null)`   | `POST /integration/{id}/webhook`                  | `integrations:write`  |
+| `getIntegrationWebhook(id)`                | `GET /integration/{id}/webhook`                   | `integrations:read`   |
+| `sendIntegrationTestEvent(id)`             | `POST /integration/{id}/webhook/test`             | `integrations:write`  |
+| `rotateIntegrationWebhookSecret(id)`       | `POST /integration/{id}/webhook-secret/rotate`    | `integrations:write`  |
+| `updateIntegration(id, updates)`           | `POST /integration/update/{id}`                   | `integrations:write`  |
+| `getIntegrationEvents(id, options?)`       | `GET /integration/{id}/events`                    | `integrations:read`   |
+| `getIntegrationEventDelivery(id, eventId)` | `GET /integration/{id}/events/{eventId}/delivery` | `integrations:read`   |
+| `getContractConnections(uri, options?)`    | `GET /consent-flow-contracts/connections`         | `contracts-data:read` |

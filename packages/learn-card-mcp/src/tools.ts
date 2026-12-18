@@ -32,6 +32,12 @@ export type McpToolDefinition = {
     annotations: McpToolAnnotations;
     inputSchema?: McpSchemaShape;
     outputSchema?: McpSchemaShape;
+    /** OAuth scopes advertised to clients for this tool. The handler still enforces access. */
+    oauthScopes?: readonly string[];
+    /** Optional MCP Apps resource displayed with the tool's regular result. */
+    uiResourceUri?: `ui://${string}`;
+    /** Optional audiences for the tool. This metadata does not authorize a call. */
+    uiVisibility?: readonly ('model' | 'app')[];
     handler: (args: Record<string, unknown>, context: McpToolContext) => Promise<McpToolResponse>;
 };
 
@@ -79,6 +85,13 @@ type LooseRegisterTool = (
         inputSchema?: McpSchemaShape;
         outputSchema?: McpSchemaShape;
         annotations: McpToolAnnotations & { title: string };
+        _meta?: {
+            ui?: {
+                resourceUri?: `ui://${string}`;
+                visibility?: ('model' | 'app')[];
+            };
+            securitySchemes?: { type: 'oauth2'; scopes: string[] }[];
+        };
     },
     callback: (
         ...args: [extra: McpToolContext] | [args: Record<string, unknown>, extra: McpToolContext]
@@ -99,6 +112,19 @@ export const registerMcpTools = (
         assertValidTool(tool);
         if (seen.has(tool.name)) throw new Error(`Duplicate MCP tool name: ${tool.name}`);
         seen.add(tool.name);
+        const meta = {
+            ...(tool.uiResourceUri || tool.uiVisibility
+                ? {
+                      ui: {
+                          ...(tool.uiResourceUri ? { resourceUri: tool.uiResourceUri } : {}),
+                          ...(tool.uiVisibility ? { visibility: [...tool.uiVisibility] } : {}),
+                      },
+                  }
+                : {}),
+            ...(tool.oauthScopes?.length
+                ? { securitySchemes: [{ type: 'oauth2' as const, scopes: [...tool.oauthScopes] }] }
+                : {}),
+        };
 
         registerTool(
             tool.name,
@@ -107,6 +133,7 @@ export const registerMcpTools = (
                 description: tool.description,
                 ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
                 ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
+                ...(Object.keys(meta).length ? { _meta: meta } : {}),
                 annotations: { title: tool.title, ...tool.annotations },
             },
             async (...callbackArgs) => {
@@ -120,7 +147,7 @@ export const registerMcpTools = (
                     });
                 } catch (error) {
                     if (error instanceof McpToolError) {
-                        return toolErrorResponse(error.code, error.message);
+                        return toolErrorResponse(error.code, error.message, error.wwwAuthenticate);
                     }
                     try {
                         onToolError?.();

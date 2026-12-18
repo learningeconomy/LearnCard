@@ -104,6 +104,8 @@ const createRequestFromEvent = (event: AWSAPIGatewayEvent): IncomingMessage => {
     const req = {
         method,
         url,
+        // This is a gateway-owned field, not an HTTP header that a caller can supply.
+        lcRequestId: event.requestContext.requestId,
         headers: {
             ...headers,
             // Normalize header case
@@ -190,7 +192,7 @@ export const createOpenApiAwsLambdaHandler = <TRouter extends OpenApiRouter>(
             maxBodySize: undefined, // AWS Lambda handles body size limits
         }));
 
-    return withInboxBatchBodyLimit(
+    const handler = withInboxBatchBodyLimit(
         async (event: AWSAPIGatewayEvent, _context: AWSContext): Promise<APIGatewayProxyResult> => {
             try {
                 const req = createRequestFromEvent(event);
@@ -222,4 +224,26 @@ export const createOpenApiAwsLambdaHandler = <TRouter extends OpenApiRouter>(
         },
         'openapi'
     );
+
+    return async (
+        event: AWSAPIGatewayEvent,
+        context: AWSContext
+    ): Promise<APIGatewayProxyResult> => {
+        // Wrap the body-limit guard too, so early rejections carry the same identifier.
+        const result = await handler(event, context);
+        const headers = { ...result.headers };
+        const exposeKey = Object.keys(headers).find(
+            key => key.toLowerCase() === 'access-control-expose-headers'
+        );
+        const expose = exposeKey ? String(headers[exposeKey]) : '';
+        if (!expose.split(',').some(name => name.trim().toLowerCase() === 'x-request-id')) {
+            headers[exposeKey ?? 'Access-Control-Expose-Headers'] = [expose, 'X-Request-Id']
+                .filter(Boolean)
+                .join(', ');
+        }
+        return {
+            ...result,
+            headers: { ...headers, 'X-Request-Id': event.requestContext.requestId },
+        };
+    };
 };
