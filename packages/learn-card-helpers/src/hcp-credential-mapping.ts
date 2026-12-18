@@ -292,6 +292,12 @@ export const mapHcpCredential = (
     const issuerId = isObject(issuerValue) ? text(issuerValue.id) : text(issuerValue);
     if (!issuerId) return { kind: 'skipped', reason: 'malformed' };
     const issuerName = (isObject(issuerValue) && text(issuerValue.name)) || issuerId;
+    const issuerDisplayName = isObject(issuerValue) ? text(issuerValue.name) : undefined;
+    // An issuer known only by a raw DID gets no "from …": a DID says nothing to the reader.
+    const issuerPhrase =
+        !issuerDisplayName && issuerId.startsWith('did:')
+            ? ''
+            : ` from ${truncate(issuerName, 300)}`;
 
     const subjectIds = subjects.map(s => text(s.id)).filter((id): id is string => Boolean(id));
     if (subjectIds.includes(issuerId)) return { kind: 'skipped', reason: 'self-declared' };
@@ -310,7 +316,7 @@ export const mapHcpCredential = (
 
     const statement = truncate(
         [
-            `Earned "${truncate(name, 300)}" (${typeLabel(shownType)}) from ${truncate(issuerName, 300)}${when ? `, ${when}` : ''}.`,
+            `Earned "${truncate(name, 300)}" (${typeLabel(shownType)})${issuerPhrase}${when ? `, ${when}` : ''}.`,
             description ? truncate(description, 1000) : undefined,
         ]
             .filter(Boolean)
