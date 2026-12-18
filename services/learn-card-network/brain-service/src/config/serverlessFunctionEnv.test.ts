@@ -35,6 +35,36 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('brain-service serverless provider environment', () => {
+    it('defines a production-only denial-surge alarm without notification actions', () => {
+        const service = load(
+            readFileSync(new URL('../../serverless.yml', import.meta.url), 'utf8')
+        );
+        expect(service.resources.Conditions.SendDenialAlarmProduction).toEqual({
+            'Fn::Equals': ['${sls:stage}', 'production'],
+        });
+        const alarm = service.resources.Resources.SendDenialSurgeAlarm;
+        expect(alarm.Type).toBe('AWS::CloudWatch::Alarm');
+        expect(alarm.Condition).toBe('SendDenialAlarmProduction');
+        expect(alarm.Properties).toMatchObject({
+            Namespace: 'LearnCard/BrainApi',
+            MetricName: 'Denials',
+            Dimensions: [
+                { Name: 'stage', Value: 'production' },
+                { Name: 'operation', Value: 'boost.send' },
+            ],
+            Statistic: 'Sum',
+            Period: 300,
+            EvaluationPeriods: 3,
+            DatapointsToAlarm: 2,
+            Threshold: 20,
+            ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+            TreatMissingData: 'notBreaching',
+        });
+        expect(alarm.Properties).not.toHaveProperty('AlarmActions');
+        expect(alarm.Properties).not.toHaveProperty('OKActions');
+        expect(alarm.Properties).not.toHaveProperty('InsufficientDataActions');
+    });
+
     it('logs approved gateway metadata with Lambda text format for embedded metrics', () => {
         const service = load(
             readFileSync(new URL('../../serverless.yml', import.meta.url), 'utf8')

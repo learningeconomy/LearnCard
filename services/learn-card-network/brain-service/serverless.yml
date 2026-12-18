@@ -440,6 +440,9 @@ functions:
             - httpApi: OPTIONS /refresh/{refreshId}/versions/{version}
 
 resources:
+    Conditions:
+        SendDenialAlarmProduction:
+            Fn::Equals: ['${sls:stage}', 'production']
     extensions:
         # The Serverless v3 HTTP API plugin creates this log group when access logs are enabled.
         HttpApiLogGroup:
@@ -456,6 +459,25 @@ resources:
                 LoggingConfig:
                     LogFormat: Text
     Resources:
+        SendDenialSurgeAlarm:
+            Type: AWS::CloudWatch::Alarm
+            Condition: SendDenialAlarmProduction
+            Properties:
+                AlarmDescription: Elevated credential send denials; review reasons in CloudWatch before configuring notifications.
+                Namespace: LearnCard/BrainApi
+                MetricName: Denials
+                Dimensions:
+                    - Name: stage
+                      Value: production
+                    - Name: operation
+                      Value: boost.send
+                Statistic: Sum
+                Period: 300
+                EvaluationPeriods: 3
+                DatapointsToAlarm: 2
+                Threshold: 20
+                ComparisonOperator: GreaterThanOrEqualToThreshold
+                TreatMissingData: notBreaching
         ReadableDeliveryKey:
             Type: AWS::KMS::Key
             DeletionPolicy: Retain

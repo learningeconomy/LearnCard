@@ -29,6 +29,7 @@ describe('send denial diagnostics', () => {
         expect(event.Denials).toBe(1);
         expect(event._aws.CloudWatchMetrics[0].Dimensions).toEqual([
             ['stage', 'operation', 'reason'],
+            ['stage', 'operation'],
         ]);
         expect(event.stage).toBe('staging');
         expect(JSON.stringify(info.mock.calls)).not.toContain('secret');

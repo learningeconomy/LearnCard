@@ -34,7 +34,12 @@ export const logSendDenial = (params: {
                 CloudWatchMetrics: [
                     {
                         Namespace: 'LearnCard/BrainApi',
-                        Dimensions: [['stage', 'operation', 'reason']],
+                        // Keep reason-specific series and publish a bounded aggregate
+                        // for alarms without a separate metric for every profile.
+                        Dimensions: [
+                            ['stage', 'operation', 'reason'],
+                            ['stage', 'operation'],
+                        ],
                         Metrics: [{ Name: 'Denials', Unit: 'Count' }],
                     },
                 ],
