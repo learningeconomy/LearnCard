@@ -164,7 +164,7 @@ export const staticClosure = (
  * 5. `capacitor-device`: the Capacitor Device plugin and its web implementation, kept out of
  *    `app-boot` so the intro's locale detection can load it without loading boot.
  * 6. `app-boot`: the static graph of `bootRoots`, the lazy modules every launch loads right after
- *    the entry (FullApp, Routes, and the dashboard and wallet pages AppRouter preloads), minus the
+ *    the entry (FullApp and the dashboard and wallet pages AppRouter preloads), minus the
  *    static graph of `entryRoots`. Without this group, Rolldown splits that graph by which lazy
  *    entries share each module, and a logged-out page load fetched ~400 chunks, most under 4 KB.
  *    Subtracting the entry's graph also leaves out modules it imports that tree-shaking moved to

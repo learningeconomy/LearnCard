@@ -1,10 +1,7 @@
 import React from 'react';
-import { Route, Routes as RouterRoutes } from 'react-router';
+import { useLocation } from 'react-router';
 import MyAppsLanding from '../../src/pages/myApps/MyAppsLanding';
 
-// Keep the real Ionic tabs/outlet, while excluding unrelated authenticated routes.
-export const Routes: React.FC = () => (
-    <RouterRoutes>
-        <Route path="/launchpad" element={<MyAppsLanding />} />
-    </RouterRoutes>
-);
+// Stands in for the app's RoutesOutlet: the real shell around just the launchpad page.
+export const RoutesOutlet: React.FC = () =>
+    useLocation().pathname === '/launchpad' ? <MyAppsLanding /> : null;

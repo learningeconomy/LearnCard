@@ -12,7 +12,7 @@ const Page: React.FC<{ onEnter: () => void }> = ({ onEnter }) => {
     return <div className="ion-page">page</div>;
 };
 
-/** Mirrors AppRoutes.tsx: the Switch can pin a background location under a modal route. */
+/** Mirrors Routes.tsx: the Switch can pin a background location under a modal route. */
 const RoutesLike: React.FC<{ onEnter: () => void }> = ({ onEnter }) => {
     const location = useLocation();
     const background = location.state?.background;

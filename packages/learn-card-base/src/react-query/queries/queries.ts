@@ -36,7 +36,8 @@ import { BespokeLearnCard } from 'learn-card-base/types/learn-card';
 import { CREDENTIAL_CATEGORIES } from 'learn-card-base/types/credentials';
 import { LCR } from 'learn-card-base/types/credential-records';
 import { useIsLoggedIn, useCurrentUser } from 'learn-card-base';
-import { getBespokeLearnCard, generatePK } from 'learn-card-base/helpers/walletHelpers';
+import { getBespokeLearnCard } from 'learn-card-base/helpers/walletHelpers';
+import { getAnonymousNetworkClient } from 'learn-card-base/helpers/anonymousNetworkClient';
 import { SELF_ASSIGNED_SKILLS_BOOST_NAME } from 'learn-card-base/helpers/credentialHelpers';
 import { getLogger } from '../../logging/logger';
 const log = getLogger('queries');
@@ -881,18 +882,16 @@ export const useGetProfile = (
             }
 
             if (!isLoggedIn && profileId) {
-                // Fallback to dummy wallet
+                // Signed out: read the public profile through the anonymous client. Building a
+                // throwaway wallet here delays the lookup on public pages such as Claim Boost.
                 try {
-                    const dummyString = 'demo@learningeconomy.io';
-                    const pk = await generatePK(dummyString);
-                    const wallet = await initWallet(pk);
-                    if (wallet) {
-                        const data = await wallet.invoke.getProfile(profileId);
-                        return data ?? null;
-                    }
+                    const data = await getAnonymousNetworkClient().profile.getOtherProfile.query({
+                        profileId,
+                    });
+                    return data ?? null;
                 } catch (error) {
                     log.warn(
-                        'Failed to initialize dummy wallet, falling back to public API',
+                        'Failed to fetch profile with the anonymous client, falling back to public API',
                         error
                     );
                 }

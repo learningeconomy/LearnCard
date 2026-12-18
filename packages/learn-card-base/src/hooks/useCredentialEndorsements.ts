@@ -19,7 +19,10 @@ type EndorsementState = {
 };
 
 /** Loads endorsements without exposing results from a previously displayed credential. */
-export const useCredentialEndorsements = (credential: Credential): CredentialEndorsement[] => {
+export const useCredentialEndorsements = (
+    credential: Credential,
+    enabled = true
+): CredentialEndorsement[] => {
     const { initWallet } = useWallet();
     const credentialKey = useMemo(
         () => credential?.id ?? (credential ? stringify(credential) : ''),
@@ -38,7 +41,7 @@ export const useCredentialEndorsements = (credential: Credential): CredentialEnd
     }, [credential, initWallet]);
 
     useEffect(() => {
-        if (!credentialKey) return;
+        if (!credentialKey || !enabled) return;
 
         let cancelled = false;
 
@@ -59,7 +62,7 @@ export const useCredentialEndorsements = (credential: Credential): CredentialEnd
         return () => {
             cancelled = true;
         };
-    }, [credentialKey]);
+    }, [credentialKey, enabled]);
 
     return state.credentialKey === credentialKey ? state.endorsements : EMPTY_ENDORSEMENTS;
 };
