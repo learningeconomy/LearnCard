@@ -24,6 +24,10 @@ type ActivityViewProps = {
     initialSource?: string;
     newlyViewedIds?: ReadonlySet<string>;
     removedMemories: ReadonlyMap<string, RemovedMemorySnapshot>;
+    onMemoryRestored?: (entryId: string) => void;
+    hasMoreActivity?: boolean;
+    isLoadingMoreActivity?: boolean;
+    onLoadMoreActivity?: () => void;
     onOpenAppDetail: (appId: string) => void;
 };
 
@@ -34,6 +38,10 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
     initialSource = 'all',
     newlyViewedIds,
     removedMemories,
+    onMemoryRestored,
+    hasMoreActivity = false,
+    isLoadingMoreActivity = false,
+    onLoadMoreActivity,
     onOpenAppDetail,
 }) => {
     const { currentLCNUser } = useGetCurrentLCNUser();
@@ -218,11 +226,23 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
                 </section>
             )}
 
+            {hasMoreActivity && onLoadMoreActivity && (
+                <button
+                    type="button"
+                    disabled={isLoadingMoreActivity}
+                    onClick={onLoadMoreActivity}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
+                >
+                    {isLoadingMoreActivity ? 'Loading…' : 'Load older activity'}
+                </button>
+            )}
+
             {selectedItem && (
                 <ActivityDetailDialog
                     item={selectedItem}
                     apps={apps}
                     removedMemories={removedMemories}
+                    onMemoryRestored={onMemoryRestored}
                     onClose={() => setSelectedItem(null)}
                     onOpenAppDetail={onOpenAppDetail}
                 />

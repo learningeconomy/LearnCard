@@ -315,4 +315,79 @@ describe('dataSharingModel', () => {
         expect(countUnreadActivity(mockItems, 'a')).toBe(0);
         expect(countUnreadActivity(mockItems, 'c')).toBe(2);
     });
+
+    it('derives contract access only from active grants and retains expired grants for history', () => {
+        const contractRecord = {
+            uri: 'lc:terms:mixed',
+            status: 'live',
+            terms: {
+                read: { credentials: { categories: {} }, personal: {} },
+                write: { credentials: { categories: {} }, personal: {} },
+                hcp: { categories: ['general_preferences', 'work_context'] },
+            },
+            contract: {
+                uri: 'lc:contract:mixed',
+                name: 'Mixed App',
+                contract: {
+                    read: { credentials: { categories: {} }, personal: {} },
+                    write: { credentials: { categories: {} }, personal: {} },
+                    hcp: {
+                        categories: ['general_preferences', 'work_context'],
+                        actions: ['read'],
+                    },
+                },
+            },
+        } as unknown as ConsentedContractRecord;
+
+        const expiredGrant = {
+            grantId: 'g-exp',
+            status: 'expired',
+            grantType: 'temporary',
+            expiresAt: '2026-12-01T00:00:00.000Z',
+            canWrite: false,
+            client: { id: 'did:key:mixed', name: 'Mixed App' },
+            source: { type: 'consentflow', contractUri: 'lc:contract:mixed', contractVersion: 1 },
+            access: [
+                {
+                    categories: ['work_context'],
+                    actions: ['read'],
+                    purposes: [{ code: 'p', description: 'Work' }],
+                },
+            ],
+        } as unknown as HcpGrant;
+
+        const activeGrant = {
+            grantId: 'g-act',
+            status: 'active',
+            grantType: 'temporary',
+            expiresAt: '2026-12-30T00:00:00.000Z',
+            canWrite: false,
+            client: { id: 'did:key:mixed', name: 'Mixed App' },
+            source: { type: 'consentflow', contractUri: 'lc:contract:mixed', contractVersion: 1 },
+            access: [
+                {
+                    categories: ['general_preferences'],
+                    actions: ['read'],
+                    purposes: [{ code: 'p', description: 'Talk' }],
+                },
+            ],
+        } as unknown as HcpGrant;
+
+        const [mixed] = buildConnectedApps({
+            contracts: [contractRecord],
+            grants: [expiredGrant, activeGrant],
+        });
+        expect(mixed.status).toBe('active');
+        expect(mixed.memoryReadAreas).toEqual(['howITalk']);
+        expect(mixed.expiresAt).toBe('2026-12-30T00:00:00.000Z');
+        expect(mixed.hcpGrants).toHaveLength(2);
+
+        const [expiredOnly] = buildConnectedApps({
+            contracts: [contractRecord],
+            grants: [expiredGrant],
+        });
+        expect(expiredOnly.status).toBe('expired');
+        expect(expiredOnly.memoryReadAreas).toEqual([]);
+        expect(expiredOnly.hcpGrants).toHaveLength(1);
+    });
 });

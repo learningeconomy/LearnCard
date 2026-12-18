@@ -3,6 +3,7 @@ import type { ConsentFlowTerms } from '@learncard/types';
 import { switchedProfileStore, useWallet } from 'learn-card-base';
 import type { HcpGrant } from 'learn-card-base/hcp/useHcp';
 import { loadContractAudience } from 'learn-card-base/hooks/consentAudience';
+import { nextDirectMemoryAccess, syncContractHcpGrants } from './useAreaSharingMutations';
 
 import { AREA_CATEGORY, type AreaId } from '../hcp/your-info/areas';
 import { toggleHcpCategory } from '../consentFlow/hcpTerms';
@@ -22,7 +23,10 @@ export type AppPermissionsDraft = {
     passportRead: PassportCategoryId[];
     passportWrite: Partial<Record<PassportCategoryId, WriteMode>>;
     duration: GrantDurationOption;
+    durationEdited: boolean;
 };
+
+export const canEditDuration = (app: ConnectedApp): boolean => !app.isOAuthClient && !app.contract;
 
 export const initialDraftForApp = (app: ConnectedApp): AppPermissionsDraft => ({
     memoryReadAreas: [...app.memoryReadAreas],
@@ -30,6 +34,7 @@ export const initialDraftForApp = (app: ConnectedApp): AppPermissionsDraft => ({
     passportRead: [...app.passportRead],
     passportWrite: { ...app.passportWrite },
     duration: durationFromExpiresAt(app.expiresAt),
+    durationEdited: false,
 });
 
 export const durationFromExpiresAt = (expiresAt: string | null): GrantDurationOption => {
@@ -45,6 +50,7 @@ export const durationFromExpiresAt = (expiresAt: string | null): GrantDurationOp
 
 export const isDraftDirty = (app: ConnectedApp, draft: AppPermissionsDraft): boolean => {
     const init = initialDraftForApp(app);
+    if (draft.durationEdited) return true;
     if (init.duration !== draft.duration) return true;
     if (init.memoryWriteMode !== draft.memoryWriteMode) return true;
     if (init.memoryReadAreas.length !== draft.memoryReadAreas.length) return true;
@@ -59,12 +65,42 @@ export const isDraftDirty = (app: ConnectedApp, draft: AppPermissionsDraft): boo
     return false;
 };
 
-const expiresAtFromDuration = (duration: GrantDurationOption): string | undefined => {
-    const now = Date.now();
+const expiresAtFromDuration = (
+    duration: GrantDurationOption,
+    now: number = Date.now()
+): string | undefined => {
     if (duration === '1h') return new Date(now + 1 * 60 * 60 * 1000).toISOString();
     if (duration === '4h') return new Date(now + 4 * 60 * 60 * 1000).toISOString();
     if (duration === '24h') return new Date(now + 24 * 60 * 60 * 1000).toISOString();
     return undefined;
+};
+
+/**
+ * Resolves grantType + expiresAt when saving a direct grant.
+ * Unless the user explicitly edited Duration, preserves the existing grant type and exact
+ * expiry so unrelated permission edits never extend a timer or turn a finite grant persistent.
+ */
+export const resolveDirectGrantExpiry = (params: {
+    template?: Pick<HcpGrant, 'grantType' | 'expiresAt'>;
+    draft: Pick<AppPermissionsDraft, 'duration' | 'durationEdited'>;
+    now?: number;
+}): { grantType: 'persistent' | 'temporary'; expiresAt?: string } => {
+    const { template, draft, now = Date.now() } = params;
+    if (!draft.durationEdited && template) {
+        if (template.grantType === 'temporary' && template.expiresAt) {
+            return { grantType: 'temporary', expiresAt: template.expiresAt };
+        }
+        if (template.grantType === 'persistent') {
+            return { grantType: 'persistent' };
+        }
+    }
+    if (draft.duration === 'ongoing') {
+        return { grantType: 'persistent' };
+    }
+    return {
+        grantType: 'temporary',
+        expiresAt: expiresAtFromDuration(draft.duration, now),
+    };
 };
 
 export const buildUpdatedContractTerms = (
@@ -192,32 +228,12 @@ export const useAppPermissionsMutations = () => {
                     audienceVersion: audience.audienceVersion,
                 });
 
-                // Re-issue non-OAuth contract HCP grants with chosen duration
-                if (!app.isOAuthClient && app.hcpGrants.length > 0) {
-                    const hcp = await wallet.invoke.getHcpClient();
-                    const chosenCats = nextTerms.hcp?.categories ?? [];
-                    for (const grant of app.hcpGrants) {
-                        if (grant.status !== 'active') continue;
-                        if (chosenCats.length === 0) {
-                            await hcp.grants.revoke.mutate({ grantId: grant.grantId });
-                        } else {
-                            await hcp.grants.create.mutate({
-                                client: { id: grant.client.id, name: grant.client.name },
-                                duration: draft.duration,
-                                reissue: true,
-                                source: {
-                                    type: 'consentflow',
-                                    contractUri: record.contract.uri,
-                                    contractVersion:
-                                        grant.source.type === 'consentflow'
-                                            ? grant.source.contractVersion
-                                            : 1,
-                                    termsUri: record.uri,
-                                },
-                            });
-                        }
-                    }
-                }
+                await syncContractHcpGrants({
+                    wallet,
+                    app,
+                    record,
+                    chosenCats: nextTerms.hcp?.categories ?? [],
+                });
                 return;
             }
 
@@ -225,37 +241,28 @@ export const useAppPermissionsMutations = () => {
                 const hcp = await wallet.invoke.getHcpClient();
                 const activeGrants = app.hcpGrants.filter(g => g.status === 'active');
                 const template = activeGrants[0] ?? app.hcpGrants[0];
-                const purposes =
-                    template?.access[0]?.purposes.map(p => ({
-                        code: p.code,
-                        description: p.description,
-                    })) ?? DEFAULT_PURPOSES;
+                const existingAccess =
+                    activeGrants.length > 0
+                        ? (activeGrants.flatMap(g => g.access) as HcpGrant['access'])
+                        : (template?.access ?? []);
 
                 const readCats = draft.memoryReadAreas.map(id => AREA_CATEGORY[id]);
-                const hasWrite = draft.memoryWriteMode !== 'off';
-                const access: GrantAccessDetail[] = [];
-
-                if (readCats.length > 0) {
-                    access.push({
-                        categories: readCats,
-                        actions: hasWrite ? ['read', 'write'] : ['read'],
-                        purposes,
-                    });
-                } else if (hasWrite) {
-                    access.push({
-                        categories: [AREA_CATEGORY.howITalk],
-                        actions: ['write'],
-                        purposes,
-                    });
-                }
+                const access = nextDirectMemoryAccess({
+                    existingAccess,
+                    nextReadCategories: readCats,
+                    hasWrite: draft.memoryWriteMode !== 'off',
+                });
 
                 if (access.length > 0) {
-                    const isOngoing = draft.duration === 'ongoing';
+                    const { grantType, expiresAt } = resolveDirectGrantExpiry({
+                        template,
+                        draft,
+                    });
                     await hcp.grants.create.mutate({
                         client: { id: app.directClientDid, name: app.name },
                         access,
-                        grantType: isOngoing ? 'persistent' : 'temporary',
-                        ...(!isOngoing ? { expiresAt: expiresAtFromDuration(draft.duration) } : {}),
+                        grantType,
+                        ...(expiresAt ? { expiresAt } : {}),
                         canWrite: draft.memoryWriteMode === 'direct',
                         source: { type: 'direct' },
                     });
@@ -313,25 +320,12 @@ export const useAppPermissionsMutations = () => {
                     audienceVersion: audience.audienceVersion,
                 });
 
-                if (!app.isOAuthClient) {
-                    const hcp = await wallet.invoke.getHcpClient();
-                    for (const grant of app.hcpGrants) {
-                        if (grant.status !== 'active') continue;
-                        await hcp.grants.create.mutate({
-                            client: { id: grant.client.id, name: grant.client.name },
-                            reissue: true,
-                            source: {
-                                type: 'consentflow',
-                                contractUri: record.contract.uri,
-                                contractVersion:
-                                    grant.source.type === 'consentflow'
-                                        ? grant.source.contractVersion
-                                        : 1,
-                                termsUri: record.uri,
-                            },
-                        });
-                    }
-                }
+                await syncContractHcpGrants({
+                    wallet,
+                    app,
+                    record,
+                    chosenCats: nextTerms.hcp?.categories ?? [],
+                });
                 return;
             }
 

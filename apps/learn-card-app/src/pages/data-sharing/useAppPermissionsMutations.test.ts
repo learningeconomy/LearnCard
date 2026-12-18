@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { CredentialCategoryEnum } from 'learn-card-base';
 
-import { buildConnectedApps, type ConsentedContractRecord } from './dataSharingModel';
+import {
+    buildConnectedApps,
+    type ConnectedApp,
+    type ConsentedContractRecord,
+} from './dataSharingModel';
 import {
     buildUpdatedContractTerms,
+    canEditDuration,
     durationFromExpiresAt,
     initialDraftForApp,
     isDraftDirty,
+    resolveDirectGrantExpiry,
 } from './useAppPermissionsMutations';
 
 const makeContract = (): ConsentedContractRecord =>
@@ -118,5 +124,55 @@ describe('useAppPermissionsMutations helpers', () => {
         expect(
             durationFromExpiresAt(new Date(Date.now() + 20 * 60 * 60 * 1000).toISOString())
         ).toBe('24h');
+    });
+
+    it('preserves exact grantType and expiresAt unless duration was explicitly edited (45m and >25h)', () => {
+        const now = Date.parse('2026-12-18T20:00:00.000Z');
+        const exp45m = new Date(now + 45 * 60 * 1000).toISOString();
+        const exp72h = new Date(now + 72 * 60 * 60 * 1000).toISOString();
+
+        // 45 minutes left -> rounded bucket is '1h', but without duration edit exact expiry is preserved
+        expect(
+            resolveDirectGrantExpiry({
+                template: { grantType: 'temporary', expiresAt: exp45m },
+                draft: { duration: '1h', durationEdited: false },
+                now,
+            })
+        ).toEqual({ grantType: 'temporary', expiresAt: exp45m });
+
+        // >25 hours left -> rounded bucket is 'ongoing', but without duration edit stays temporary with exact expiry
+        expect(
+            resolveDirectGrantExpiry({
+                template: { grantType: 'temporary', expiresAt: exp72h },
+                draft: { duration: 'ongoing', durationEdited: false },
+                now,
+            })
+        ).toEqual({ grantType: 'temporary', expiresAt: exp72h });
+
+        // Explicit duration edit applies the chosen duration
+        expect(
+            resolveDirectGrantExpiry({
+                template: { grantType: 'temporary', expiresAt: exp72h },
+                draft: { duration: '1h', durationEdited: true },
+                now,
+            })
+        ).toEqual({
+            grantType: 'temporary',
+            expiresAt: new Date(now + 60 * 60 * 1000).toISOString(),
+        });
+    });
+
+    it('disables duration editing for contract-backed and OAuth apps, allows it for direct grants', () => {
+        const contractApp = { isOAuthClient: false, contract: {} } as unknown as ConnectedApp;
+        const oauthApp = { isOAuthClient: true, contract: undefined } as unknown as ConnectedApp;
+        const directApp = {
+            isOAuthClient: false,
+            contract: undefined,
+            directClientDid: 'did:key:claude',
+        } as unknown as ConnectedApp;
+
+        expect(canEditDuration(contractApp)).toBe(false);
+        expect(canEditDuration(oauthApp)).toBe(false);
+        expect(canEditDuration(directApp)).toBe(true);
     });
 });

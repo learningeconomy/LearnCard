@@ -10,7 +10,9 @@ import {
     type WriteMode,
 } from './dataSharingModel';
 import { PassportCategoryIcon } from './passportIcons';
+import { ContractAudience } from '../../components/contract-requests/ContractAudience';
 import {
+    canEditDuration,
     initialDraftForApp,
     isDraftDirty,
     useAppPermissionsMutations,
@@ -107,14 +109,19 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
         }
     };
 
+    const durationEditable = canEditDuration(app);
+
     return (
-        <div className="space-y-4 font-poppins">
+        <div className="space-y-4 font-poppins" data-testid="consent-privacy-and-data">
             <div>
                 <h1 className="text-lg font-bold text-slate-900">{app.name}</h1>
                 <p className="text-xs text-slate-600">
                     Review and update read, write, and access duration. Save to apply changes.
                 </p>
             </div>
+            {app.contract && (
+                <ContractAudience contract={app.contract.contract} testId="consent-shared-with" />
+            )}
 
             {/* Tab bar: Read / Write / Duration (white active tab with indigo text on 8% black bg) */}
             <div
@@ -417,9 +424,11 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
                     <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                         Access duration
                     </h2>
-                    {app.isOAuthClient && (
+                    {!durationEditable && (
                         <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                            OAuth session duration is set when you sign in to this client.
+                            {app.isOAuthClient
+                                ? 'OAuth session duration is set when you sign in to this client.'
+                                : "Access duration is set by this app's consent contract and cannot be changed here."}
                         </p>
                     )}
                     <div className="space-y-2">
@@ -431,9 +440,13 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
                                     type="button"
                                     aria-pressed={selected}
                                     aria-label={opt.label + '. ' + opt.hint}
-                                    disabled={app.isOAuthClient}
+                                    disabled={!durationEditable}
                                     onClick={() =>
-                                        setDraft(prev => ({ ...prev, duration: opt.value }))
+                                        setDraft(prev => ({
+                                            ...prev,
+                                            duration: opt.value,
+                                            durationEdited: true,
+                                        }))
                                     }
                                     className={`w-full flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition-colors disabled:opacity-50 ${
                                         selected

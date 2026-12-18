@@ -646,6 +646,7 @@ export const buildConnectedApps = (params: {
         if (record.status === 'withdrawn') continue;
         const contractUri = record.contract.uri;
         const linkedGrants = grantsByContractUri.get(contractUri) ?? [];
+        const activeLinkedGrants = linkedGrants.filter(g => g.status === 'active');
         const hcpOffered = contractHcpAccess(record.contract.contract);
         const hcpChosen = chosenHcpCategories(record.terms, record.contract.contract);
 
@@ -655,7 +656,7 @@ export const buildConnectedApps = (params: {
         const memoryReadAreas = AREA_IDS.filter(id => {
             const cat = AREA_CATEGORY[id];
             if (linkedGrants.length > 0) {
-                return linkedGrants.some(g => areasFromHcpGrant(g, 'read').includes(id));
+                return activeLinkedGrants.some(g => areasFromHcpGrant(g, 'read').includes(id));
             }
             return hcpOffered.read.includes(cat) && hcpChosen.includes(cat);
         });
@@ -664,7 +665,7 @@ export const buildConnectedApps = (params: {
         const hasMemoryWrite =
             supportsMemoryWrite &&
             (linkedGrants.length > 0
-                ? linkedGrants.some(g => areasFromHcpGrant(g, 'write').length > 0)
+                ? activeLinkedGrants.some(g => areasFromHcpGrant(g, 'write').length > 0)
                 : hcpOffered.suggest.some(cat => hcpChosen.includes(cat)));
 
         const passportRead = extractPassportRead(record.terms);
@@ -681,10 +682,11 @@ export const buildConnectedApps = (params: {
         const writeCount = writePassportCount + (hasMemoryWrite ? 1 : 0);
 
         const expiresAt =
-            linkedGrants.find(g => g.expiresAt)?.expiresAt ?? record.expiresAt ?? null;
+            activeLinkedGrants.find(g => g.expiresAt)?.expiresAt ??
+            (linkedGrants.length === 0 ? (record.expiresAt ?? null) : null);
         const isExpired =
             Boolean(expiresAt && Date.parse(expiresAt) <= Date.now()) ||
-            (linkedGrants.length > 0 && linkedGrants.every(g => g.status === 'expired'));
+            (linkedGrants.length > 0 && activeLinkedGrants.length === 0);
 
         const id = contractUri;
         apps.push({
@@ -784,6 +786,8 @@ export type ContractRequestSummary = {
     requestId?: string | null;
     contractUri?: string | null;
     contractName?: string | null;
+    contract?: { uri?: string | null; name?: string | null } | null;
+    profile?: { displayName?: string | null; profileId?: string | null } | null;
     status?: 'pending' | 'accepted' | 'denied' | 'cancelled' | null;
     readStatus?: 'unseen' | 'seen' | null;
     createdAt?: string | null;
@@ -905,18 +909,24 @@ export const buildPendingRequests = (params: {
 
     // 1. Pending contract invitations
     for (const req of contractRequests) {
-        if (req.status !== 'pending' || !req.requestId || !req.contractUri) continue;
+        const contractUri = req.contract?.uri ?? req.contractUri;
+        if (req.status !== 'pending' || !req.requestId || !contractUri) continue;
         if (req.expiresAt && toMillis(req.expiresAt) <= Date.now()) continue;
-        const appName = req.contractName || 'App';
+        const appName =
+            req.contract?.name ||
+            req.contractName ||
+            req.profile?.displayName ||
+            req.profile?.profileId ||
+            'App';
         items.push({
             id: `invite:${req.requestId}`,
             kind: 'invitation',
-            appId: req.contractUri,
+            appId: contractUri,
             appName,
             description: 'Wants to connect to LearnCard',
             timestamp: toMillis(req.createdAt || req.updatedAt),
             direction: 'read',
-            contractUri: req.contractUri,
+            contractUri,
             requestId: req.requestId,
         });
     }
@@ -1106,7 +1116,7 @@ export const buildActivityItems = (params: {
                     requestDirection: 'read',
                     initiator: 'app',
                     actorName: appName,
-                    appId: req.contractUri,
+                    appId: req.contract?.uri ?? req.contractUri ?? undefined,
                     appName,
                 });
             }
@@ -1128,7 +1138,7 @@ export const buildActivityItems = (params: {
             requestDirection: 'read',
             initiator: 'app',
             actorName: appName,
-            appId: req.contractUri,
+            appId: req.contract?.uri ?? req.contractUri ?? undefined,
             appName,
         });
     }

@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { HcpGrant } from 'learn-card-base/hcp/useHcp';
 
 import { AREA_CATEGORY } from '../hcp/your-info/areas';
 import { toggleHcpCategory } from '../consentFlow/hcpTerms';
-import type { ConsentedContractRecord } from './dataSharingModel';
+import type { ConnectedApp, ConsentedContractRecord } from './dataSharingModel';
 import { addReadCategoryPreservingAccess } from './useAppPermissionsMutations';
-import { nextDirectMemoryAccess } from './useAreaSharingMutations';
+import { nextDirectMemoryAccess, syncContractHcpGrants } from './useAreaSharingMutations';
 
 const PURPOSES = [{ code: 'https://learncard.com/hcp/purposes/app-access', description: 'Assist' }];
 
@@ -78,8 +78,8 @@ describe('grantMissingCategory (contract-backed grants)', () => {
     });
 });
 
-describe('nextDirectMemoryAccess (applyMemoryReadChange)', () => {
-    it('keeps write access when every read area is turned off for a read+write grant', () => {
+describe('nextDirectMemoryAccess (Finding 1: preserve write access per category)', () => {
+    it('keeps write access on its original categories when every read area is turned off', () => {
         expect(
             nextDirectMemoryAccess({
                 existingAccess: access(['general_preferences', 'work_context'], ['read', 'write']),
@@ -87,7 +87,58 @@ describe('nextDirectMemoryAccess (applyMemoryReadChange)', () => {
                 hasWrite: true,
             })
         ).toEqual([
-            { categories: [AREA_CATEGORY.howITalk], actions: ['write'], purposes: PURPOSES },
+            {
+                categories: ['general_preferences', 'work_context'],
+                actions: ['write'],
+                purposes: PURPOSES,
+            },
+        ]);
+    });
+
+    it('preserves different read and write categories and keeps newly readable areas read-only', () => {
+        const existing = [
+            { categories: ['general_preferences'], actions: ['read'], purposes: PURPOSES },
+            { categories: ['coordination_context'], actions: ['write'], purposes: PURPOSES },
+        ] as HcpGrant['access'];
+        expect(
+            nextDirectMemoryAccess({
+                existingAccess: existing,
+                nextReadCategories: ['general_preferences', 'work_context'],
+                hasWrite: true,
+            })
+        ).toEqual([
+            {
+                categories: ['general_preferences', 'work_context'],
+                actions: ['read'],
+                purposes: PURPOSES,
+            },
+            { categories: ['coordination_context'], actions: ['write'], purposes: PURPOSES },
+        ]);
+    });
+
+    it('does not promote a newly readable category to write when another category is read+write', () => {
+        expect(
+            nextDirectMemoryAccess({
+                existingAccess: access(['general_preferences'], ['read', 'write']),
+                nextReadCategories: ['general_preferences', 'work_context'],
+                hasWrite: true,
+            })
+        ).toEqual([
+            { categories: ['general_preferences'], actions: ['read', 'write'], purposes: PURPOSES },
+            { categories: ['work_context'], actions: ['read'], purposes: PURPOSES },
+        ]);
+    });
+
+    it('keeps write-only access on a category whose read access was turned off', () => {
+        expect(
+            nextDirectMemoryAccess({
+                existingAccess: access(['general_preferences', 'work_context'], ['read', 'write']),
+                nextReadCategories: ['work_context'],
+                hasWrite: true,
+            })
+        ).toEqual([
+            { categories: ['work_context'], actions: ['read', 'write'], purposes: PURPOSES },
+            { categories: ['general_preferences'], actions: ['write'], purposes: PURPOSES },
         ]);
     });
 
@@ -107,6 +158,34 @@ describe('nextDirectMemoryAccess (applyMemoryReadChange)', () => {
         ]);
     });
 
+    it('grants write across selected read areas when enabling write from off', () => {
+        expect(
+            nextDirectMemoryAccess({
+                existingAccess: access(['general_preferences'], ['read']),
+                nextReadCategories: ['general_preferences', 'work_context'],
+                hasWrite: true,
+            })
+        ).toEqual([
+            {
+                categories: ['general_preferences', 'work_context'],
+                actions: ['read', 'write'],
+                purposes: PURPOSES,
+            },
+        ]);
+    });
+
+    it('falls back to howITalk write-only only when enabling write from off with no read areas', () => {
+        expect(
+            nextDirectMemoryAccess({
+                existingAccess: access(['general_preferences'], ['read']),
+                nextReadCategories: [],
+                hasWrite: true,
+            })
+        ).toEqual([
+            { categories: [AREA_CATEGORY.howITalk], actions: ['write'], purposes: PURPOSES },
+        ]);
+    });
+
     it('drops everything when reads are off and the app has no write access', () => {
         expect(
             nextDirectMemoryAccess({
@@ -116,16 +195,124 @@ describe('nextDirectMemoryAccess (applyMemoryReadChange)', () => {
             })
         ).toEqual([]);
     });
+});
 
-    it('keeps read+write on the remaining read areas', () => {
-        expect(
-            nextDirectMemoryAccess({
-                existingAccess: access(['general_preferences', 'work_context'], ['read', 'write']),
-                nextReadCategories: ['work_context'],
-                hasWrite: true,
-            })
-        ).toEqual([
-            { categories: ['work_context'], actions: ['read', 'write'], purposes: PURPOSES },
-        ]);
+describe('syncContractHcpGrants (Finding 5: restore access after last contract area disabled)', () => {
+    const makeRecord = () =>
+        ({
+            uri: 'lc:terms:1',
+            status: 'live',
+            contract: { uri: 'lc:contract:1', name: 'Study Coach' },
+            terms: {},
+        }) as unknown as NonNullable<ConnectedApp['contract']>;
+
+    it('revokes active grants when all contract areas are disabled', async () => {
+        const revoke = vi.fn().mockResolvedValue({});
+        const create = vi.fn().mockResolvedValue({});
+        const wallet = {
+            invoke: {
+                getHcpClient: vi.fn().mockResolvedValue({
+                    grants: { revoke: { mutate: revoke }, create: { mutate: create } },
+                }),
+            },
+        } as unknown as Parameters<typeof syncContractHcpGrants>[0]['wallet'];
+        const app = {
+            isOAuthClient: false,
+            hcpGrants: [{ grantId: 'g-1', status: 'active', client: { id: 'did:key:agent' } }],
+        } as unknown as ConnectedApp;
+
+        await syncContractHcpGrants({ wallet, app, record: makeRecord(), chosenCats: [] });
+        expect(revoke).toHaveBeenCalledWith({ grantId: 'g-1' });
+        expect(create).not.toHaveBeenCalled();
+    });
+
+    it('re-issues active contract grants without passing duration when areas remain', async () => {
+        const create = vi.fn().mockResolvedValue({});
+        const wallet = {
+            invoke: {
+                getHcpClient: vi.fn().mockResolvedValue({ grants: { create: { mutate: create } } }),
+            },
+        } as unknown as Parameters<typeof syncContractHcpGrants>[0]['wallet'];
+        const app = {
+            isOAuthClient: false,
+            hcpGrants: [
+                {
+                    grantId: 'g-1',
+                    status: 'active',
+                    client: { id: 'did:key:agent', name: 'Study Coach' },
+                    source: {
+                        type: 'consentflow',
+                        contractUri: 'lc:contract:1',
+                        contractVersion: 3,
+                    },
+                },
+            ],
+        } as unknown as ConnectedApp;
+
+        await syncContractHcpGrants({
+            wallet,
+            app,
+            record: makeRecord(),
+            chosenCats: ['work_context'],
+        });
+        expect(create).toHaveBeenCalledWith({
+            client: { id: 'did:key:agent', name: 'Study Coach' },
+            reissue: true,
+            source: {
+                type: 'consentflow',
+                contractUri: 'lc:contract:1',
+                contractVersion: 3,
+                termsUri: 'lc:terms:1',
+            },
+        });
+        expect(create.mock.calls[0][0]).not.toHaveProperty('duration');
+    });
+
+    it('recreates a fresh contract grant from the live offer after all areas were disabled', async () => {
+        const create = vi.fn().mockResolvedValue({});
+        const offerQuery = vi.fn().mockResolvedValue({
+            version: 4,
+            agents: ['did:key:agent'],
+        });
+        const wallet = {
+            invoke: {
+                getHcpClient: vi.fn().mockResolvedValue({
+                    grants: { create: { mutate: create }, offer: { query: offerQuery } },
+                }),
+            },
+        } as unknown as Parameters<typeof syncContractHcpGrants>[0]['wallet'];
+        const app = {
+            isOAuthClient: false,
+            hcpGrants: [
+                {
+                    grantId: 'g-old',
+                    status: 'expired',
+                    client: { id: 'did:key:agent', name: 'Study Coach' },
+                    source: {
+                        type: 'consentflow',
+                        contractUri: 'lc:contract:1',
+                        contractVersion: 3,
+                    },
+                },
+            ],
+        } as unknown as ConnectedApp;
+
+        await syncContractHcpGrants({
+            wallet,
+            app,
+            record: makeRecord(),
+            chosenCats: ['work_context'],
+        });
+        expect(offerQuery).toHaveBeenCalledWith({ contractUri: 'lc:contract:1' });
+        expect(create).toHaveBeenCalledWith({
+            client: { id: 'did:key:agent', name: 'Study Coach' },
+            source: {
+                type: 'consentflow',
+                contractUri: 'lc:contract:1',
+                contractVersion: 4,
+                termsUri: 'lc:terms:1',
+            },
+        });
+        expect(create.mock.calls[0][0]).not.toHaveProperty('reissue');
     });
 });

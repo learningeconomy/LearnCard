@@ -52,6 +52,8 @@ export type HomeViewProps = {
         onToggle: (next: boolean) => void;
     };
     isMinor: boolean;
+    hcpEnabled?: boolean;
+    contractRequestsEnabled?: boolean;
     /** Optional override slot for Unit 4's full AppsAccordion component. */
     renderAppsAccordion?: () => React.ReactNode;
 };
@@ -72,6 +74,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
     publicProfile,
     aiFeatures,
     isMinor,
+    hcpEnabled = true,
+    contractRequestsEnabled = true,
     renderAppsAccordion,
 }) => {
     const activeApps = apps.filter(a => a.status === 'active');
@@ -108,6 +112,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 {pendingCount > 0 && (
                     <button
                         type="button"
+                        data-testid={
+                            contractRequestsEnabled &&
+                            pendingRequests.some(r => r.kind === 'invitation')
+                                ? 'pending-contract-requests'
+                                : undefined
+                        }
                         onClick={() => {
                             if (pendingCount === 1) {
                                 onOpenSingleRequest(pendingRequests[0]);
@@ -250,30 +260,35 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     )}
                 </div>
 
-                {/* 2. My Portable Memory */}
-                <button
-                    type="button"
-                    onClick={onOpenMemory}
-                    className="w-full flex items-center gap-3 px-3.5 py-3.5 text-left hover:bg-slate-50/70"
-                >
-                    <span
-                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                        style={{ backgroundColor: '#e2f2ff', color: '#2386e7' }}
+                {/* 2. My Portable Memory (gated by LaunchDarkly enableHcp) */}
+                {hcpEnabled && (
+                    <button
+                        type="button"
+                        onClick={onOpenMemory}
+                        className="w-full flex items-center gap-3 px-3.5 py-3.5 text-left hover:bg-slate-50/70"
                     >
-                        <Brain className="w-5 h-5" aria-hidden="true" />
-                    </span>
-                    <span className="flex-1 min-w-0">
-                        <span className="block text-sm font-semibold text-slate-900">
-                            My Portable Memory
+                        <span
+                            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                            style={{ backgroundColor: '#e2f2ff', color: '#2386e7' }}
+                        >
+                            <Brain className="w-5 h-5" aria-hidden="true" />
                         </span>
-                        <span className="block text-xs text-slate-500">
-                            {memoryCount} {memoryCount === 1 ? 'memory' : 'memories'} across{' '}
-                            {areasWithMemoriesCount}{' '}
-                            {areasWithMemoriesCount === 1 ? 'area' : 'areas'}
+                        <span className="flex-1 min-w-0">
+                            <span className="block text-sm font-semibold text-slate-900">
+                                My Portable Memory
+                            </span>
+                            <span className="block text-xs text-slate-500">
+                                {memoryCount} {memoryCount === 1 ? 'memory' : 'memories'} across{' '}
+                                {areasWithMemoriesCount}{' '}
+                                {areasWithMemoriesCount === 1 ? 'area' : 'areas'}
+                            </span>
                         </span>
-                    </span>
-                    <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
-                </button>
+                        <ChevronRight
+                            className="w-4 h-4 text-slate-400 shrink-0"
+                            aria-hidden="true"
+                        />
+                    </button>
+                )}
 
                 {/* 3. Recent Activity */}
                 <button

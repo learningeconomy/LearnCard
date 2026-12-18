@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Brain, Clock, Eye, History, PenLine, Settings2, ShieldAlert } from 'lucide-react';
 
 import { AddReferralOutcomeButton } from '../../components/contract-requests/AddReferralOutcomeButton';
+import { ContractAudience } from '../../components/contract-requests/ContractAudience';
 import {
     PASSPORT_CATEGORIES,
     formatActivityTime,
@@ -108,6 +109,10 @@ export const AppDetailView: React.FC<AppDetailViewProps> = ({
                     <span>Edit permissions</span>
                 </button>
             </article>
+
+            {app.contract && (
+                <ContractAudience contract={app.contract.contract} testId="contract-shared-with" />
+            )}
 
             {errorMessage && (
                 <div

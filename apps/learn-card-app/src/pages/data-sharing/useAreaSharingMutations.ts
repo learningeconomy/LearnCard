@@ -12,9 +12,9 @@ import type { GrantAccessDetail } from './useAppPermissionsMutations';
 const DEFAULT_PURPOSES = [{ code: DEFAULT_PURPOSE_CODE, description: 'Personalize experience' }];
 
 /**
- * Direct-grant access after a memory read change. Write access survives even when
- * every read area is turned off: a combined read+write detail becomes a write-only
- * detail (same fallback as the app permissions editor).
+ * Direct-grant access after a memory read/write change. Preserves existing write actions per
+ * category so toggling read access never promotes read-only or newly readable categories to
+ * read+write, and keeps write access alive even when every read area is turned off.
  */
 export const nextDirectMemoryAccess = (params: {
     existingAccess: HcpGrant['access'];
@@ -24,31 +24,149 @@ export const nextDirectMemoryAccess = (params: {
     const { existingAccess, nextReadCategories, hasWrite } = params;
     const copyPurposes = (purposes: HcpGrant['access'][number]['purposes']) =>
         purposes.map(p => ({ code: p.code, description: p.description }));
-    const purposes = existingAccess[0]
+    const defaultPurposes = existingAccess[0]
         ? copyPurposes(existingAccess[0].purposes)
         : DEFAULT_PURPOSES;
-    const writeOnly = existingAccess.filter(
-        d => d.actions.includes('write') && !d.actions.includes('read')
-    );
+
+    const uniqueReads: string[] = [];
+    const readSet = new Set<string>();
+    for (const cat of nextReadCategories) {
+        if (!readSet.has(cat)) {
+            readSet.add(cat);
+            uniqueReads.push(cat);
+        }
+    }
+
+    if (!hasWrite) {
+        return uniqueReads.length > 0
+            ? [{ categories: uniqueReads, actions: ['read'], purposes: defaultPurposes }]
+            : [];
+    }
+
+    const existingWriteCats: string[] = [];
+    const existingWriteSet = new Set<string>();
+    const writePurposesByCat = new Map<string, GrantAccessDetail['purposes']>();
+    for (const detail of existingAccess) {
+        if (!detail.actions.includes('write')) continue;
+        const p = copyPurposes(detail.purposes);
+        for (const cat of detail.categories) {
+            if (!existingWriteSet.has(cat)) {
+                existingWriteSet.add(cat);
+                existingWriteCats.push(cat);
+                writePurposesByCat.set(cat, p);
+            }
+        }
+    }
+
+    // No prior write categories (e.g., user explicitly enabled write from 'off').
+    if (existingWriteCats.length === 0) {
+        if (uniqueReads.length > 0) {
+            return [
+                {
+                    categories: uniqueReads,
+                    actions: ['read', 'write'],
+                    purposes: defaultPurposes,
+                },
+            ];
+        }
+        return [
+            {
+                categories: [AREA_CATEGORY.howITalk],
+                actions: ['write'],
+                purposes: defaultPurposes,
+            },
+        ];
+    }
+
+    const bothCats = uniqueReads.filter(cat => existingWriteSet.has(cat));
+    const readOnlyCats = uniqueReads.filter(cat => !existingWriteSet.has(cat));
+    const writeOnlyCats = existingWriteCats.filter(cat => !readSet.has(cat));
 
     const next: GrantAccessDetail[] = [];
-    if (nextReadCategories.length > 0) {
+    if (bothCats.length > 0) {
         next.push({
-            categories: [...nextReadCategories],
-            actions: hasWrite ? ['read', 'write'] : ['read'],
-            purposes,
+            categories: bothCats,
+            actions: ['read', 'write'],
+            purposes: writePurposesByCat.get(bothCats[0]) ?? defaultPurposes,
         });
-    } else if (hasWrite && writeOnly.length === 0) {
-        next.push({ categories: [AREA_CATEGORY.howITalk], actions: ['write'], purposes });
     }
-    for (const d of writeOnly) {
+    if (readOnlyCats.length > 0) {
         next.push({
-            categories: [...d.categories],
+            categories: readOnlyCats,
+            actions: ['read'],
+            purposes: defaultPurposes,
+        });
+    }
+    if (writeOnlyCats.length > 0) {
+        next.push({
+            categories: writeOnlyCats,
             actions: ['write'],
-            purposes: copyPurposes(d.purposes),
+            purposes: writePurposesByCat.get(writeOnlyCats[0]) ?? defaultPurposes,
         });
     }
     return next;
+};
+
+/**
+ * Keeps non-OAuth contract HCP grants in sync with the person's updated ConsentFlow terms:
+ * - If no HCP categories remain, revokes active grants.
+ * - If active grants exist, re-issues them (preserving their expiry).
+ * - If no active grant remains (e.g. after disabling all areas previously), creates a fresh
+ *   contract grant from the contract's current offer and updated live terms.
+ */
+export const syncContractHcpGrants = async (params: {
+    wallet: Awaited<ReturnType<ReturnType<typeof useWallet>['initWallet']>>;
+    app: ConnectedApp;
+    record: NonNullable<ConnectedApp['contract']>;
+    chosenCats: readonly string[];
+}): Promise<void> => {
+    const { wallet, app, record, chosenCats } = params;
+    if (app.isOAuthClient) return;
+
+    const activeGrants = app.hcpGrants.filter(g => g.status === 'active');
+    if (chosenCats.length === 0) {
+        if (activeGrants.length === 0) return;
+        const hcp = await wallet.invoke.getHcpClient();
+        for (const grant of activeGrants) {
+            await hcp.grants.revoke.mutate({ grantId: grant.grantId });
+        }
+        return;
+    }
+
+    const hcp = await wallet.invoke.getHcpClient();
+    if (activeGrants.length > 0) {
+        for (const grant of activeGrants) {
+            await hcp.grants.create.mutate({
+                client: { id: grant.client.id, name: grant.client.name },
+                reissue: true,
+                source: {
+                    type: 'consentflow',
+                    contractUri: record.contract.uri,
+                    contractVersion:
+                        grant.source.type === 'consentflow' ? grant.source.contractVersion : 1,
+                    termsUri: record.uri,
+                },
+            });
+        }
+        return;
+    }
+
+    const offer = await hcp.grants.offer.query({ contractUri: record.contract.uri });
+    const priorClientIds = new Set(app.hcpGrants.map(g => g.client.id));
+    const matchedPrior =
+        priorClientIds.size > 0 ? offer.agents.filter(agent => priorClientIds.has(agent)) : [];
+    const targetAgents = matchedPrior.length > 0 ? matchedPrior : offer.agents;
+    for (const agent of targetAgents) {
+        await hcp.grants.create.mutate({
+            client: { id: agent, name: record.contract.name },
+            source: {
+                type: 'consentflow',
+                contractUri: record.contract.uri,
+                contractVersion: offer.version,
+                termsUri: record.uri,
+            },
+        });
+    }
 };
 
 const applyMemoryReadChange = async (params: {
@@ -77,31 +195,12 @@ const applyMemoryReadChange = async (params: {
             audienceVersion: audience.audienceVersion,
         });
 
-        // Re-issue non-OAuth contract HCP grants so the brain enforces the updated categories immediately.
-        if (!app.isOAuthClient && app.hcpGrants.length > 0) {
-            const hcp = await wallet.invoke.getHcpClient();
-            const chosenCats = nextTerms.hcp?.categories ?? [];
-            for (const grant of app.hcpGrants) {
-                if (grant.status !== 'active') continue;
-                if (chosenCats.length === 0) {
-                    await hcp.grants.revoke.mutate({ grantId: grant.grantId });
-                } else {
-                    await hcp.grants.create.mutate({
-                        client: { id: grant.client.id, name: grant.client.name },
-                        reissue: true,
-                        source: {
-                            type: 'consentflow',
-                            contractUri: record.contract.uri,
-                            contractVersion:
-                                grant.source.type === 'consentflow'
-                                    ? grant.source.contractVersion
-                                    : 1,
-                            termsUri: record.uri,
-                        },
-                    });
-                }
-            }
-        }
+        await syncContractHcpGrants({
+            wallet,
+            app,
+            record,
+            chosenCats: nextTerms.hcp?.categories ?? [],
+        });
         return;
     }
 
@@ -115,9 +214,13 @@ const applyMemoryReadChange = async (params: {
         }
 
         const template = activeGrants[0] ?? app.hcpGrants[0];
+        const existingAccess =
+            activeGrants.length > 0
+                ? (activeGrants.flatMap(g => g.access) as HcpGrant['access'])
+                : (template?.access ?? []);
         const nextCategories = [...nextAreas].map(id => AREA_CATEGORY[id]);
         const nextAccess = nextDirectMemoryAccess({
-            existingAccess: template?.access ?? [],
+            existingAccess,
             nextReadCategories: nextCategories,
             hasWrite: app.memoryWriteMode !== 'off',
         });

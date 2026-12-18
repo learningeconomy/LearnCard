@@ -24,6 +24,7 @@ type ActivityDetailDialogProps = {
     item: ActivityItem;
     apps: readonly ConnectedApp[];
     removedMemories: ReadonlyMap<string, RemovedMemorySnapshot>;
+    onMemoryRestored?: (entryId: string) => void;
     onClose: () => void;
     onOpenAppDetail: (appId: string) => void;
 };
@@ -75,6 +76,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
     item,
     apps,
     removedMemories,
+    onMemoryRestored,
     onClose,
     onOpenAppDetail,
 }) => {
@@ -87,6 +89,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
     const [editingAreaId, setEditingAreaId] = useState<AreaId | null>(null);
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [confirmRevoke, setConfirmRevoke] = useState(false);
+    const [confirmUndo, setConfirmUndo] = useState(false);
     const [busy, setBusy] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [successNote, setSuccessNote] = useState<string | null>(null);
@@ -175,6 +178,12 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         }
     };
 
+    const currentReadersForRemoved = removedSnapshot
+        ? apps.filter(
+              a => a.status === 'active' && a.memoryReadAreas.includes(removedSnapshot.areaId)
+          )
+        : [];
+
     const handleUndoRemoval = async () => {
         if (!removedSnapshot) return;
         setBusy(true);
@@ -183,6 +192,8 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
             await hcpChange.mutateAsync(
                 addEntryChange(AREA_CATEGORY[removedSnapshot.areaId], removedSnapshot.text)
             );
+            onMemoryRestored?.(removedSnapshot.entryId);
+            setConfirmUndo(false);
             onClose();
         } catch (err) {
             setErrorMessage(err instanceof Error ? err.message : 'Could not restore memory.');
@@ -438,21 +449,59 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
                         </div>
                     )}
 
-                    {/* Undo removal action for withdrawn memories in this session */}
+                    {/* Undo removal action for withdrawn memories in this session (confirms current readers) */}
                     {removedSnapshot && (
                         <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
                             <p className="text-xs text-slate-700">
                                 Removed from{' '}
                                 <strong>{memoryAreaMeta(removedSnapshot.areaId).title}</strong>.
                             </p>
-                            <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void handleUndoRemoval()}
-                                className="w-full rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-                            >
-                                Undo removal
-                            </button>
+                            {!confirmUndo ? (
+                                <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => setConfirmUndo(true)}
+                                    className="w-full rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                                >
+                                    Undo removal
+                                </button>
+                            ) : (
+                                <div className="space-y-2 pt-1 border-t border-slate-200">
+                                    <p className="text-xs text-slate-700 leading-relaxed">
+                                        {currentReadersForRemoved.length > 0 ? (
+                                            <>
+                                                Restoring this memory will share it with:{' '}
+                                                <strong>
+                                                    {currentReadersForRemoved
+                                                        .map(a => a.name)
+                                                        .join(', ')}
+                                                </strong>
+                                                .
+                                            </>
+                                        ) : (
+                                            'This area is currently private — no apps can read it.'
+                                        )}
+                                    </p>
+                                    <div className="flex gap-2">
+                                        <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => setConfirmUndo(false)}
+                                            className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => void handleUndoRemoval()}
+                                            className="flex-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                                        >
+                                            {busy ? 'Restoring…' : 'Confirm restore'}
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     )}
 

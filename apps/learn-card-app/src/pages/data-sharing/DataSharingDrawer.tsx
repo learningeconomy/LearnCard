@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
+import { useFlags } from 'launchdarkly-react-client-sdk';
 import {
     AllowConnectionRequestsEnum,
     ProfileVisibilityEnum,
@@ -8,6 +9,7 @@ import {
 import {
     ModalTypes,
     ToastTypeEnum,
+    getAiFeatureAgeGateState,
     switchedProfileStore,
     useAiFeatureGate,
     useAllContractRequestsForProfile,
@@ -20,6 +22,11 @@ import {
     useUpdatePreferences,
     useWallet,
 } from 'learn-card-base';
+import * as m from '../../paraglide/messages.js';
+import { useHcpEnabled } from '../hcp/useHcpEnabled';
+import { useContractRequestsEnabled } from '../../hooks/useContractRequestsEnabled';
+import { ContractRequest } from '../../components/contract-requests/ContractRequest';
+import { useReferralModal } from '../../components/contract-requests/ReferralModal';
 import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
 import { useHcpActivity, useHcpEntries, useHcpGrants } from 'learn-card-base/hcp/useHcp';
 
@@ -109,6 +116,35 @@ export type DataSharingDrawerProps = {
     onReviewPendingRequest?: (request: PendingRequest) => void;
 };
 
+export const resolveDrawerPrivacyGates = (params: {
+    profileType?: string | null;
+    dob?: string | null;
+    country?: string | null;
+    isServiceProfile?: boolean | null;
+    userType?: string | null;
+    shareMultipleEnabled?: boolean;
+}) => {
+    const ageGate = getAiFeatureAgeGateState({
+        profileType: params.profileType ?? undefined,
+        dob: params.dob ?? undefined,
+        country: params.country ?? undefined,
+    });
+    const isMinor = ageGate.isChildProfile || ageGate.isMinorByAge;
+    const shareFeatureEnabled = params.shareMultipleEnabled === true;
+    const showViewStats =
+        !isMinor ||
+        (params.isServiceProfile === true &&
+            params.userType !== 'child' &&
+            !ageGate.isChildProfile);
+    return {
+        ageGate,
+        isMinor,
+        shareFeatureEnabled,
+        showOwnerLinks: shareFeatureEnabled,
+        showViewStats,
+    };
+};
+
 export const DataSharingDrawer: React.FC<DataSharingDrawerProps> = ({
     initialRoute = { screen: 'home' },
     onClose,
@@ -118,6 +154,10 @@ export const DataSharingDrawer: React.FC<DataSharingDrawerProps> = ({
     renderActivityView,
     onReviewPendingRequest,
 }) => {
+    const flags = useFlags();
+    const hcpEnabled = useHcpEnabled();
+    const contractRequestsEnabled = useContractRequestsEnabled();
+    const openReferralModal = useReferralModal();
     const { newModal, closeModal } = useModal();
     const { presentToast } = useToast();
     const { initWallet } = useWallet();
@@ -125,16 +165,27 @@ export const DataSharingDrawer: React.FC<DataSharingDrawerProps> = ({
     const { currentLCNUser, refetch: refetchUser } = useGetCurrentLCNUser();
     const switchedDid = switchedProfileStore.use.switchedDid();
     const profileType = switchedProfileStore.use.profileType();
-    const isMinor = profileType === 'child';
+    const { isMinor, shareFeatureEnabled, showViewStats } = resolveDrawerPrivacyGates({
+        profileType,
+        // dob/country are on the profile record but missing from its declared type
+        // (same reason usePrivacyGate reads them via Reflect.get).
+        dob: Reflect.get(currentLCNUser ?? {}, 'dob') as string | undefined,
+        country: Reflect.get(currentLCNUser ?? {}, 'country') as string | undefined,
+        isServiceProfile: currentLCNUser?.isServiceProfile,
+        userType: currentLCNUser?.type,
+        shareMultipleEnabled: flags?.shareMultipleEnabled === true,
+    });
     const profileDid = switchedDid || currentLCNUser?.profileId || null;
 
-    // Real backend queries
-    const entriesQuery = useHcpEntries();
-    const activeGrantsQuery = useHcpGrants('active');
-    const expiredGrantsQuery = useHcpGrants('expired');
-    const activityQuery = useHcpActivity();
+    // Real backend queries (HCP queries gated by enableHcp; contract requests gated by feature/tenant flag)
+    const entriesQuery = useHcpEntries(hcpEnabled);
+    const activeGrantsQuery = useHcpGrants('active', hcpEnabled);
+    const expiredGrantsQuery = useHcpGrants('expired', hcpEnabled);
+    const activityQuery = useHcpActivity(hcpEnabled);
     const contractsQuery = useConsentedContracts();
-    const contractRequestsQuery = useAllContractRequestsForProfile(currentLCNUser?.profileId ?? '');
+    const contractRequestsQuery = useAllContractRequestsForProfile(
+        contractRequestsEnabled ? (currentLCNUser?.profileId ?? '') : ''
+    );
     const { data: preferences } = useGetPreferencesForDid();
     const { mutate: updatePreferences, isPending: preferencesSaving } = useUpdatePreferences();
     const { analyticsEnabled, isResolved: privacyResolved } = usePrivacyConsent();
@@ -189,8 +240,8 @@ export const DataSharingDrawer: React.FC<DataSharingDrawerProps> = ({
         [closeModal, newModal]
     );
     const sharedVm = useSharedLinks(
-        Boolean(currentLCNUser && !isMinor),
-        Boolean(currentLCNUser && !isMinor),
+        shareFeatureEnabled,
+        showViewStats,
         handlePreviewShare,
         handlePreviewSavedCollection,
         handleUpdateShare,
@@ -405,6 +456,16 @@ export const DataSharingDrawer: React.FC<DataSharingDrawerProps> = ({
                                     onReviewPendingRequest(req);
                                     return;
                                 }
+                                if (req.kind === 'invitation') {
+                                    openReferralModal(
+                                        <ContractRequest
+                                            contractUri={req.contractUri}
+                                            requestId={req.requestId}
+                                            details
+                                        />
+                                    );
+                                    return;
+                                }
                                 const match = activityItems.find(
                                     i => i.pendingRequest?.id === req.id
                                 );
@@ -435,6 +496,8 @@ export const DataSharingDrawer: React.FC<DataSharingDrawerProps> = ({
                                 onToggle: next => void handleAiToggle(next),
                             }}
                             isMinor={isMinor}
+                            hcpEnabled={hcpEnabled}
+                            contractRequestsEnabled={contractRequestsEnabled}
                             renderAppsAccordion={() =>
                                 renderAppsAccordion ? (
                                     renderAppsAccordion({
@@ -452,7 +515,7 @@ export const DataSharingDrawer: React.FC<DataSharingDrawerProps> = ({
                                 )
                             }
                         />
-                    ) : route.screen === 'memory' ? (
+                    ) : route.screen === 'memory' && hcpEnabled ? (
                         <PortableMemoryView
                             entries={entries}
                             apps={apps}
@@ -543,6 +606,16 @@ export const DataSharingDrawer: React.FC<DataSharingDrawerProps> = ({
                                 initialSource={route.initialSource}
                                 newlyViewedIds={newlyViewedIds}
                                 removedMemories={removedMemories}
+                                onMemoryRestored={entryId =>
+                                    setRemovedMemories(prev => {
+                                        const next = new Map(prev);
+                                        next.delete(entryId);
+                                        return next;
+                                    })
+                                }
+                                hasMoreActivity={Boolean(activityQuery.hasNextPage)}
+                                isLoadingMoreActivity={activityQuery.isFetchingNextPage}
+                                onLoadMoreActivity={() => void activityQuery.fetchNextPage()}
                                 onOpenAppDetail={appId => setRoute({ screen: 'app-detail', appId })}
                             />
                         )
@@ -578,7 +651,10 @@ export const DataSharingDrawer: React.FC<DataSharingDrawerProps> = ({
                                 />
                             )}
                             {route.subview === 'shared-links' && (
-                                <SharedLinksSection vm={sharedVm} showOwnerLinks={!isMinor} />
+                                <SharedLinksSection
+                                    vm={sharedVm}
+                                    showOwnerLinks={shareFeatureEnabled}
+                                />
                             )}
                             {route.subview === 'verifiers' && (
                                 <VerifierHistorySection
@@ -598,12 +674,17 @@ export const DataSharingDrawer: React.FC<DataSharingDrawerProps> = ({
                                     analyticsEnabled={analyticsEnabled}
                                     bugReportsEnabled={preferences?.bugReportsEnabled ?? !isMinor}
                                     disabled={isMinor || !privacyResolved || preferencesSaving}
-                                    onToggleAnalytics={enabled =>
-                                        updatePreferences({ analyticsEnabled: enabled })
+                                    lockedNote={
+                                        isMinor ? m['dataShareCenter.diagLockedNote']() : undefined
                                     }
-                                    onToggleBugReports={enabled =>
-                                        updatePreferences({ bugReportsEnabled: enabled })
-                                    }
+                                    onToggleAnalytics={enabled => {
+                                        if (isMinor || !privacyResolved) return;
+                                        updatePreferences({ analyticsEnabled: enabled });
+                                    }}
+                                    onToggleBugReports={enabled => {
+                                        if (isMinor || !privacyResolved) return;
+                                        updatePreferences({ bugReportsEnabled: enabled });
+                                    }}
                                 />
                             )}
                         </div>
@@ -625,6 +706,13 @@ export const DataSharingDrawer: React.FC<DataSharingDrawerProps> = ({
                     item={reviewingItem}
                     apps={apps}
                     removedMemories={removedMemories}
+                    onMemoryRestored={entryId =>
+                        setRemovedMemories(prev => {
+                            const next = new Map(prev);
+                            next.delete(entryId);
+                            return next;
+                        })
+                    }
                     onClose={() => setReviewingItem(null)}
                     onOpenAppDetail={appId => {
                         setReviewingItem(null);
