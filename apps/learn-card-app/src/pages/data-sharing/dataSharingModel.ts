@@ -736,7 +736,8 @@ export const buildConnectedApps = (params: {
         apps.push({
             id: clientDid,
             name,
-            purpose: activeOrLatest.access[0]?.purpose ?? 'Portable Memory connection',
+            purpose:
+                activeOrLatest.access[0]?.purposes[0]?.description ?? 'Portable Memory connection',
             group: classifyAppGroup(name),
             status: allExpired ? 'expired' : 'active',
             expiresAt,
@@ -932,7 +933,7 @@ export const buildPendingRequests = (params: {
             appId: writerDid || entry.id,
             appName,
             description: `Suggested a memory in ${areaTitleForCategory(category)}`,
-            timestamp: toMillis(entry.record.createdAt),
+            timestamp: toMillis(entry.record.provenance.recordedAt),
             direction: 'write',
             entry,
             areaId,

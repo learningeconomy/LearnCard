@@ -30,7 +30,12 @@ const makeGrant = (overrides: Partial<HcpGrant> = {}): HcpGrant =>
             {
                 categories: ['general_preferences', 'education_learner_profile'],
                 actions: ['read'],
-                purpose: 'Assist',
+                purposes: [
+                    {
+                        code: 'https://learncard.com/hcp/purposes/app-access',
+                        description: 'Assist',
+                    },
+                ],
             },
         ],
         scopes: [],
@@ -57,8 +62,6 @@ const makeEntry = (overrides: Partial<HcpEntry> = {}): HcpEntry =>
         record: {
             version: 1,
             status: 'active',
-            createdAt: '2026-12-16T12:00:00.000Z',
-            updatedAt: '2026-12-16T12:00:00.000Z',
             provenance: { source: 'did:key:claude' },
         },
         ...overrides,
@@ -226,13 +229,19 @@ describe('dataSharingModel', () => {
         const apps = buildConnectedApps({ contracts: [], grants: [makeGrant()] });
         const suggested = makeEntry({
             id: 'sug-1',
-            classification: { categories: ['coordination_context'] },
+            classification: { categories: ['coordination_context'], dimension: null },
             record: {
                 version: 1,
                 status: 'suggested',
-                createdAt: '2026-12-15T10:00:00.000Z',
-                updatedAt: '2026-12-15T10:00:00.000Z',
-                provenance: { source: 'did:key:claude' },
+                provenance: {
+                    assertedBy: { id: 'did:key:claude', assurance: 'authenticated' },
+                    assertedAt: '2026-12-15T10:00:00.000Z',
+                    source: 'did:key:claude',
+                    submittedByClient: { id: 'did:key:claude', name: 'Claude Code' },
+                    authorizedUnder: null,
+                    recordedByProvider: 'did:web:brain',
+                    recordedAt: '2026-12-15T10:00:00.000Z',
+                },
             },
         });
         const denied = makeEvent({

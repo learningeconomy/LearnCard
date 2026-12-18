@@ -635,7 +635,10 @@ export const DataSharingDrawer: React.FC<DataSharingDrawerProps> = ({
 
             {/* Pinned full-sidebar-width bottom footer with white pill-shaped Close button */}
             <footer
-                className="shrink-0 w-full border-t border-slate-200/80 bg-white/90 backdrop-blur-md px-[14px] pt-3 pb-[max(12px,env(safe-area-inset-bottom))]"
+                className="shrink-0 w-full border-t border-slate-200/80 bg-white/90 backdrop-blur-md px-[14px] pt-3"
+                style={{
+                    paddingBottom: 'max(12px, var(--ion-safe-area-bottom, 0px))',
+                }}
                 data-testid="data-sharing-close-footer"
             >
                 <div className="mx-auto w-full max-w-[402px]">

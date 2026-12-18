@@ -1,9 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ConsentFlowTerms } from '@learncard/types';
 import { switchedProfileStore, useWallet } from 'learn-card-base';
+import type { HcpGrant } from 'learn-card-base/hcp/useHcp';
 import { loadContractAudience } from 'learn-card-base/hooks/consentAudience';
 
 import { AREA_CATEGORY, type AreaId } from '../hcp/your-info/areas';
+import { toggleHcpCategory } from '../consentFlow/hcpTerms';
+import { DEFAULT_PURPOSE_CODE } from '../hcp/consentLink';
 import {
     PASSPORT_CATEGORIES,
     passportCategoryForContractKey,
@@ -127,6 +130,41 @@ export const buildUpdatedContractTerms = (
     };
 };
 
+export type GrantAccessDetail = {
+    categories: string[];
+    actions: ('read' | 'write')[];
+    purposes: { code: string; description: string }[];
+};
+
+const DEFAULT_PURPOSES = [{ code: DEFAULT_PURPOSE_CODE, description: 'Personalize experience' }];
+
+const copyAccess = (access: HcpGrant['access']): GrantAccessDetail[] =>
+    access.map(d => ({
+        categories: [...d.categories],
+        actions: [...d.actions],
+        purposes: d.purposes.map(p => ({ code: p.code, description: p.description })),
+    }));
+
+/**
+ * Adds read access to one category while keeping every existing access detail
+ * (write actions included). The category joins an existing read-only detail when
+ * there is one; otherwise it gets its own read-only detail so write is not widened.
+ */
+export const addReadCategoryPreservingAccess = (
+    access: HcpGrant['access'],
+    category: string
+): GrantAccessDetail[] => {
+    const next = copyAccess(access);
+    if (next.some(d => d.actions.includes('read') && d.categories.includes(category))) return next;
+    const readOnly = next.find(d => d.actions.includes('read') && !d.actions.includes('write'));
+    if (readOnly) {
+        readOnly.categories.push(category);
+        return next;
+    }
+    const purposes = next[0]?.purposes ?? DEFAULT_PURPOSES.map(p => ({ ...p }));
+    return [...next, { categories: [category], actions: ['read'], purposes }];
+};
+
 export const useAppPermissionsMutations = () => {
     const { initWallet } = useWallet();
     const queryClient = useQueryClient();
@@ -187,27 +225,27 @@ export const useAppPermissionsMutations = () => {
                 const hcp = await wallet.invoke.getHcpClient();
                 const activeGrants = app.hcpGrants.filter(g => g.status === 'active');
                 const template = activeGrants[0] ?? app.hcpGrants[0];
-                const purpose = template?.access[0]?.purpose ?? 'Personalize experience';
+                const purposes =
+                    template?.access[0]?.purposes.map(p => ({
+                        code: p.code,
+                        description: p.description,
+                    })) ?? DEFAULT_PURPOSES;
 
                 const readCats = draft.memoryReadAreas.map(id => AREA_CATEGORY[id]);
                 const hasWrite = draft.memoryWriteMode !== 'off';
-                const access: {
-                    categories: string[];
-                    actions: ('read' | 'write')[];
-                    purpose: string;
-                }[] = [];
+                const access: GrantAccessDetail[] = [];
 
                 if (readCats.length > 0) {
                     access.push({
                         categories: readCats,
                         actions: hasWrite ? ['read', 'write'] : ['read'],
-                        purpose,
+                        purposes,
                     });
                 } else if (hasWrite) {
                     access.push({
                         categories: [AREA_CATEGORY.howITalk],
                         actions: ['write'],
-                        purpose,
+                        purposes,
                     });
                 }
 
@@ -256,30 +294,74 @@ export const useAppPermissionsMutations = () => {
             app?: ConnectedApp;
         }) => {
             const wallet = await initWallet();
+            const app = input.app;
+
+            // Contract-backed apps: widen the person's contract terms, then re-issue the
+            // contract grant so the brain enforces the new category. Never replace a
+            // contract grant with a direct one.
+            if (app?.contract) {
+                const record = app.contract;
+                const nextTerms = toggleHcpCategory(
+                    record.terms,
+                    record.contract.contract,
+                    input.category,
+                    true
+                );
+                const audience = await loadContractAudience(wallet, record.contract.uri);
+                await wallet.invoke.updateContractTerms(record.uri, {
+                    terms: nextTerms,
+                    audienceVersion: audience.audienceVersion,
+                });
+
+                if (!app.isOAuthClient) {
+                    const hcp = await wallet.invoke.getHcpClient();
+                    for (const grant of app.hcpGrants) {
+                        if (grant.status !== 'active') continue;
+                        await hcp.grants.create.mutate({
+                            client: { id: grant.client.id, name: grant.client.name },
+                            reissue: true,
+                            source: {
+                                type: 'consentflow',
+                                contractUri: record.contract.uri,
+                                contractVersion:
+                                    grant.source.type === 'consentflow'
+                                        ? grant.source.contractVersion
+                                        : 1,
+                                termsUri: record.uri,
+                            },
+                        });
+                    }
+                }
+                return;
+            }
+
+            // Direct grants: re-create with the added read category, preserving the
+            // existing write actions, canWrite, grant type and expiry.
             const hcp = await wallet.invoke.getHcpClient();
-            const existing = input.app?.hcpGrants.find(g => g.status === 'active');
-            const currentCats = new Set<string>(
-                existing?.access.flatMap(
-                    (d: { actions: readonly string[]; categories: readonly string[] }) =>
-                        d.actions.includes('read') ? d.categories : []
-                ) ?? []
-            );
-            currentCats.add(input.category);
+            const activeGrants = app?.hcpGrants.filter(g => g.status === 'active') ?? [];
+            const existing = activeGrants[0];
+            const access = existing
+                ? addReadCategoryPreservingAccess(existing.access, input.category)
+                : [
+                      {
+                          categories: [input.category],
+                          actions: ['read' as const],
+                          purposes: DEFAULT_PURPOSES,
+                      },
+                  ];
 
             await hcp.grants.create.mutate({
                 client: { id: input.clientDid, name: input.clientName },
-                access: [
-                    {
-                        categories: [...currentCats],
-                        actions: ['read'],
-                        purpose: existing?.access[0]?.purpose ?? 'Respond to your request',
-                    },
-                ],
+                access,
                 grantType: existing?.grantType ?? 'temporary',
+                ...(existing?.grantType === 'temporary' && existing.expiresAt
+                    ? { expiresAt: existing.expiresAt }
+                    : {}),
+                ...(existing ? { canWrite: existing.canWrite } : {}),
                 source: { type: 'direct' },
             });
-            if (existing) {
-                await hcp.grants.revoke.mutate({ grantId: existing.grantId });
+            for (const grant of activeGrants) {
+                await hcp.grants.revoke.mutate({ grantId: grant.grantId });
             }
         },
         onSuccess: invalidateAll,

@@ -429,6 +429,8 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
                                 <button
                                     key={opt.value}
                                     type="button"
+                                    aria-pressed={selected}
+                                    aria-label={opt.label + '. ' + opt.hint}
                                     disabled={app.isOAuthClient}
                                     onClick={() =>
                                         setDraft(prev => ({ ...prev, duration: opt.value }))

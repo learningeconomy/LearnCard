@@ -22,6 +22,12 @@ vi.mock('../../components/main-header/ProfileAlertsIsland', () => ({ default: ()
 // MoreAppTile pulls in the full app-launch/consent-flow chain; stub it out (the
 // landing test only cares about layout + shortcut wiring, not launch behavior).
 vi.mock('./MoreAppTile', () => ({ default: () => null }));
+const openDataSharingDrawer = vi.fn();
+// The real hook pulls in the Data Sharing drawer and its wallet/contract chain,
+// which the partial learn-card-base mock below does not provide.
+vi.mock('../data-sharing/useOpenDataSharingDrawer', () => ({
+    useOpenDataSharingDrawer: () => openDataSharingDrawer,
+}));
 vi.mock('./useMoreApps', () => ({
     default: () => ({ apps: [], isSuggested: true, isLoading: false }),
 }));
@@ -76,5 +82,17 @@ describe('MyAppsLanding', () => {
         browseMore.click();
 
         expect(push).toHaveBeenCalledWith('/launchpad/browse?tab=All');
+    });
+});
+
+describe('MyAppsLanding Data Sharing tile', () => {
+    it('opens the Data Sharing drawer instead of navigating to /privacy-and-data', async () => {
+        const { default: userEvent } = await import('@testing-library/user-event');
+        openDataSharingDrawer.mockClear();
+        push.mockClear();
+        renderPage();
+        await userEvent.click(screen.getByLabelText('Data Sharing'));
+        expect(openDataSharingDrawer).toHaveBeenCalledTimes(1);
+        expect(push).not.toHaveBeenCalledWith('/privacy-and-data');
     });
 });

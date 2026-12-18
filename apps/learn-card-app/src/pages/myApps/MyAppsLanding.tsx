@@ -86,7 +86,13 @@ const MyAppsLanding: React.FC = () => {
         if (hasDeepLink) navigate(`/launchpad/browse${search}`, { replace: true });
     }, [hasDeepLink, search, navigate]);
 
-    const helpers = useMemo(() => ({ push: (path: string) => navigate(path) }), [navigate]);
+    const helpers = useMemo(
+        () => ({
+            push: (path: string) => navigate(path),
+            openDataSharing: openDataSharingDrawer,
+        }),
+        [navigate, openDataSharingDrawer]
+    );
 
     const query = searchInput.trim().toLowerCase();
     const isSearching = query.length > 0;

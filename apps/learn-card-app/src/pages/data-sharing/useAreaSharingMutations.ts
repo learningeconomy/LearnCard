@@ -1,10 +1,55 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { switchedProfileStore, useWallet } from 'learn-card-base';
+import type { HcpGrant } from 'learn-card-base/hcp/useHcp';
 
 import { AREA_CATEGORY, type AreaId } from '../hcp/your-info/areas';
+import { DEFAULT_PURPOSE_CODE } from '../hcp/consentLink';
 import { toggleHcpCategory } from '../consentFlow/hcpTerms';
 import { loadContractAudience } from 'learn-card-base/hooks/consentAudience';
 import type { ConnectedApp, UniversalSharingUpdate } from './dataSharingModel';
+import type { GrantAccessDetail } from './useAppPermissionsMutations';
+
+const DEFAULT_PURPOSES = [{ code: DEFAULT_PURPOSE_CODE, description: 'Personalize experience' }];
+
+/**
+ * Direct-grant access after a memory read change. Write access survives even when
+ * every read area is turned off: a combined read+write detail becomes a write-only
+ * detail (same fallback as the app permissions editor).
+ */
+export const nextDirectMemoryAccess = (params: {
+    existingAccess: HcpGrant['access'];
+    nextReadCategories: readonly string[];
+    hasWrite: boolean;
+}): GrantAccessDetail[] => {
+    const { existingAccess, nextReadCategories, hasWrite } = params;
+    const copyPurposes = (purposes: HcpGrant['access'][number]['purposes']) =>
+        purposes.map(p => ({ code: p.code, description: p.description }));
+    const purposes = existingAccess[0]
+        ? copyPurposes(existingAccess[0].purposes)
+        : DEFAULT_PURPOSES;
+    const writeOnly = existingAccess.filter(
+        d => d.actions.includes('write') && !d.actions.includes('read')
+    );
+
+    const next: GrantAccessDetail[] = [];
+    if (nextReadCategories.length > 0) {
+        next.push({
+            categories: [...nextReadCategories],
+            actions: hasWrite ? ['read', 'write'] : ['read'],
+            purposes,
+        });
+    } else if (hasWrite && writeOnly.length === 0) {
+        next.push({ categories: [AREA_CATEGORY.howITalk], actions: ['write'], purposes });
+    }
+    for (const d of writeOnly) {
+        next.push({
+            categories: [...d.categories],
+            actions: ['write'],
+            purposes: copyPurposes(d.purposes),
+        });
+    }
+    return next;
+};
 
 const applyMemoryReadChange = async (params: {
     wallet: Awaited<ReturnType<ReturnType<typeof useWallet>['initWallet']>>;
@@ -70,36 +115,17 @@ const applyMemoryReadChange = async (params: {
         }
 
         const template = activeGrants[0] ?? app.hcpGrants[0];
-        const purpose = template?.access[0]?.purpose ?? 'Personalize experience';
-        const writeDetails =
-            template?.access.filter(
-                (d: { actions: readonly string[] }) =>
-                    d.actions.includes('write') && !d.actions.includes('read')
-            ) ?? [];
-        const hasWrite = app.memoryWriteMode !== 'off';
-
         const nextCategories = [...nextAreas].map(id => AREA_CATEGORY[id]);
-        const nextAccess = [
-            ...(nextCategories.length > 0
-                ? [
-                      {
-                          categories: nextCategories,
-                          actions: hasWrite ? (['read', 'write'] as const) : (['read'] as const),
-                          purpose,
-                      },
-                  ]
-                : []),
-            ...writeDetails,
-        ];
+        const nextAccess = nextDirectMemoryAccess({
+            existingAccess: template?.access ?? [],
+            nextReadCategories: nextCategories,
+            hasWrite: app.memoryWriteMode !== 'off',
+        });
 
         if (nextAccess.length > 0) {
             await hcp.grants.create.mutate({
                 client: { id: app.directClientDid, name: app.name },
-                access: nextAccess.map(d => ({
-                    categories: [...d.categories],
-                    actions: [...d.actions],
-                    purpose: d.purpose,
-                })),
+                access: nextAccess,
                 grantType: template?.grantType ?? 'temporary',
                 ...(template?.grantType === 'temporary' && template.expiresAt
                     ? { expiresAt: template.expiresAt }
