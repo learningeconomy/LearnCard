@@ -4,11 +4,15 @@ import fs from 'fs/promises';
 import esbuild from 'esbuild';
 import { NodeResolvePlugin } from '@esbuild-plugins/node-resolve';
 
-
 const nodeResolveExternal = NodeResolvePlugin({
     extensions: ['.ts', '.js', '.tsx', '.jsx', '.cjs', '.mjs'],
     onResolved: resolved => {
-        if (resolved.includes('node_modules')) {
+        // @learncard/types is a declared dependency, but as a workspace symlink it resolves outside
+        // node_modules and got inlined, giving consumers a second copy of every types zod schema.
+        if (
+            resolved.includes('node_modules') ||
+            resolved.includes(`${path.sep}learn-card-types${path.sep}`)
+        ) {
             return {
                 external: true,
             };

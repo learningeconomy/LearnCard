@@ -178,10 +178,16 @@ const createResponseHandler = (): {
 export const createOpenApiAwsLambdaHandler = <TRouter extends OpenApiRouter>(
     opts: CreateOpenApiAwsLambdaHandlerOptions<TRouter>
 ) => {
-    const openApiHttpHandler = createOpenApiNodeHttpHandler({
-        ...opts,
-        maxBodySize: undefined, // AWS Lambda handles body size limits
-    });
+    // Built on the first request, not at import: lambdaApp creates this handler for every
+    // function, and creating it walks every procedure (and, without NODE_ENV=production,
+    // generates the whole OpenAPI document to validate the router).
+    let openApiHttpHandler:
+        ((req: IncomingMessage, res: ServerResponse) => Promise<void>) | undefined;
+    const getOpenApiHttpHandler = () =>
+        (openApiHttpHandler ??= createOpenApiNodeHttpHandler({
+            ...opts,
+            maxBodySize: undefined, // AWS Lambda handles body size limits
+        }));
 
     return async (
         event: AWSAPIGatewayEvent,
@@ -192,7 +198,7 @@ export const createOpenApiAwsLambdaHandler = <TRouter extends OpenApiRouter>(
             const { res, promise } = createResponseHandler();
 
             // Execute the handler
-            await openApiHttpHandler(req, res);
+            await getOpenApiHttpHandler()(req, res);
 
             return await promise;
         } catch (cause) {

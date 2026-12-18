@@ -125,7 +125,6 @@
         "sift": "^17.1.4",
         "trpc-to-openapi": "^3.1.0",
         "tsc-alias": "^1.9.12",
-        "twilio": "^5.7.1",
         "undici": "^6",
         "tweetnacl": "^1.0.3",
         "uuid": "^14.0.3",

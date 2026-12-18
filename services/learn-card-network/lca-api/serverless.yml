@@ -160,6 +160,9 @@ provider:
             allowedOrigins: '*'
             allowedHeaders: '*'
             allowedMethods: '*'
+            # Let browsers reuse a preflight instead of repeating it before each request
+            # (Chrome caps this at 2 hours, Firefox at 24).
+            maxAge: 86400
 
 functions:
     trpc:
@@ -173,7 +176,11 @@ functions:
             subnetIds:
                 - Ref: PrivateSubnetA
         events:
-            - httpApi: ANY /trpc/{trpc+}
+            # Explicit methods, not ANY: an ANY route also matches OPTIONS, which sends every
+            # CORS preflight to Lambda (and through a cold start). Without an OPTIONS route,
+            # API Gateway answers preflights itself from provider.httpApi.cors.
+            - httpApi: GET /trpc/{trpc+}
+            - httpApi: POST /trpc/{trpc+}
 
     api:
         handler: lambda.openApiHandler
@@ -186,7 +193,12 @@ functions:
             subnetIds:
                 - Ref: PrivateSubnetA
         events:
-            - httpApi: ANY /api/{trpc+}
+            # Explicit methods so API Gateway answers CORS preflights (see trpc above).
+            - httpApi: GET /api/{trpc+}
+            - httpApi: POST /api/{trpc+}
+            - httpApi: PUT /api/{trpc+}
+            - httpApi: PATCH /api/{trpc+}
+            - httpApi: DELETE /api/{trpc+}
 
     didWeb:
         handler: lambda.didWebHandler
