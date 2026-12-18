@@ -37,7 +37,7 @@
         "vite": "^8.3.8",
         "@tailwindcss/vite": "^4.3.5",
         "tailwindcss": "^4.0.6",
-        "@types/react": "^19.3.3",
+        "@types/react": "^19.3.4",
         "@types/react-dom": "^19.3.0",
         "react-test-renderer": "19.3.1",
         "@types/react-test-renderer": "^19.3.1"

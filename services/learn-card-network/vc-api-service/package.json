@@ -19,7 +19,7 @@
     "author": "Learning Economy Foundation (www.learningeconomy.io)",
     "license": "MIT",
     "devDependencies": {
-        "@types/aws-lambda": "^8.10.164",
+        "@types/aws-lambda": "^8.10.165",
         "@types/cors": "^2.8.13",
         "@types/express": "^4.17.15",
         "@types/node": "^24.0.0",
