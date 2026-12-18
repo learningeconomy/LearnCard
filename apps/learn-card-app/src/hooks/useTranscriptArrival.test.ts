@@ -283,7 +283,7 @@ describe('isMatchingTranscript', () => {
         await expect(match({ vc: undated as unknown as VC })).resolves.toBe(true);
     });
 
-    describe('when the device clock is behind the issuer', () => {
+    describe('when the credential is not valid yet', () => {
         const NOW = new Date('2024-01-02T00:00:00.000Z');
         const evaluate = (vc: VC) =>
             evaluateTranscriptCandidate({
@@ -309,13 +309,22 @@ describe('isMatchingTranscript', () => {
             vi.useRealTimers();
         });
 
-        it('retries (does not reject) a credential that becomes valid within the skew', async () => {
+        it('matches a credential that becomes valid in a few seconds', async () => {
             const vc = { ...VALID_VC, validFrom: '2024-01-02T00:00:03.000Z' } as unknown as VC;
-            await expect(evaluate(vc)).resolves.toBe('retry');
+            await expect(evaluate(vc)).resolves.toBe('match');
         });
 
-        it('rejects a credential that is not valid until well in the future', async () => {
-            const vc = { ...VALID_VC, validFrom: '2024-01-03T00:00:00.000Z' } as unknown as VC;
+        it('matches a credential whose start date is months away', async () => {
+            const vc = { ...VALID_VC, validFrom: '2024-07-01T00:00:00.000Z' } as unknown as VC;
+            await expect(evaluate(vc)).resolves.toBe('match');
+        });
+
+        it('still rejects a not-yet-valid credential that fails another check', async () => {
+            const vc = {
+                ...VALID_VC,
+                validFrom: '2024-07-01T00:00:00.000Z',
+                credentialSubject: { id: 'did:key:someone-else' },
+            } as unknown as VC;
             await expect(evaluate(vc)).resolves.toBe('reject');
         });
 
@@ -795,22 +804,19 @@ describe('useTranscriptArrival', () => {
         mocks.pushHandler?.({ type: LCNNotificationTypeEnumValidator.enum.CREDENTIAL_RECEIVED });
         expect(mocks.incomingCredentials.refetch).toHaveBeenCalledTimes(1);
     });
-    it('re-reads a "not valid yet" candidate on a later tick instead of caching a rejection', async () => {
+    it('auto-accepts a transcript whose start date is still in the future', async () => {
         mocks.incomingCredentials.data = [
             { uri: 'u1', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
         ];
-        const soon = new Date(Date.now() + 3_000).toISOString();
-        mocks.wallet.read.get.mockResolvedValue({ ...VALID_VC, validFrom: soon });
-        mocks.wallet.invoke.verifyCredential.mockResolvedValueOnce({
+        const later = new Date(Date.now() + 180 * 24 * 60 * 60_000).toISOString();
+        mocks.wallet.read.get.mockResolvedValue({ ...VALID_VC, validFrom: later });
+        mocks.wallet.invoke.verifyCredential.mockResolvedValue({
             warnings: [],
             errors: ['expiration error: Credential is not valid yet'],
         });
 
         renderHook(() => useTranscriptArrival(activeParams));
         await vi.advanceTimersByTimeAsync(0);
-        expect(mocks.claimIncomingCredential).not.toHaveBeenCalled();
-
-        await vi.advanceTimersByTimeAsync(5_000);
         expect(mocks.claimIncomingCredential).toHaveBeenCalledTimes(1);
         expect(mocks.wallet.invoke.transcriptsMarkReceived).toHaveBeenCalledWith({
             requestId: 'req-1',

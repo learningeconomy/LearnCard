@@ -656,7 +656,7 @@ export const verifyCredentialTree = async (
             node.proof === 'invalid' ||
             node.lifecycle === 'revoked' ||
             node.lifecycle === 'suspended' ||
-            node.validity ||
+            node.validity === 'expired' ||
             (!isClr && node.errors.length > 0)
         )
             return 'failed';

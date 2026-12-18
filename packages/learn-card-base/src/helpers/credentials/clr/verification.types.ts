@@ -23,6 +23,11 @@ export interface ClrCredentialVerification {
     proof: ClrProofState;
     lifecycle: ClrLifecycleState;
     validity?: 'expired' | 'not-yet-valid';
+    /**
+     * When a not-yet-valid credential becomes valid (`validFrom`, else `issuanceDate`). A
+     * future start date is shown as a neutral note, never as a failure.
+     */
+    validFrom?: string;
     binding: ClrSubjectBinding;
     checks: string[];
     warnings: string[];
