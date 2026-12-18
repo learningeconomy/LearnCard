@@ -1,6 +1,7 @@
 import { mkdir, readFile, readdir, writeFile, appendFile } from 'node:fs/promises';
 import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { classifyVerificationBuildFailure } from './verification-build-failure.mjs';
 
 // Deliberately do not copy errors, observations, paths, URLs, actor metadata or raw reports.
 const [directory, outputDirectory] = process.argv.slice(2);
@@ -64,6 +65,73 @@ const featureDuration = result => {
     const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
     if (!iso.test(result?.startedAt) || !iso.test(result?.finishedAt)) return null;
     return duration(Date.parse(result.finishedAt) - Date.parse(result.startedAt));
+};
+const messageNavigationSteps = new Set([
+    'message-listing-setup',
+    'message-partner-app-ready',
+    'message-partner-seed',
+    'message-sign-in',
+    'message-check-installation',
+    'message-open-preview',
+    'message-open-debug-panel',
+    'message-debug-panel-visible',
+    'message-debug-toggle-click',
+    'message-select-debug-messages',
+    'message-expand-debug-preview',
+    'message-preview-action',
+    'message-install-and-open',
+    'message-back-skips-listing',
+    'message-installed-launch-after-reload',
+    'unknown-message-route-returns-home',
+    'unknown-message-goto',
+    'unknown-message-redirect',
+    'unknown-message-dialog-count',
+    'unknown-message-route-home',
+    'unknown-message-route-login',
+    'unknown-message-route-message',
+    'unknown-message-route-other',
+    'unknown-message-dialog-none',
+    'unknown-message-dialog-matched',
+    'unknown-message-dialog-excluded',
+    'tour-navigates-and-highlights',
+    'tour-preview',
+    'tour-first-heading',
+    'tour-next-click',
+    'tour-launchpad-url',
+    'tour-second-heading',
+    'tour-opens-final-control',
+]);
+const failedOperation = error =>
+    typeof error === 'string'
+        ? (['page.goto', 'page.reload', 'page.goBack', 'locator.click', 'locator.fill'].find(
+              operation =>
+                  error.startsWith(`TimeoutError: ${operation}:`) ||
+                  error.startsWith(`Error: ${operation}:`)
+          ) ?? 'other')
+        : 'other';
+const readMessageNavigation = async path => {
+    let actions;
+    try {
+        actions = JSON.parse(await readFile(path, 'utf8'));
+    } catch (error) {
+        if (error.code === 'ENOENT' || error instanceof SyntaxError) return [];
+        throw error;
+    }
+    if (!Array.isArray(actions)) return [];
+    return actions.flatMap(action =>
+        messageNavigationSteps.has(action?.label)
+            ? [
+                  {
+                      step: action.label,
+                      status: statuses.includes(action.status) ? action.status : 'unknown',
+                      durationMs: featureDuration(action),
+                      ...(action.status === 'failed'
+                          ? { failedOperation: failedOperation(action.error) }
+                          : {}),
+                  },
+              ]
+            : []
+    );
 };
 const readTimings = async path => {
     let records;
@@ -251,7 +319,15 @@ const commandTimings = async folder => {
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
         if (!entry.isDirectory()) continue;
         const timings = await readTimings(join(directory, folder, entry.name, 'timings.json'));
-        if (timings.length) commands.push({ timings });
+        const messageNavigation =
+            folder === 'scripts'
+                ? await readMessageNavigation(join(directory, folder, entry.name, 'actions.json'))
+                : [];
+        if (timings.length || messageNavigation.length)
+            commands.push({
+                timings,
+                ...(messageNavigation.length ? { messageNavigation } : {}),
+            });
     }
     return commands;
 };
@@ -272,11 +348,25 @@ const sequenceOutcome =
     ['failure', 'cancelled', 'unknown', 'skipped', 'success'].find(value =>
         suppliedOutcomes.includes(value)
     ) ?? 'unknown';
+const startupTimings = await readTimings(join(directory, 'startup-timings.json'));
+const buildFailure = startupTimings.some(
+    timing => timing.phase === 'build' && timing.status === 'failed'
+)
+    ? {
+          buildLog: await classifyVerificationBuildFailure(join(directory, 'build.log')),
+          startupLog: process.env.PRIVATE_LOG_DIR
+              ? await classifyVerificationBuildFailure(
+                    join(process.env.PRIVATE_LOG_DIR, 'startup.log')
+                )
+              : { status: 'unavailable', categories: [] },
+      }
+    : null;
 const summary = {
     run: sequenceOutcome,
     commandOutcomes,
     teardown: outcome(process.env.TEARDOWN_OUTCOME),
-    startupTimings: await readTimings(join(directory, 'startup-timings.json')),
+    startupTimings,
+    buildFailure,
     startupFailure: await readStartupFailure(join(directory, 'startup-failure.json')),
     readinessProbes: await readReadinessProbes(join(directory, 'readiness.json')),
     warmupTimings: await readWarmupTimings(join(directory, 'warmup-timings.json')),
@@ -330,7 +420,7 @@ const lines = [
     '',
     `Verification command sequence: **${summary.run}**. Teardown step: **${summary.teardown}**.`,
     '',
-    'Only allowlisted statuses, coverage counts and numeric durations are retained; raw authentication evidence is not uploaded.',
+    'Only allowlisted step/operation names, statuses, coverage counts and numeric durations are retained; raw authentication evidence is not uploaded.',
     '',
     'Command totals and bootstrap totals include their nested subphases; do not add them together. GitHub step durations also include CLI loading. Dependency installation and preliminary checks are outside these command timings; use the full workflow duration as the overall baseline.',
     '',
@@ -353,6 +443,24 @@ if (summary.startupFailure) {
             lines.push(`| ${value.service} | ${value.status} | ${value.health} |`);
         lines.push('');
     }
+}
+if (summary.buildFailure) {
+    lines.push(
+        '## Build failure clues',
+        '',
+        'Fixed log signature matches are diagnostic clues, not a determination of the cause.',
+        '',
+        '| Source | Status | Clues |',
+        '| --- | --- | --- |',
+        ...[
+            ['Build log', summary.buildFailure.buildLog],
+            ['Startup log', summary.buildFailure.startupLog],
+        ].map(
+            ([source, result]) =>
+                `| ${source} | ${result.status} | ${result.categories.join(', ') || '—'} |`
+        ),
+        ''
+    );
 }
 if (summary.startupTimings.length) {
     lines.push('## Service startup breakdown', '');
@@ -381,6 +489,17 @@ for (const [label, commands] of [
     for (const [index, command] of commands.entries()) {
         lines.push(`## ${label} ${index + 1}`, '');
         timingTable(command.timings);
+        if (command.messageNavigation?.length) {
+            lines.push(
+                '| Message navigation step | Status | Duration | Failed operation |',
+                '| --- | --- | --- | --- |'
+            );
+            for (const step of command.messageNavigation)
+                lines.push(
+                    `| ${step.step} | ${step.status} | ${formatDuration(step.durationMs)} | ${step.failedOperation ?? '—'} |`
+                );
+            lines.push('');
+        }
     }
 }
 for (const [index, report] of summary.reports.entries()) {

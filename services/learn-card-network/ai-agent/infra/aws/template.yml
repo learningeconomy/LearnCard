@@ -49,7 +49,6 @@ Parameters:
         Type: AWS::Route53::HostedZone::Id
     Hostname:
         Type: String
-        Default: ''
     ListenerRulePriority:
         Type: Number
         Default: 100

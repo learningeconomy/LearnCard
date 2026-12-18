@@ -134,6 +134,7 @@ const notification = {
     },
     to: { did: 'did:user' },
     data: { vcUris: [CRED_URI] },
+    sent: '2026-01-01T00:00:05.000Z',
     read: false,
     archived: false,
 } as unknown as NotificationType;
@@ -209,6 +210,7 @@ describe('NotificationBoostCard claim deep link', () => {
             expectedIssuerDid: ISSUER_DID,
             userDid: 'did:user',
             requestedAt: outstanding.latest.requestedAt,
+            sentAt: '2026-01-01T00:00:05.000Z',
             expectedRequestId: 'req-1',
             wallet: mocks.wallet,
         });
@@ -385,5 +387,24 @@ describe('NotificationBoostCard claim deep link', () => {
             await vi.advanceTimersByTimeAsync(5_000);
         });
         expect(mocks.newModal).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('NotificationBoostCard title', () => {
+    it("keeps the sender name's own capitalization (only the first letter is raised)", async () => {
+        mocks.query = new URLSearchParams();
+        const named = {
+            ...notification,
+            message: {
+                title: 'Credential Received',
+                body: 'South Carolina Transcript Issuer has sent you a credential',
+            },
+        } as unknown as NotificationType;
+
+        const view = render(<NotificationBoostCard notification={named} />);
+
+        expect(
+            await view.findByText('South Carolina Transcript Issuer has sent you a credential')
+        ).toBeTruthy();
     });
 });

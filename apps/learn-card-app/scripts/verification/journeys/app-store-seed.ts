@@ -201,70 +201,74 @@ process.on('SIGINT', stop);
         stackDirectory
     );
     try {
-        await awaitApp(app, appOrigin);
+        await context.step(null, 'message-partner-app-ready', () => awaitApp(app, appOrigin));
         const suffix = randomUUID().slice(0, 12);
         const slug = `lc-verify-${suffix}`;
         const displayName = name ?? `LC Verify ${context.runId} ${suffix}`;
         const seedLog = resolve(context.artifactsDir, 'app-store-seed.log');
-        const seed = await startChild(
-            'bun',
-            [
-                '--no-env-file',
-                'run',
-                resolve(
-                    REPO_ROOT,
-                    'services/learn-card-network/brain-service/scripts/seed-dev-app.ts'
-                ),
-                '--app-url',
-                appOrigin,
-                '--app-name',
-                displayName,
-                '--slug',
-                slug,
-                '--profile',
-                slug,
-                '--app-image',
-                `${appOrigin}/favicon.svg`,
-                '--permissions',
-                'request_identity',
-                '--launch-type',
-                'EMBEDDED_IFRAME',
-                '--promotion',
-                'STANDARD',
-                '--sa-endpoint',
-                new URL('/api', stack.lcaApi).href,
-            ],
-            privateEnvDir,
-            {
-                NODE_ENV: 'development',
-                PATH: process.env.PATH,
-                HOME: privateEnvDir,
-                NEO4J_URI: `bolt://${new URL(stack.brain).hostname}:${stack.ports.neo4j}`,
-                NEO4J_USERNAME: 'neo4j',
-                NEO4J_PASSWORD: 'this-is-the-password',
-                MONGO_URI: `mongodb://${new URL(stack.cloud).hostname}:${stack.ports.mongo}/?replicaSet=rs0&directConnection=true`,
-                MONGO_DB_NAME: 'lca-api',
-                DOMAIN_NAME: encodeURIComponent(new URL(stack.brain).host),
-            },
-            seedLog,
-            stackDirectory
-        );
-        try {
-            const result = await Promise.race([
-                seed.exited,
-                delay(90_000, undefined, { ref: false }).then(() => {
-                    throw new Error('App-store seed timed out; inspect app-store-seed.log');
-                }),
-            ]);
-            if (result.error || result.code !== 0) {
-                throw (
-                    result.error ??
-                    new Error(`App-store seed exited (${result.code}); inspect app-store-seed.log`)
-                );
+        await context.step(null, 'message-partner-seed', async () => {
+            const seed = await startChild(
+                'bun',
+                [
+                    '--no-env-file',
+                    'run',
+                    resolve(
+                        REPO_ROOT,
+                        'services/learn-card-network/brain-service/scripts/seed-dev-app.ts'
+                    ),
+                    '--app-url',
+                    appOrigin,
+                    '--app-name',
+                    displayName,
+                    '--slug',
+                    slug,
+                    '--profile',
+                    slug,
+                    '--app-image',
+                    `${appOrigin}/favicon.svg`,
+                    '--permissions',
+                    'request_identity',
+                    '--launch-type',
+                    'EMBEDDED_IFRAME',
+                    '--promotion',
+                    'STANDARD',
+                    '--sa-endpoint',
+                    new URL('/api', stack.lcaApi).href,
+                ],
+                privateEnvDir,
+                {
+                    NODE_ENV: 'development',
+                    PATH: process.env.PATH,
+                    HOME: privateEnvDir,
+                    NEO4J_URI: `bolt://${new URL(stack.brain).hostname}:${stack.ports.neo4j}`,
+                    NEO4J_USERNAME: 'neo4j',
+                    NEO4J_PASSWORD: 'this-is-the-password',
+                    MONGO_URI: `mongodb://${new URL(stack.cloud).hostname}:${stack.ports.mongo}/?replicaSet=rs0&directConnection=true`,
+                    MONGO_DB_NAME: 'lca-api',
+                    DOMAIN_NAME: encodeURIComponent(new URL(stack.brain).host),
+                },
+                seedLog,
+                stackDirectory
+            );
+            try {
+                const result = await Promise.race([
+                    seed.exited,
+                    delay(90_000, undefined, { ref: false }).then(() => {
+                        throw new Error('App-store seed timed out; inspect app-store-seed.log');
+                    }),
+                ]);
+                if (result.error || result.code !== 0) {
+                    throw (
+                        result.error ??
+                        new Error(
+                            `App-store seed exited (${result.code}); inspect app-store-seed.log`
+                        )
+                    );
+                }
+            } finally {
+                await stopChild(seed);
             }
-        } finally {
-            await stopChild(seed);
-        }
+        });
         const output = await readFile(seedLog, 'utf8');
         const listingId = output.match(/Listing ID:\s+([\da-f-]{36})/i)?.[1];
         if (!listingId || /Could not connect|skipping SA setup/i.test(output)) {

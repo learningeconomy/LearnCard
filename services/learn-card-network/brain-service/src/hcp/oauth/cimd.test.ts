@@ -96,6 +96,37 @@ describe('CIMD document validation', () => {
         });
     });
 
+    it('selects public PKCE from the methods published by ChatGPT', () => {
+        const clientId = 'https://chatgpt.com/oauth/client.json';
+        const redirect = 'https://chatgpt.com/connector_platform_oauth_redirect';
+        const metadata = {
+            client_id: clientId,
+            client_name: 'ChatGPT',
+            redirect_uris: [redirect],
+            grant_types: [
+                'authorization_code',
+                'refresh_token',
+                'urn:ietf:params:oauth:grant-type:jwt-bearer',
+            ],
+            response_types: ['code'],
+            token_endpoint_auth_method: 'private_key_jwt',
+            token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+            jwks_uri: 'https://chatgpt.com/oauth/jwks.json',
+        };
+
+        expect(validateCimdDocument(clientId, JSON.stringify(metadata))).toEqual({
+            client_id: clientId,
+            client_name: 'ChatGPT',
+            redirect_uris: [redirect],
+            grant_types: ['authorization_code', 'refresh_token'],
+            response_types: ['code'],
+            token_endpoint_auth_method: 'none',
+            created_at: 0,
+            kind: 'cimd',
+            localhostOnly: false,
+        });
+    });
+
     it('flags a client whose redirects are all loopback (a local app)', () => {
         const client = validateCimdDocument(
             ID,

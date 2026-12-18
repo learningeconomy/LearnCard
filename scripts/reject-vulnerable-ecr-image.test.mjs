@@ -54,7 +54,7 @@ fi
 if [[ "\$1" == "ecr" && "\$2" == "describe-image-scan-findings" ]]; then
   case "\$mode" in
     findings-high)
-      echo '{"CRITICAL":1,"HIGH":2}'
+      echo '{"findingSeverityCounts":{"CRITICAL":1,"HIGH":2},"findings":[{"name":"CVE-2026-1234","severity":"HIGH","uri":"https://example.com/cve","attributes":[{"key":"package_name","value":"example-package"},{"key":"package_version","value":"1.0"}]},{"name":"CVE-2026-2345","severity":"MEDIUM"}],"enhancedFindings":[{"title":"CVE-2026-3456","severity":"CRITICAL","packageVulnerabilityDetails":{"vulnerablePackages":[{"name":"example-runtime","fixedInVersion":"2.0"}]}}]}'
       exit 0
       ;;
     *)
@@ -111,6 +111,12 @@ test('fails when the completed scan has critical or high findings', () => {
     const result = runGate('findings-high');
     assert.equal(result.status, 1);
     assert.match(result.stdout, /1 critical and 2 high findings/);
+    assert.match(result.stdout, /CVE-2026-1234/);
+    assert.match(result.stdout, /example-package/);
+    assert.match(result.stdout, /CVE-2026-3456/);
+    assert.match(result.stdout, /example-runtime/);
+    assert.match(result.stdout, /fixedInVersion/);
+    assert.doesNotMatch(result.stdout, /CVE-2026-2345/);
     assert.equal(result.calls.length, 3);
 });
 

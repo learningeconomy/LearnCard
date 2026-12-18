@@ -9,7 +9,7 @@
  * at call sites so we have one place to audit if a leak is reported.
  */
 
-/** Remove consent tickets and RPC inputs from URLs and embedded telemetry text. */
+/** Remove Recognition handoffs and private RPC inputs from URLs and embedded telemetry text. */
 export const scrubRecognitionConsentText = (value: string): string =>
     value
         // The login return URL can contain a percent-encoded copy of the consent URL.
@@ -18,10 +18,18 @@ export const scrubRecognitionConsentText = (value: string): string =>
             '$1[redacted]'
         )
         .replace(
-            /(\brecognitionOAuth\.(?:getConsent|listBadges|decide)(?:,[\w.]+)*\?)[^\s"'<>]*/g,
+            /((?:\/|%(?:25)*2f)recognition(?:\/|%(?:25)*2f)send\/?(?:#|%(?:25)*23))[^\s"'<>]*/gi,
+            '$1[redacted]'
+        )
+        .replace(
+            /(\brecognitionOAuth\.(?:getConsent|listBadges|decide|openPersonalEmailProposal)(?:,[\w.]+)*\?)[^\s"'<>]*/g,
             '$1[redacted]'
         )
         .replace(/("request"\s*:\s*")[A-Za-z0-9_-]{43}(?=")/g, '$1[redacted]')
+        .replace(
+            /("envelope"\s*:\s*")[A-Za-z0-9_-]+\.\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?=")/g,
+            '$1[redacted]'
+        )
         .replace(/(\brequest(?:=|%(?:25)*3d))[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/gi, '$1[redacted]');
 
 /**

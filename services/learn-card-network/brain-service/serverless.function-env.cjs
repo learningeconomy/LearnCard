@@ -39,6 +39,7 @@ const PROVIDER_SECRETS = [
 const RECOGNITION_STAGING_FALLBACK = [
     'RECOGNITION_OAUTH_ISSUER_URL',
     'RECOGNITION_RESOURCE_URL',
+    'RECOGNITION_PERSONAL_ARTWORK_ORIGIN',
     'RECOGNITION_SITE_URL',
     'RECOGNITION_OAUTH_BROKER_KEY',
     'RECOGNITION_OAUTH_SIGNING_KEY',
@@ -66,6 +67,12 @@ exports.provider = ({ options = {}, env = process.env } = {}) => ({
     // The deploy commit, emitted only when set so an empty string never counts toward the
     // 4KB per-function environment limit.
     ...pickNonEmpty(['GIT_SHA'], env),
+    ...(options.stage === 'dev' && (env.CONFIG_TENANT || 'learncard') === 'learncard'
+        ? pickNonEmpty(
+              ['RECOGNITION_PERSONAL_CHAT_CLIENT_ID', 'RECOGNITION_PERSONAL_CHAT_SENDER_PROFILE_ID'],
+              env
+          )
+        : {}),
     ...functionEnvironment({
         always: ['RUNTIME_SECRETS_ID'],
         fallback:

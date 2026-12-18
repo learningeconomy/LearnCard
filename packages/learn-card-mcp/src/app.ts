@@ -37,6 +37,8 @@ export type McpUiResource = {
     html: string;
     /** First-party origins the ChatGPT compatibility action may open. */
     redirectDomains?: readonly string[];
+    /** Exact approved origins for images and other static widget assets. */
+    resourceDomains?: readonly string[];
 };
 
 export type McpAuthOptions = {
@@ -102,7 +104,7 @@ export const createMcpServer = (
 ): McpServer => {
     const server = new McpServer(serverInfo);
     const uiResourceUris = new Set<string>();
-    for (const { uri, name, html, redirectDomains } of uiResources) {
+    for (const { uri, name, html, redirectDomains, resourceDomains } of uiResources) {
         if (!uri.startsWith('ui://') || !URL.parse(uri)?.hostname) {
             throw new Error('MCP Apps resource needs a ui:// URI with a host');
         }
@@ -114,13 +116,16 @@ export const createMcpServer = (
                     uri,
                     mimeType: MCP_APP_MIME_TYPE,
                     text: html,
-                    ...(redirectDomains?.length
+                    ...(redirectDomains?.length || resourceDomains?.length
                         ? {
                               _meta: {
+                                  ...(resourceDomains?.length
+                                      ? { ui: { csp: { resourceDomains: [...resourceDomains] } } }
+                                      : {}),
                                   'openai/widgetCSP': {
                                       connect_domains: [],
-                                      resource_domains: [],
-                                      redirect_domains: [...redirectDomains],
+                                      resource_domains: [...(resourceDomains ?? [])],
+                                      redirect_domains: [...(redirectDomains ?? [])],
                                   },
                               },
                           }

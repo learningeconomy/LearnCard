@@ -269,6 +269,41 @@ describe('applyPostHogHygiene', () => {
         expect(JSON.stringify(result)).not.toContain(ticket);
         expect(result?.properties?.$current_url).toBe('https://learncard.app/login');
     });
+
+    it('scrubs personal badge proposal fragments from navigation and embedded text', () => {
+        const proposal = 'proposal-with-private-badge-details';
+        const sendPath = `/recognition/send#proposal=${proposal}`;
+        const event = {
+            event: '$exception',
+            properties: {
+                $current_url: `https://learncard.app${sendPath}`,
+                $exception_list: [{ value: `Error opening ${sendPath}` }],
+            },
+        };
+
+        const result = applyPostHogHygiene(event);
+        expect(JSON.stringify(result)).not.toContain(proposal);
+        expect(result?.properties?.$current_url).toBe('https://learncard.app/recognition/send');
+    });
+
+    it('scrubs encrypted email badge links and embedded proposal request bodies', () => {
+        const envelope = 'protected..iv.ciphertext.tag';
+        const sendPath = `/recognition/send#emailProposal=${envelope}`;
+        const event = {
+            event: '$exception',
+            properties: {
+                $current_url: `https://learncard.app${sendPath}`,
+                $exception_list: [
+                    { value: `Could not open ${sendPath}` },
+                    { value: JSON.stringify({ envelope }) },
+                ],
+            },
+        };
+
+        const result = applyPostHogHygiene(event);
+        expect(JSON.stringify(result)).not.toContain(envelope);
+        expect(result?.properties?.$current_url).toBe('https://learncard.app/recognition/send');
+    });
 });
 
 describe('scrubUrl', () => {

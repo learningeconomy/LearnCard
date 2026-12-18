@@ -20,7 +20,11 @@ const readRequestBody = async (request: IncomingMessage): Promise<unknown> => {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 };
 
-export const startRecognitionClaimSigner = async (ownerDid: string, didkit: Uint8Array) => {
+export const startRecognitionClaimSigner = async (
+    ownerDid: string,
+    didkit: Uint8Array,
+    knownWalletDids: string[] = []
+) => {
     const localDid = /^did:web:(?:localhost|127\.0\.0\.1)%3a\d+(?=:|$)/i.exec(ownerDid)?.[0];
     if (!localDid) throw new Error('The signing fixture requires a loopback Brain owner DID');
 
@@ -56,12 +60,14 @@ export const startRecognitionClaimSigner = async (ownerDid: string, didkit: Uint
         const credential = UnsignedVCValidator.safeParse(body?.credential);
         const recipients = asRecord(body?.encryption)?.recipients;
         const isLocalRecipient = (recipient: unknown): recipient is string =>
-            typeof recipient === 'string' && recipient.startsWith(`${localDid}:`);
+            typeof recipient === 'string' &&
+            (recipient.startsWith(`${localDid}:`) || knownWalletDids.includes(recipient));
         if (
             !credential.success ||
-            !Array.isArray(recipients) ||
-            !recipients.includes(ownerDid) ||
-            !recipients.every(isLocalRecipient)
+            (body?.encryption !== undefined &&
+                (!Array.isArray(recipients) ||
+                    !recipients.includes(ownerDid) ||
+                    !recipients.every(isLocalRecipient)))
         ) {
             response.writeHead(400).end('Invalid credential or loopback encryption recipients');
             return;
@@ -75,10 +81,12 @@ export const startRecognitionClaimSigner = async (ownerDid: string, didkit: Uint
             });
 
             // The SDK adds the signing authority as an encryption recipient, as LCA API does.
-            const encrypted = JWEValidator.parse(
-                await signer.invoke.createDagJwe(signed, [...new Set(recipients)])
-            );
-            const payload = JSON.stringify(encrypted);
+            const delivery = Array.isArray(recipients)
+                ? JWEValidator.parse(
+                      await signer.invoke.createDagJwe(signed, [...new Set(recipients)])
+                  )
+                : signed;
+            const payload = JSON.stringify(delivery);
             successfulIssues++;
             response.writeHead(200, { 'content-type': 'application/json' }).end(payload);
         } catch {

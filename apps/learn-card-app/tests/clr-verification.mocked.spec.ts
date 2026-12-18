@@ -288,7 +288,7 @@ test('shows signed validity failures without treating them as signature errors @
     liveServers.add(fixture.close);
     const summary = await openFixture(page, fixture.credential);
     await expect(page.getByTestId('clr-outer-verification')).toContainText(
-        /^Not yet valid · Issued by/,
+        /^Verified · Valid from [^·]+ · Issued by/,
         { timeout: 30_000 }
     );
     await expect(summary).toContainText('Expired records: 1');
@@ -324,7 +324,7 @@ test('does not blame a valid certification for an inner transcript validity fail
     liveServers.add(fixture.close);
     const summary = await openFixture(page, fixture.credential);
     await expect(summary.getByTestId('clr-outer-verification')).toContainText(
-        /^Not yet valid · Issued by/,
+        /^Verified · Valid from [^·]+ · Issued by/,
         { timeout: 30_000 }
     );
     await expect(summary).toContainText('Certification signature and status: Verified');

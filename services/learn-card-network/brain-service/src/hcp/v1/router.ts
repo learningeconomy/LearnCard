@@ -11,7 +11,13 @@ import { z } from 'zod';
 
 import { openRoute, privateScopedRoute, resolveGuardianContext, t } from '@routes';
 
-import { ensureOAuthClientContract, oauthConsentConfig } from './ports';
+import { credentialsProcedures } from './credentials/router';
+import {
+    credentialSources,
+    ensureOAuthClientContract,
+    oauthConsentConfig,
+    profileDidWeb,
+} from './ports';
 import {
     ContractOfferInputSchema,
     ContractOfferSchema,
@@ -129,6 +135,7 @@ const mapToCoreErrors = t.middleware(async ({ next }) => {
 
 /** Core-error mapping wraps the whole auth chain, so auth failures are mapped too. */
 const hcpRoute = t.procedure.use(mapToCoreErrors).concat(privateScopedRoute);
+export type HcpRoute = typeof hcpRoute;
 
 /**
  * The Context Subject is the profile's stored DID (normally its did:key), not the
@@ -518,6 +525,14 @@ export const hcpV1Router = t.router({
     entries: entriesRouter,
     grants: grantsRouter,
     audit: auditRouter,
+    credentials: t.router(
+        credentialsProcedures(hcpRoute, {
+            deps: depsFor,
+            sources: credentialSources,
+            callerOf,
+            didWebOf: profileDidWeb,
+        })
+    ),
     oauth: oauthRouter,
 
     export: hcpRoute
