@@ -79,7 +79,12 @@ beforeEach(async () => {
     await mongodb.collection('userkeys').deleteMany({});
     await getClassLinkIdentitiesCollection().deleteMany({});
     await getTranscriptRequestsCollection().deleteMany({});
-    await mongodb.collection('userkeys').insertOne({ primaryDid: did, linkedDids: [] });
+    // A signed-in account: the identity is linked through its Firebase login, as in production.
+    await mongodb.collection('userkeys').insertOne({
+        primaryDid: did,
+        linkedDids: [],
+        authProviders: [{ type: 'firebase', id: 'uid-test' }],
+    });
     await upsertClassLinkIdentity({
         identityKey,
         firebaseUid: 'uid-test',
@@ -219,6 +224,61 @@ describe('transcript issuer retry job', () => {
             status: 'failed',
             issuerResponseCode: 'retry_unavailable',
         });
+    });
+
+    it('does not send once School Connect has moved the identity to another account', async () => {
+        await pendingRequest();
+        await mongodb.collection('userkeys').insertOne({
+            primaryDid: 'did:key:other-account',
+            linkedDids: [],
+            authProviders: [{ type: 'firebase', id: 'uid-other' }],
+        });
+        await getClassLinkIdentitiesCollection().updateOne(
+            { identityKey },
+            { $set: { firebaseUid: 'uid-other', primaryDid: 'did:key:other-account' } }
+        );
+        await runTranscriptIssuerRetry();
+        expect(axios.post).not.toHaveBeenCalled();
+        expect(await row()).toMatchObject({
+            status: 'failed',
+            issuerResponseCode: 'retry_owner_changed',
+        });
+        expect(console.warn).toHaveBeenCalledWith('transcripts.retry.identity_not_owned');
+    });
+
+    it('does not send when the requesting account no longer exists', async () => {
+        await pendingRequest();
+        await mongodb.collection('userkeys').deleteMany({});
+        await runTranscriptIssuerRetry();
+        expect(axios.post).not.toHaveBeenCalled();
+        expect(await row()).toMatchObject({
+            status: 'failed',
+            issuerResponseCode: 'retry_owner_changed',
+        });
+    });
+
+    it('still sends after the account legitimately changed its DID', async () => {
+        vi.mocked(axios.post).mockResolvedValue({
+            status: 202,
+            headers: {},
+            data: { status: 'accepted' },
+        });
+        await pendingRequest();
+        // A recovery rebind: the account now signs as a new DID and keeps the old one linked,
+        // and the identity records the new DID instead of the Firebase login.
+        await mongodb
+            .collection('userkeys')
+            .updateOne(
+                { primaryDid: did },
+                { $set: { primaryDid: 'did:key:rebound', linkedDids: [did], authProviders: [] } }
+            );
+        await getClassLinkIdentitiesCollection().updateOne(
+            { identityKey },
+            { $set: { primaryDid: 'did:key:rebound' } }
+        );
+        await runTranscriptIssuerRetry();
+        expect(axios.post).toHaveBeenCalledTimes(1);
+        expect(await row()).toMatchObject({ status: 'requested' });
     });
 
     it('sends a due retry once even when two runs overlap', async () => {

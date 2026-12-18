@@ -1,5 +1,8 @@
 import { getTranscriptIssuerByKey } from '@helpers/classlink.config';
-import { getAccountDids } from '@helpers/classlinkContext.helpers';
+import {
+    findClassLinkIdentitiesForAccount,
+    getAccountDids,
+} from '@helpers/classlinkContext.helpers';
 import { getStateStudentId } from '@helpers/classlinkPii.helpers';
 import { getTranscriptRequesterDid, signIssuerAssertion } from '@helpers/issuerAssertion.helpers';
 import { getTranscriptAccountKey, spendTranscriptBudget } from '@helpers/transcriptBudget.helpers';
@@ -8,7 +11,10 @@ import {
     getRetryDelayMs,
     MAX_ISSUER_ATTEMPTS,
 } from '@helpers/transcriptIssuerCall.helpers';
-import { findClassLinkIdentityByIdentityKey } from '../models/ClassLinkIdentity';
+import {
+    findClassLinkIdentityByIdentityKey,
+    type MongoClassLinkIdentityType,
+} from '../models/ClassLinkIdentity';
 import {
     claimDueTranscriptIssuerRetry,
     settleTranscriptIssuerRetry,
@@ -48,6 +54,24 @@ const spendBudget = async (record: MongoTranscriptRequestType): Promise<void> =>
 };
 
 /**
+ * The request's ClassLink identity, only while the requesting account still owns it, using the
+ * same ownership rules as the request route (`findClassLinkIdentitiesForAccount`). The account
+ * is found by any of its DIDs, so a legitimate DID change (recovery rebind, linked DID) still
+ * matches. `null` when the identity no longer exists; `'not_owned'` when it, or the account,
+ * moved on. Lookup errors propagate, so the attempt fails closed and is retried later.
+ */
+const findOwnedIdentity = async (
+    record: MongoTranscriptRequestType
+): Promise<MongoClassLinkIdentityType | null | 'not_owned'> => {
+    const userKey = await findUserKeyByDid(record.primaryDid ?? record.did);
+    if (!userKey) return 'not_owned';
+    const owned = await findClassLinkIdentitiesForAccount(userKey);
+    const identity = owned.find(candidate => candidate.identityKey === record.identityKey);
+    if (identity) return identity;
+    return (await findClassLinkIdentityByIdentityKey(record.identityKey)) ? 'not_owned' : null;
+};
+
+/**
  * One retry of a request that has already been counted as claimed (attempt number
  * `record.issuerRetry.attempts`). Re-signs the assertion with the request's own `jti` (so
  * `request_id` stays the idempotency key the issuer and the app match on) and a fresh
@@ -75,7 +99,14 @@ const retryOne = async (
     }
 
     const issuer = record.issuerKey ? getTranscriptIssuerByKey(record.issuerKey) : null;
-    const identity = await findClassLinkIdentityByIdentityKey(record.identityKey);
+    const identity = await findOwnedIdentity(record);
+    if (identity === 'not_owned') {
+        // The school identity now belongs to a different account (School Connect moved it),
+        // or the requesting account is gone: never send the student's ID for the old request.
+        console.warn('transcripts.retry.identity_not_owned');
+        await fail('retry_owner_changed');
+        return;
+    }
     const stateStudentId = identity ? getStateStudentId(identity) : null;
     const requesterDid = getTranscriptRequesterDid();
     if (!issuer || !identity || !stateStudentId || !requesterDid) {
