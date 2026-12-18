@@ -85,7 +85,15 @@ const lcaServerless = yaml.load(
     fs.readFileSync(path.join(root, 'services/learn-card-network/lca-api/serverless.yml'), 'utf8')
 );
 assert.equal(lcaServerless.provider.environment, '${file(./serverless.function-env.cjs):provider}');
-for (const name of ['trpc', 'api', 'swagger', 'didWeb', 'seedMigration', 'accountDeletionRetry']) {
+for (const name of [
+    'trpc',
+    'api',
+    'swagger',
+    'didWeb',
+    'seedMigration',
+    'accountDeletionRetry',
+    'transcriptDeliveryReconciler',
+]) {
     assert.equal(
         lcaServerless.functions[name].environment,
         '${file(./serverless.function-env.cjs):api}'
@@ -104,6 +112,7 @@ assert.deepEqual(functionsWithRole(undefined), [
     'escrowBlobRewrap',
     'escrowHoldReminders',
     'swagger',
+    'transcriptDeliveryReconciler',
 ]);
 assert.deepEqual(functionsWithRole('SigningAuthorityExecutionRole'), [
     'api',
@@ -117,6 +126,7 @@ for (const name of [
     'escrowHoldReminders',
     'escrowBlobRewrap',
     'accountDeletionRetry',
+    'transcriptDeliveryReconciler',
 ]) {
     const fn = lcaServerless.functions[name];
     assert.equal(Object.hasOwn(fn, 'role'), false, name);
@@ -143,6 +153,9 @@ const deletionRetry = lcaServerless.functions.accountDeletionRetry;
 assert.equal(deletionRetry.handler, 'lambda.accountDeletionRetryHandler');
 assert.equal(deletionRetry.timeout, 45);
 assert.deepEqual(deletionRetry.events, [{ schedule: 'rate(5 minutes)' }]);
+const deliveryReconciler = lcaServerless.functions.transcriptDeliveryReconciler;
+assert.equal(deliveryReconciler.handler, 'lambda.transcriptDeliveryReconcilerHandler');
+assert.deepEqual(deliveryReconciler.events, [{ schedule: 'rate(15 minutes)' }]);
 const runtimeStatement = {
     Effect: 'Allow',
     Action: 'secretsmanager:GetSecretValue',
