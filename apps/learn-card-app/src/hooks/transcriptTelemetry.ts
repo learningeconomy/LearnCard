@@ -1,4 +1,3 @@
-import { getLogger } from 'learn-card-base/logging/logger';
 import { AnalyticsEvents } from '../analytics/events';
 
 /**
@@ -9,11 +8,8 @@ import { AnalyticsEvents } from '../analytics/events';
  * It is never derived from the request, so it cannot be traced back to a student. No DID,
  * profile ID, credential URI, request ID, name, email, grade or credential content is ever
  * sent. {@link sanitizeTranscriptEventPayload} enforces {@link TRANSCRIPT_EVENT_SCHEMA} on
- * every payload before it reaches analytics or Sentry, so a mistake at a call site drops the
- * property instead of leaking it.
+ * every payload before it reaches the analytics transport, so an unexpected field is dropped.
  */
-
-const log = getLogger('transcript-telemetry');
 
 /**
  * Why a transcript candidate got its result. Returned by `assessTranscriptCandidate` itself,
@@ -256,6 +252,9 @@ export const TRANSCRIPT_EVENT_SCHEMA = {
 
 export type TranscriptTelemetryEvent = keyof typeof TRANSCRIPT_EVENT_SCHEMA;
 
+export const isTranscriptTelemetryEvent = (event: string): event is TranscriptTelemetryEvent =>
+    Object.hasOwn(TRANSCRIPT_EVENT_SCHEMA, event);
+
 const isAllowedValue = (spec: FieldSpec, value: unknown): boolean => {
     switch (spec.kind) {
         case 'enum':
@@ -276,8 +275,7 @@ const isAllowedValue = (spec: FieldSpec, value: unknown): boolean => {
 
 /**
  * Keeps only the properties {@link TRANSCRIPT_EVENT_SCHEMA} allows for `event`, with allowed
- * values (counts are capped first). Anything else is dropped and the drop is logged by
- * property name only.
+ * values (counts are capped first). Everything else is silently dropped.
  */
 export const sanitizeTranscriptEventPayload = (
     event: TranscriptTelemetryEvent,
@@ -291,8 +289,6 @@ export const sanitizeTranscriptEventPayload = (
         const value = spec?.kind === 'count' && typeof raw === 'number' ? cappedCount(raw) : raw;
         if (spec && isAllowedValue(spec, value)) {
             safe[key] = value as string | number | boolean;
-        } else {
-            log.warn('transcript-telemetry.property.dropped', { event, property: key });
         }
     }
     return safe;
@@ -302,9 +298,9 @@ export const sanitizeTranscriptEventPayload = (
 export type TranscriptTrack = ((event: never, properties: never) => unknown) | undefined;
 
 /**
- * Sends one transcript event to analytics and leaves the same, sanitized payload as a Sentry
- * breadcrumb, so any error the flow reports later carries the decisions that led to it.
- * Never throws.
+ * Sends a sanitized diagnostic to the consent-gated analytics provider. Providers must
+ * isolate these events from account identity or drop them. Do not add Sentry breadcrumbs:
+ * they may later be attached to an identified error. Never throws.
  */
 export const emitTranscriptEvent = (
     track: TranscriptTrack,
@@ -324,11 +320,6 @@ export const emitTranscriptEvent = (
         void Promise.resolve(send?.(event, safe)).catch(() => undefined);
     } catch {
         // Analytics unavailable.
-    }
-    try {
-        log.breadcrumb({ category: 'transcript', message: event, data: safe, level: 'info' });
-    } catch {
-        // Sentry unavailable.
     }
 };
 

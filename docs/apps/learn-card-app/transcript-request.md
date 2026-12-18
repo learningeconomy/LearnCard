@@ -148,7 +148,7 @@ Any other transcript that does not match stays in the student's notifications fo
 
 When you send a plaintext CLR (`ClrCredential`) or Open Badge (`AchievementCredential` or `OpenBadgeCredential`) through the LearnCard Network send API, the network runs a quick structural check on it after the send has succeeded. The check never blocks, delays or changes your send, and the send API's response does not change. It does not verify signatures or fetch anything. Encrypted (JWE) sends are skipped because their content cannot be read.
 
-The check can report these codes. Counts cover the outer credential and any credentials nested in it.
+The check can report these codes. If the check reaches either inspection limit (four levels deep or 500 nested records) and has to skip a record, it reports `incomplete`, not `clean`. Codes and counts cover only the outer credential and nested records that were inspected.
 
 | Code                       | What it means                                                                                                                                              | What to do                                                                                                   |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |

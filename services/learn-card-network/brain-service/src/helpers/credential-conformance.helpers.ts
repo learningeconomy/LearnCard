@@ -28,10 +28,12 @@ export type ConformanceCode = (typeof CONFORMANCE_CODES)[number];
 /**
  * - `clean`: linted, no codes.
  * - `issues`: linted, at least one code.
+ * - `incomplete`: traversal omitted nested records; codes only cover inspected records.
  * - `encrypted_skipped`: a JWE; its content cannot be read.
  * - `lint_failed`: the lint itself threw; the send was unaffected.
  */
-export type ConformanceOutcome = 'clean' | 'issues' | 'encrypted_skipped' | 'lint_failed';
+export type ConformanceOutcome =
+    'clean' | 'issues' | 'incomplete' | 'encrypted_skipped' | 'lint_failed';
 
 export type ConformanceCredentialType =
     'ClrCredential' | 'AchievementCredential' | 'OpenBadgeCredential' | 'unknown';
@@ -154,11 +156,15 @@ const subjectsOf = (credential: JsonObject): JsonObject[] =>
     asArray(credential.credentialSubject).filter(isObject);
 
 /** Nested credentials embedded in a CLR's subject (`credentialSubject.verifiableCredential`). */
-const nestedCredentialsOf = (credential: JsonObject): JsonObject[] =>
-    subjectsOf(credential)
-        .flatMap(subject => asArray(subject.verifiableCredential))
-        // A string member is a compact JWT credential: signed by construction, not checked.
-        .filter(isObject);
+function* nestedCredentialsOf(credential: JsonObject): Generator<JsonObject> {
+    for (const subject of asArray(credential.credentialSubject)) {
+        if (!isObject(subject)) continue;
+        for (const nested of asArray(subject.verifiableCredential)) {
+            // Compact JWT credentials are not inspected.
+            if (isObject(nested)) yield nested;
+        }
+    }
+}
 
 const issuerIdOf = (credential: JsonObject): string | undefined => {
     const issuer = credential.issuer;
@@ -202,6 +208,7 @@ export const lintCredentialConformance = (
 
     // Checks on the outer credential and every nested one, within bounds.
     let nestedCredentialCount = 0;
+    let incomplete = false;
     const visit = (current: JsonObject, depth: number): void => {
         const validFrom = dateMs(current.validFrom ?? current.issuanceDate);
         if (validFrom !== undefined && validFrom > now + CONFORMANCE_CLOCK_SKEW_MS) {
@@ -217,9 +224,13 @@ export const lintCredentialConformance = (
                 .length
         );
         if (depth > 0 && isUnsigned(current)) add('nested_proof_missing');
-        if (depth >= MAX_NESTED_DEPTH) return;
         for (const nested of nestedCredentialsOf(current)) {
-            if (nestedCredentialCount >= MAX_NESTED_CREDENTIALS) return;
+            // Mark only when an actual credential is skipped, not merely when a
+            // leaf sits at the depth limit or the last record meets the size limit.
+            if (depth >= MAX_NESTED_DEPTH || nestedCredentialCount >= MAX_NESTED_CREDENTIALS) {
+                incomplete = true;
+                return;
+            }
             nestedCredentialCount += 1;
             visit(nested, depth + 1);
         }
@@ -228,7 +239,7 @@ export const lintCredentialConformance = (
 
     const codes = CONFORMANCE_CODES.filter(code => counts[code] !== undefined);
     return {
-        outcome: codes.length > 0 ? 'issues' : 'clean',
+        outcome: incomplete ? 'incomplete' : codes.length > 0 ? 'issues' : 'clean',
         credentialType: lintedType ?? 'unknown',
         codes,
         counts,

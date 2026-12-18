@@ -191,20 +191,57 @@ describe('lintCredentialConformance', () => {
         expect(report?.codes.every(code => CONFORMANCE_CODES.includes(code))).toBe(true);
     });
 
-    it('stays bounded on deeply nested or very large payloads', () => {
-        let nested: Record<string, unknown> = achievement();
-        for (let depth = 0; depth < 50; depth++) {
-            nested = clr({ credentialSubject: { id: RECIPIENT, verifiableCredential: [nested] } });
-        }
-        expect(lint(nested)?.nestedCredentialCount).toBeLessThanOrEqual(4);
+    const withNested = (verifiableCredential: unknown[]) =>
+        clr({ credentialSubject: { id: RECIPIENT, verifiableCredential } });
 
-        const wide = clr({
-            credentialSubject: {
-                id: RECIPIENT,
-                verifiableCredential: Array.from({ length: 2_000 }, () => achievement()),
-            },
+    it('marks depth-limited inspection incomplete but a leaf at the limit clean', () => {
+        const chain = (leaf: Record<string, unknown>, depth: number) => {
+            let nested = leaf;
+            for (let index = 0; index < depth; index++) nested = withNested([nested]);
+            return nested;
+        };
+        expect(lint(chain(achievement(), 4))).toMatchObject({
+            outcome: 'clean',
+            nestedCredentialCount: 4,
         });
-        expect(lint(wide)?.nestedCredentialCount).toBe(500);
+        expect(lint(chain(achievement({ proof: undefined }), 5))).toMatchObject({
+            outcome: 'incomplete',
+            codes: [],
+            nestedCredentialCount: 4,
+        });
+    });
+
+    it('marks count-limited inspection incomplete and preserves issues already found', () => {
+        const atLimit = Array.from({ length: 500 }, () => achievement());
+        expect(lint(withNested(atLimit))).toMatchObject({
+            outcome: 'clean',
+            nestedCredentialCount: 500,
+        });
+        const tooWide = withNested([
+            ...atLimit,
+            achievement({ validFrom: '2026-06-01T00:00:00.000Z' }),
+        ]);
+        expect(lint(tooWide)).toMatchObject({
+            outcome: 'incomplete',
+            codes: [],
+            nestedCredentialCount: 500,
+        });
+        const log = vi.fn();
+        runSendConformanceLint({
+            credential: { ...tooWide, proof: undefined },
+            senderProfileId: 'example-issuer',
+            recipientDids: [RECIPIENT],
+            route: 'credential.send',
+            now: NOW,
+            log,
+        });
+        expect(log).toHaveBeenCalledWith(
+            expect.objectContaining({
+                outcome: 'incomplete',
+                codes: ['proof_missing'],
+                nestedCredentialCount: 500,
+            })
+        );
     });
 });
 

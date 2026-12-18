@@ -117,6 +117,16 @@ describe('credential send conformance lint', () => {
         ],
         ['an unsigned CLR', clr({ proof: undefined }), 'issues'],
         [
+            'a CLR with uninspected nested records',
+            clr({
+                credentialSubject: {
+                    id: RECIPIENT_DID_WEB,
+                    verifiableCredential: Array.from({ length: 501 }, () => clr()),
+                },
+            }),
+            'incomplete',
+        ],
+        [
             'an encrypted credential',
             { protected: 'eyJ', iv: 'a', ciphertext: 'b', tag: 'c', recipients: [] },
             'encrypted_skipped',

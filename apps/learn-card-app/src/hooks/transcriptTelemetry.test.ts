@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const logger = vi.hoisted(() => ({ breadcrumb: vi.fn(), warn: vi.fn() }));
+const logger = vi.hoisted(() => ({ breadcrumb: vi.fn() }));
 vi.mock('learn-card-base/logging/logger', () => ({ getLogger: () => logger }));
 
 import { AnalyticsEvents } from '../analytics/events';
@@ -22,7 +22,6 @@ describe('transcript telemetry', () => {
     beforeEach(() => {
         resetTranscriptTelemetryState();
         logger.breadcrumb.mockClear();
-        logger.warn.mockClear();
     });
 
     it('declares a schema for every transcript event, using only safe field kinds', () => {
@@ -58,12 +57,6 @@ describe('transcript telemetry', () => {
             name: 'Student Name',
         });
         expect(safe).toEqual({ reason: 'verified', since_request: 'lt_1m' });
-        expect(logger.warn).toHaveBeenCalledWith('transcript-telemetry.property.dropped', {
-            event: AnalyticsEvents.TRANSCRIPT_LINKED_OUTCOME,
-            property: 'credential_uri',
-        });
-        // The drop log names the property, never its value.
-        expect(JSON.stringify(logger.warn.mock.calls)).not.toMatch(/did:|lc:network|Student/);
     });
 
     it('caps counts and rejects non-integer or negative ones', () => {
@@ -80,7 +73,7 @@ describe('transcript telemetry', () => {
         ).toEqual({});
     });
 
-    it('sends the sanitized payload to analytics and as a Sentry breadcrumb', () => {
+    it('sends the sanitized payload to analytics without an identified Sentry breadcrumb', () => {
         const track = vi.fn().mockResolvedValue(undefined);
         const requestRef = getTranscriptRequestRef('req-1');
         emitTranscriptEvent(track, AnalyticsEvents.TRANSCRIPT_MARK_RECEIVED, {
@@ -91,12 +84,7 @@ describe('transcript telemetry', () => {
         });
         const expected = { request_ref: requestRef, outcome: 'failed', attempt: 2 };
         expect(track).toHaveBeenCalledWith(AnalyticsEvents.TRANSCRIPT_MARK_RECEIVED, expected);
-        expect(logger.breadcrumb).toHaveBeenCalledWith({
-            category: 'transcript',
-            message: AnalyticsEvents.TRANSCRIPT_MARK_RECEIVED,
-            data: expected,
-            level: 'info',
-        });
+        expect(logger.breadcrumb).not.toHaveBeenCalled();
         expectPayloadMatchesSchema(AnalyticsEvents.TRANSCRIPT_MARK_RECEIVED, expected);
     });
 
