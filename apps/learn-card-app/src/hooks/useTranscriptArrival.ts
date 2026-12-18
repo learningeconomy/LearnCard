@@ -301,8 +301,9 @@ export type UseTranscriptArrivalResult = {
  *
  * When the server has linked a delivery to the request (`deliveredCredentialUri`), only
  * that credential is read and claimed, still through `evaluateTranscriptCandidate` (issuer
- * DID, `ClrCredential`, subject, verification). If it fails those checks the hook falls
- * back to scanning. Until a link exists, every poll tick and foreground
+ * DID, `ClrCredential`, subject, verification). If it fails those checks or is confirmed
+ * missing from incoming and received credentials, the hook falls back to scanning.
+ * Until a link exists, every poll tick and foreground
  * `CREDENTIAL_RECEIVED` push also refreshes the transcript status so the link is seen.
  */
 export const useTranscriptArrival = ({
@@ -334,6 +335,7 @@ export const useTranscriptArrival = ({
      * write lands, so a single miss is not proof the write failed.
      */
     const walletMissAtRef = useRef(new Map<string, number>());
+    const linkedMissAtRef = useRef<{ requestId: string; uri: string; at: number }>(undefined);
     const [isVisible, setIsVisible] = useState(
         typeof document === 'undefined' ? true : document.visibilityState === 'visible'
     );
@@ -456,13 +458,47 @@ export const useTranscriptArrival = ({
             setIsLinkRejected(
                 Boolean(deliveredCredentialUri && rejected.has(deliveredCredentialUri))
             );
-            /**
-             * With a server link only the linked credential is a candidate. A linked credential
-             * that failed the checks below is never claimed; then every credential is.
-             */
+            const getReceived = () => wallet.invoke.getReceivedCredentials(issuerProfileId);
+            let incoming = incomingCredentials;
+            let received: Awaited<ReturnType<typeof getReceived>> | undefined;
+            let linkedMissing = false;
+            if (deliveredCredentialUri && !rejected.has(deliveredCredentialUri) && incoming) {
+                const uri = deliveredCredentialUri;
+                const previousMiss = linkedMissAtRef.current;
+                const sameLink = previousMiss?.requestId === requestId && previousMiss.uri === uri;
+                if (incoming.some(credential => credential.uri === uri)) {
+                    linkedMissAtRef.current = undefined;
+                } else if (!sameLink) {
+                    // One cached miss can be a delivery or hand-accept still settling.
+                    received = await getReceived();
+                    if (received && !received.some(credential => credential.uri === uri)) {
+                        linkedMissAtRef.current = { requestId, uri, at: Date.now() };
+                    }
+                } else if (Date.now() - previousMiss.at >= INITIAL_POLL_MS) {
+                    // Confirm with successful fresh reads, incoming first so a claim
+                    // moving between lists can still be seen in the received list.
+                    const refreshed = await refetch({ cancelRefetch: false });
+                    if (refreshed.isSuccess && refreshed.data) {
+                        incoming = refreshed.data;
+                        if (incoming.some(credential => credential.uri === uri)) {
+                            linkedMissAtRef.current = undefined;
+                        } else {
+                            received = await getReceived();
+                            if (received?.some(credential => credential.uri === uri)) {
+                                linkedMissAtRef.current = undefined;
+                            } else {
+                                linkedMissing = Boolean(received);
+                            }
+                        }
+                    }
+                }
+            }
+            // Prefer the linked credential again if it reappears. A miss is not a
+            // rejection, and the fallback uses all the normal verification checks.
             const isCandidate = (uri: string): boolean =>
                 !deliveredCredentialUri ||
                 rejected.has(deliveredCredentialUri) ||
+                linkedMissing ||
                 uri === deliveredCredentialUri;
             const noteRejected = (uri: string): void => {
                 rejected.add(uri);
@@ -472,7 +508,7 @@ export const useTranscriptArrival = ({
                 }
             };
 
-            for (const credInfo of incomingCredentials ?? []) {
+            for (const credInfo of incoming ?? []) {
                 // Another instance (or the notification deep link) is claiming or has
                 // claimed it; if that claim fails it is forgotten and this loop retries.
                 if (hasAcceptedRef.current || isTranscriptClaimStarted(requestId)) break;
@@ -554,8 +590,16 @@ export const useTranscriptArrival = ({
             // it. Skipped while (or after) a claim this session owns the acknowledgement.
             if (hasAcceptedRef.current || isTranscriptClaimStarted(requestId)) return;
             try {
-                const received = await wallet.invoke.getReceivedCredentials(issuerProfileId);
-                for (const credInfo of received ?? []) {
+                const receivedCredentials = received ?? (await getReceived()) ?? [];
+                if (
+                    deliveredCredentialUri &&
+                    receivedCredentials.some(
+                        credential => credential.uri === deliveredCredentialUri
+                    )
+                ) {
+                    linkedMissAtRef.current = undefined;
+                }
+                for (const credInfo of receivedCredentials) {
                     if (hasAcceptedRef.current || isTranscriptClaimStarted(requestId)) break;
                     if (rejected.has(credInfo.uri) || !isCandidate(credInfo.uri)) continue;
                     if (
@@ -642,6 +686,7 @@ export const useTranscriptArrival = ({
         requestedAt,
         deliveredCredentialUri,
         queryClient,
+        refetch,
     ]);
 
     checkCredentialsRef.current = checkCredentials;
@@ -754,6 +799,7 @@ export const useTranscriptArrival = ({
         if (!requestId) return;
         pollWindowStartedAt.delete(requestId);
         rejectedUrisByRequest.delete(requestId);
+        linkedMissAtRef.current = undefined;
         retryRef.current = { delay: INITIAL_POLL_MS, at: 0 };
         setIsPollingExhausted(false);
         setIsLinkRejected(false);
