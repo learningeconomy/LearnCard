@@ -199,7 +199,18 @@ export const LoginContent: React.FC = () => {
     const pendingRedirectRef = useRef<number | null>(null);
     // Sign-out or a different user invalidates a redirect still awaiting its prime.
     const authIdentityKey = authStatus.tag === 'unauthenticated' ? '' : (currentUser?.uid ?? '');
-    const redirectGeneration = useLoginRedirectGeneration(location.key, authIdentityKey);
+    // Resolving, recovering, or a loading profile: the coordinator's overlays own
+    // navigation, so a redirect still awaiting its prime must not commit.
+    const authRedirectEligible = !(
+        authStatus.tag === 'resolving' ||
+        authStatus.tag === 'recovering' ||
+        (authStatus.tag === 'ready' && authStatus.profile.tag === 'loading')
+    );
+    const redirectGeneration = useLoginRedirectGeneration(
+        location.key,
+        authIdentityKey,
+        authRedirectEligible
+    );
     const didOpenOnboardingRef = useRef(false);
     const didTrackSignupStartedRef = useRef(false);
 

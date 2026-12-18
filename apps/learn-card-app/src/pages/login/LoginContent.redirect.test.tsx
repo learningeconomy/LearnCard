@@ -35,6 +35,9 @@ const stable = vi.hoisted(() => ({
 
 const pinCalls = vi.hoisted(() => ({ count: 0 }));
 
+// Saved post-login redirect (e.g. a claim link). Null means the default /dashboard landing.
+const saved = vi.hoisted(() => ({ lcnRedirect: null as string | null }));
+
 vi.mock('learn-card-base', () => ({
     LoginTypesEnum: { email: 'email', phone: 'phone' },
     SocialLoginTypes: { apple: 'apple', google: 'google', classlink: 'classlink' },
@@ -44,12 +47,14 @@ vi.mock('learn-card-base', () => ({
     redirectStore: {
         get: {
             authRedirect: () => null,
-            lcnRedirect: () => null,
+            lcnRedirect: () => saved.lcnRedirect,
             isOnboardingOpen: () => false,
         },
         set: {
             authRedirect: () => undefined,
-            lcnRedirect: () => undefined,
+            lcnRedirect: (value: string | null) => {
+                saved.lcnRedirect = value;
+            },
             isOnboardingOpen: () => undefined,
         },
         use: { installIntent: () => null },
@@ -179,6 +184,7 @@ const signedIn = (uid: string) => {
 beforeEach(() => {
     primes.pending.length = 0;
     pinCalls.count = 0;
+    saved.lcnRedirect = null;
     signedIn('user-a');
 });
 
@@ -238,4 +244,36 @@ describe('LoginContent post-sign-in redirect across a deferred dashboard prime',
         expect(history.entries.filter(entry => entry.endsWith(' /dashboard'))).toHaveLength(1);
         expect(pinCalls.count).toBe(1);
     });
+
+    it.each(['recovering', 'resolving'])(
+        'does not redirect while the same user is %s mid-prime, then redirects once when ready again',
+        async tag => {
+            saved.lcnRedirect = '/claim/abc';
+            const { history, rerender } = renderLogin();
+            await flush();
+            expect(primes.pending.length).toBe(1);
+
+            // Same signed-in user; the recovery overlay owns navigation now.
+            auth.status = { tag };
+            rerender();
+            await flush();
+
+            // The stale attempt's prime settles during recovery.
+            await settleNextPrime();
+            expect(history.location.pathname).toBe('/login');
+            expect(saved.lcnRedirect).toBe('/claim/abc');
+            expect(pinCalls.count).toBe(0);
+
+            // Ready again: the redirect retries for the saved destination.
+            signedIn('user-a');
+            rerender();
+            await flush();
+            while (primes.pending.length > 0) await settleNextPrime();
+
+            expect(history.location.pathname).toBe('/claim/abc');
+            expect(saved.lcnRedirect).toBeNull();
+            expect(history.entries.filter(entry => entry.endsWith(' /claim/abc'))).toHaveLength(1);
+            expect(pinCalls.count).toBe(1);
+        }
+    );
 });

@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 /**
  * Ownership token for the post-sign-in redirect. Every newer redirect attempt,
- * navigation, auth identity change, or real unmount bumps the counter, which
- * invalidates any attempt still awaiting its dashboard prime (#2107 review).
+ * navigation, auth identity change, loss of redirect eligibility, or real
+ * unmount bumps the counter, which invalidates any attempt still awaiting its
+ * dashboard prime (#2107 review).
  *
- * The returned object is replaced whenever an outside event (navigation or
- * identity change) invalidates the current attempt, so an effect that depends
- * on it re-runs and can retry the redirect.
+ * The returned object is replaced whenever an outside event (navigation,
+ * identity change, or eligibility change) invalidates the current attempt, so
+ * an effect that depends on it re-runs and can retry the redirect.
  */
 export type LoginRedirectGeneration = {
     /** Start an attempt; invalidates every earlier one. */
@@ -19,21 +20,32 @@ export const useLoginRedirectGeneration = (
     /** `useLocation().key`: changes on every navigation, including same-path ones. */
     locationKey: string,
     /** Changes on sign-out or a different signed-in user. */
-    authIdentityKey: string
+    authIdentityKey: string,
+    /**
+     * False while the current auth state must not navigate (resolving,
+     * recovering, profile loading). Read at commit time as well, so a prime that
+     * settles before effects run still cannot commit.
+     */
+    authRedirectEligible: boolean = true
 ): LoginRedirectGeneration => {
     const generationRef = useRef(0);
     const [epoch, setEpoch] = useState(0);
 
-    const invalidatedRef = useRef({ locationKey, authIdentityKey });
-    useEffect(() => {
-        const previous = invalidatedRef.current;
-        if (previous.locationKey === locationKey && previous.authIdentityKey === authIdentityKey) {
-            return;
-        }
-        invalidatedRef.current = { locationKey, authIdentityKey };
+    const eligibleRef = useRef(authRedirectEligible);
+    eligibleRef.current = authRedirectEligible;
+
+    // Render-time check: a short ineligible spell (ready -> recovering -> ready)
+    // can pass between effect runs, so effects alone would miss it.
+    const [seen, setSeen] = useState({ locationKey, authIdentityKey, authRedirectEligible });
+    if (
+        seen.locationKey !== locationKey ||
+        seen.authIdentityKey !== authIdentityKey ||
+        seen.authRedirectEligible !== authRedirectEligible
+    ) {
+        setSeen({ locationKey, authIdentityKey, authRedirectEligible });
         generationRef.current += 1;
         setEpoch(value => value + 1);
-    }, [locationKey, authIdentityKey]);
+    }
 
     const mountedRef = useRef(false);
     useEffect(() => {
@@ -50,7 +62,7 @@ export const useLoginRedirectGeneration = (
     return useMemo<LoginRedirectGeneration>(
         () => ({
             begin: () => ++generationRef.current,
-            isCurrent: value => value === generationRef.current,
+            isCurrent: value => value === generationRef.current && eligibleRef.current,
         }),
         // A new object per invalidation lets dependent effects retry.
         // eslint-disable-next-line react-hooks/exhaustive-deps
