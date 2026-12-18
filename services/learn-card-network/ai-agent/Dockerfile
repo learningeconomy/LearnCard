@@ -31,12 +31,13 @@ RUN bun build services/learn-card-network/ai-agent/scripts/runtime-did-auth-smok
 # (CVE-2026-38753 and CVE-2026-38754). Build the official patched aports
 # recipe until signed ARM64 packages are published; keep build tools out of
 # the runtime. The pinned archive hash also protects its APKBUILD and patches.
+# Archive: https://gitlab.alpinelinux.org/alpine/aports/-/archive/6886ccb041fe43c9cf0f1a76ad3d9a1f2a24785c/aports-6886ccb041fe43c9cf0f1a76ad3d9a1f2a24785c.tar.gz?path=main%2Fbusybox
 FROM oven/bun:1.4.5-alpine AS busybox-build
+COPY services/learn-card-network/ai-agent/vendor/aports-busybox-6886ccb041fe43c9cf0f1a76ad3d9a1f2a24785c.tar.gz /tmp/aports.tar.gz
 RUN apk add --no-cache alpine-sdk sudo && \
     adduser -D builder && addgroup builder abuild && \
     echo '%abuild ALL=(ALL) NOPASSWD: ALL' >> /etc/sudoers && \
     mkdir -p /home/builder/busybox && \
-    wget -O /tmp/aports.tar.gz 'https://gitlab.alpinelinux.org/alpine/aports/-/archive/6886ccb041fe43c9cf0f1a76ad3d9a1f2a24785c/aports-6886ccb041fe43c9cf0f1a76ad3d9a1f2a24785c.tar.gz?path=main%2Fbusybox' && \
     echo '1b0ae585a6c6d3d44613cc1d931af6c62b4990372690d258cef494b49b312e50  /tmp/aports.tar.gz' | sha256sum -c && \
     tar -xzf /tmp/aports.tar.gz -C /home/builder/busybox --strip-components=3 && \
     chown -R builder:builder /home/builder/busybox && rm /tmp/aports.tar.gz
