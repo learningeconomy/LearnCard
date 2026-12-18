@@ -711,7 +711,8 @@ export const buildConnectedApps = (params: {
             readCount,
             writeCount,
             pendingCount: pendingCountByAppId[id] ?? 0,
-            supportsOutcomes: Boolean(record.referral),
+            // Same rule as the previous Edit Access view: any live consent can attach outcomes.
+            supportsOutcomes: record.status === 'live',
             outcomeCount: record.terms?.outcomes?.length ?? 0,
         });
     }

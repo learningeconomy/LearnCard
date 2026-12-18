@@ -194,6 +194,9 @@ describe('dataSharingModel', () => {
         expect(school.passportWrite.badges).toBe('direct');
         expect(school.memoryReadAreas).toEqual(['howILearn']);
         expect(school.canDirectWriteMemory).toBe(false);
+        // Consent has no referral marker; live consents still offer outcome sharing.
+        expect(contractRecord.referral).toBeUndefined();
+        expect(school.supportsOutcomes).toBe(true);
         expect(formatPermissionSummary(school.readCount, school.writeCount)).toBe(
             '3 Read • 2 Write'
         );
