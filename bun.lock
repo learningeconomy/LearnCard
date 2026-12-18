@@ -30,6 +30,7 @@
         "@changesets/cli": "^2.26.0",
         "@eslint/compat": "^2.1.1",
         "@eslint/js": "^10.0.0",
+        "@sentry/vite-plugin": "2.23.1",
         "@types/node": "^24.0.0",
         "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
@@ -4461,6 +4462,8 @@
     "@sentry/types": ["@sentry/types@7.61.0", "", {}, "sha512-/GLlIBNR35NKPE/SfWi9W10dK9hE8qTShzsuPVn5wAJxpT3Lb4+dkwmKCTLUYxdkmvRDEudkfOxgalsfQGTAWA=="],
 
     "@sentry/utils": ["@sentry/utils@7.61.0", "", { "dependencies": { "@sentry/types": "7.61.0", "tslib": "^2.4.1 || ^1.9.3" } }, "sha512-jfj14d0XBFiCU0G6dZZ12SizATiF5Mt4stBGzkM5iS9nXFj8rh1oTT7/p+aZoYzP2JTF+sDzkNjWxyKZkcTo0Q=="],
+
+    "@sentry/vite-plugin": ["@sentry/vite-plugin@2.23.1", "", { "dependencies": { "@sentry/bundler-plugin-core": "2.23.1", "unplugin": "1.0.1" } }, "sha512-avtjtIQ019sZW3FklpmNNsQOnYZjCHpnVxgDGElfZb+AaR4AvtHNlxXLJp+iqEfSK+Xok8MJarJqIgCaWcF40Q=="],
 
     "@serverless/dashboard-plugin": ["@serverless/dashboard-plugin@7.2.3", "", { "dependencies": { "@aws-sdk/client-cloudformation": "^3.410.0", "@aws-sdk/client-sts": "^3.410.0", "@serverless/event-mocks": "^1.1.1", "@serverless/platform-client": "^4.5.1", "@serverless/utils": "^6.14.0", "child-process-ext": "^3.0.1", "chokidar": "^3.5.3", "flat": "^5.0.2", "fs-extra": "^9.1.0", "js-yaml": "^4.1.0", "jszip": "^3.10.1", "lodash": "^4.17.21", "memoizee": "^0.4.15", "ncjsm": "^4.3.2", "node-dir": "^0.1.17", "node-fetch": "^2.6.8", "open": "^7.4.2", "semver": "^7.3.8", "simple-git": "^3.16.0", "timers-ext": "^0.1.7", "type": "^2.7.2", "uuid": "^8.3.2", "yamljs": "^0.3.0" } }, "sha512-Vu4TKJLEQ5F8ZipfCvd8A/LMIdH8kNGe448sX9mT4/Z0JVUaYmMc3BwkQ+zkNIh3QdBKAhocGn45TYjHV6uPWQ=="],
 

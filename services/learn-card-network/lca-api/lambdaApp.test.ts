@@ -24,12 +24,6 @@ vi.mock('./src/dids', () => ({ default: {} }));
 vi.mock('./src/app', () => ({ appRouter: {}, createContext: vi.fn() }));
 vi.mock('./src/helpers/learnCard.helpers', () => ({ getEmptyLearnCard: async () => ({}) }));
 vi.mock('./src/helpers/shim', () => ({ createOpenApiAwsLambdaHandler: () => handlers.api }));
-vi.mock('./src/helpers/sentry.helpers', () => ({
-    handleTrpcError: vi.fn(),
-    sentryBeforeSend: vi.fn(),
-    getTracesSampleRate: () => 0,
-}));
-vi.mock('./src/config/environment', () => ({ environment: {} }));
 vi.mock('./src/helpers/serverlessApplication', () => ({ toServerlessApplication: () => ({}) }));
 vi.mock('./src/models', () => handlers);
 vi.mock('./src/jobs/escrowHoldReminders', () => ({ runEscrowHoldReminders: vi.fn() }));

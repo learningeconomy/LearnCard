@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     assertAutonomyDevConfig,
@@ -13,6 +13,7 @@ const validConfig: ServiceConfig = {
     nodeEnv: 'development',
     model: 'test-model',
     openAIApiKey: 'test-key',
+    cloudWatchMetricsEnabled: false,
     port: 0,
     trustProxyHops: 1,
     walletSeed: 'test-seed',
@@ -169,6 +170,7 @@ describe('production service configuration gate', () => {
     const productionConfig: ServiceConfig = {
         ...validConfig,
         nodeEnv: 'production',
+        sentryEnvironment: 'production',
         authDomain: 'https://agent.learncard.app',
         cloudUrl: 'https://cloud.learncard.com/trpc',
         networkUrl: 'https://network.learncard.com/trpc',
@@ -212,6 +214,85 @@ describe('production service configuration gate', () => {
         },
     ])('rejects an incomplete production configuration', ({ override, message }) => {
         expect(() => assertSecurityConfig({ ...productionConfig, ...override })).toThrow(message);
+    });
+});
+
+describe('Sentry runtime configuration', () => {
+    const productionDsn = 'https://prod@sentry.invalid/1';
+    const stagingDsn = 'https://staging@sentry.invalid/2';
+    beforeEach(() => {
+        const env = {
+            NODE_ENV: 'production',
+            SENTRY_ENV: 'production',
+            SENTRY_DSN: productionDsn,
+            SENTRY_NON_PROD_DSN: undefined,
+            SENTRY_TRACES_SAMPLE_RATE: undefined,
+            AI_AGENT_AUTH_DOMAIN: 'https://agent.example.test',
+            AI_AGENT_WALLET_SEED: 'synthetic-seed',
+            AI_AGENT_MONGO_URI: 'mongodb://localhost:27017/test',
+            OPENAI_API_KEY: 'synthetic-key',
+            AI_AGENT_NETWORK_URL: 'https://network.example.test/trpc',
+            AI_AGENT_CLOUD_URL: 'https://cloud.example.test/trpc',
+            AI_AGENT_CONSENT_FLOW_CONTRACT_URI: 'lc:network:example.test:contract:synthetic',
+            AI_AGENT_INPUT_TOKEN_COST_USD_PER_MILLION: '0.2',
+            AI_AGENT_OUTPUT_TOKEN_COST_USD_PER_MILLION: '1.2',
+            AI_AGENT_WEB_SEARCH_PROVIDER: 'none',
+            AI_AGENT_TRIGGER_ENABLED: 'false',
+            AI_AGENT_AUTONOMY_DEV_ENABLED: 'false',
+            AI_AGENT_DEBUG_ENABLED: 'false',
+        };
+        for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it.each([
+        ['production', 'staging'],
+        ['development', 'production'],
+        ['test', undefined],
+    ])('ignores an inherited production DSN in %s with SENTRY_ENV=%s', (nodeEnv, sentryEnv) => {
+        vi.stubEnv('NODE_ENV', nodeEnv);
+        vi.stubEnv('SENTRY_ENV', sentryEnv);
+        expect(getConfig()).toMatchObject({ sentryDsn: undefined, sentryTracesSampleRate: 0 });
+    });
+
+    it.each([undefined, '   '])('rejects a missing deployment environment: %s', value => {
+        vi.stubEnv('SENTRY_ENV', value);
+        expect(() => getConfig()).toThrow('SENTRY_ENV must be set when NODE_ENV=production');
+    });
+
+    it('uses only the production DSN in an explicit production deployment', () => {
+        vi.stubEnv('SENTRY_ENV', 'production');
+        vi.stubEnv('SENTRY_NON_PROD_DSN', stagingDsn);
+        expect(getConfig()).toMatchObject({
+            sentryEnvironment: 'production',
+            sentryDsn: productionDsn,
+            sentryTracesSampleRate: 0.1,
+        });
+        vi.stubEnv('SENTRY_DSN', undefined);
+        expect(() => getConfig()).toThrow('SENTRY_DSN must be set in production');
+    });
+
+    it('uses a separate staging DSN and supports an explicit trace sampling override', () => {
+        vi.stubEnv('SENTRY_ENV', 'staging');
+        vi.stubEnv('SENTRY_NON_PROD_DSN', stagingDsn);
+        expect(getConfig()).toMatchObject({
+            sentryEnvironment: 'staging',
+            sentryDsn: stagingDsn,
+            sentryTracesSampleRate: 0,
+        });
+        vi.stubEnv('SENTRY_TRACES_SAMPLE_RATE', '0.25');
+        expect(getConfig().sentryTracesSampleRate).toBe(0.25);
+    });
+
+    it('rejects a staging DSN for the same project even with a separate client key', () => {
+        vi.stubEnv('SENTRY_ENV', 'staging');
+        vi.stubEnv('SENTRY_NON_PROD_DSN', 'https://different-key@sentry.invalid/1');
+        expect(() => getConfig()).toThrow('must not use the production Sentry project');
+    });
+
+    it.each(['0.l', '-0.01', '1.01'])('rejects a malformed trace override: %s', value => {
+        vi.stubEnv('SENTRY_TRACES_SAMPLE_RATE', value);
+        expect(() => getConfig()).toThrow('SENTRY_TRACES_SAMPLE_RATE must be between 0 and 1');
     });
 });
 

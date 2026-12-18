@@ -14,6 +14,10 @@ import * as m from '../paraglide/messages.js';
 import useFirebaseAnalytics from './useFirebaseAnalytics';
 import GoogleLoginHelpModal from '../components/auth/GoogleLoginHelpModal';
 import { useAppAlert } from 'learn-card-base/ui/overlays';
+import {
+    getExpectedFirebaseAuthCode,
+    logFirebaseAuthFailure,
+} from 'learn-card-base/logging/firebaseAuthLogging';
 
 const log = getLogger('use-firebase');
 // Unique within this document, including attempts from different hook instances.
@@ -95,12 +99,12 @@ export const useFirebase = () => {
             };
             // Capture failures before the help-modal branch returns. Only record
             // codes and state: raw SDK errors can contain OAuth/account data.
-            if (
-                errorCode === 'auth/popup-closed-by-user' ||
-                errorCode === 'auth/popup-blocked' ||
-                errorCode === 'auth/cancelled-popup-request'
-            ) {
-                log.warn('Google sign-in did not complete', failure);
+            const expectedCode = getExpectedFirebaseAuthCode(error);
+            if (expectedCode && !internalAssertion) {
+                log.warn('Google sign-in did not complete', {
+                    ...failure,
+                    errorCode: expectedCode,
+                });
             } else {
                 log.error('Google sign-in failed', failure);
             }
@@ -139,7 +143,7 @@ export const useFirebase = () => {
                 });
             })
             .catch(error => {
-                log.error('sendSignInLinkToEmail::error', error);
+                logFirebaseAuthFailure(log, 'Unable to send a sign-in link', error);
                 presentToast(m['login.linkSendError'](), {
                     type: ToastTypeEnum.Error,
                     hasDismissButton: true,
@@ -158,8 +162,8 @@ export const useFirebase = () => {
             if (native) authStore.set.typeOfLogin(SocialLoginTypes.passwordless);
             void logAnalyticsEvent('login', { method: SocialLoginTypes.passwordless });
         } catch (error) {
-            const { code, message } = authError(error);
-            log.error(`firebase auth failed (${code ?? 'unknown'})`, error);
+            const { message } = authError(error);
+            logFirebaseAuthFailure(log, 'Email link login failed', error);
             if (message) void presentAlert(message);
         }
     };
@@ -175,7 +179,7 @@ export const useFirebase = () => {
         } catch (error) {
             const { code, message } = authError(error);
             errorCallback(code === undefined ? (message ?? '') : String(code));
-            log.error(`firebase auth failed (${code ?? 'unknown'})`, error);
+            logFirebaseAuthFailure(log, 'SMS code request failed', error);
         }
     };
 
@@ -188,7 +192,7 @@ export const useFirebase = () => {
             // Complete the web-layer session before the coordinator derives keys.
             await adapter.confirmPhoneOtp(verificationCode || '');
         } catch (error) {
-            log.debug('googleLogin::verifySmsAuthCodeOnNative::web::error', error);
+            logFirebaseAuthFailure(log, 'SMS code confirmation failed', error);
             errorCallback(authError(error).message || 'Verification code could not be verified');
             return;
         }
@@ -210,7 +214,7 @@ export const useFirebase = () => {
         } catch (error) {
             const { code: errorCode, message } = authError(error);
             errorCallback(errorCode === undefined ? (message ?? '') : String(errorCode));
-            log.error(`firebase auth failed (${errorCode ?? 'unknown'})`, error);
+            logFirebaseAuthFailure(log, 'SMS code confirmation failed', error);
             if (errorCode === 5111) {
                 presentToast(m['login.refreshToFix'](), {
                     type: ToastTypeEnum.Error,
@@ -231,7 +235,7 @@ export const useFirebase = () => {
             void logAnalyticsEvent('login', { method: SocialLoginTypes.sms });
             successCallback();
         } catch (error) {
-            log.debug('googleLogin::verifySmsAuthCodeOnNative::web::error', error);
+            logFirebaseAuthFailure(log, 'SMS code confirmation failed', error);
             errorCallback(authError(error).message ?? '');
         }
     };
@@ -245,23 +249,30 @@ export const useFirebase = () => {
         } catch (error) {
             const { code: errorCode, message: errorMessage } = authError(error);
             if (Capacitor.isNativePlatform()) {
-                if (errorMessage?.includes('1001')) {
-                    log.warn(`appleLogin cancelled (${errorCode ?? 'unknown'})`, error);
+                if (
+                    errorCode === 1001 ||
+                    errorCode === '1001' ||
+                    errorMessage === '1001' ||
+                    (errorMessage?.includes('1001') &&
+                        (errorMessage.includes('AuthenticationServices.AuthorizationError') ||
+                            errorMessage.includes('ASAuthorizationError')))
+                ) {
+                    log.warn('Apple login cancelled');
                 } else {
-                    log.error(`appleLogin failed (${errorCode ?? 'unknown'})`, error);
+                    logFirebaseAuthFailure(log, 'Apple login failed', error);
                     if (errorMessage) void presentAlert(errorMessage);
                 }
                 if (adapter.getCurrentUser()) authStore.set.typeOfLogin(SocialLoginTypes.apple);
             } else if (errorCode === 'auth/popup-blocked') {
-                log.warn(`appleLogin popup blocked (${errorCode ?? 'unknown'})`, error);
+                log.warn('Apple login popup blocked');
                 void presentAlert(m['login.popupsBlocked']());
             } else if (
                 errorCode === 'auth/cancelled-popup-request' ||
                 errorCode === 'auth/popup-closed-by-user'
             ) {
-                log.warn(`appleLogin cancelled (${errorCode ?? 'unknown'})`, error);
+                log.warn('Apple login cancelled');
             } else {
-                log.error(`appleLogin failed (${errorCode ?? 'unknown'})`, error);
+                logFirebaseAuthFailure(log, 'Apple login failed', error);
                 if (errorMessage) void presentAlert(errorMessage);
             }
         }
@@ -274,8 +285,8 @@ export const useFirebase = () => {
             authStore.set.typeOfLogin(SocialLoginTypes.apple);
             void logAnalyticsEvent('login', { method: SocialLoginTypes.apple });
         } catch (error) {
-            const { code, message } = authError(error);
-            log.error(`firebase auth failed (${code ?? 'unknown'})`, error);
+            const { message } = authError(error);
+            logFirebaseAuthFailure(log, 'Apple redirect login failed', error);
             if (message) void presentAlert(message);
         }
     };
@@ -286,8 +297,8 @@ export const useFirebase = () => {
             authStore.set.typeOfLogin(SocialLoginTypes.scoutsSSO);
             void logAnalyticsEvent('login', { method: SocialLoginTypes.scoutsSSO });
         } catch (error) {
-            const { code, message } = authError(error);
-            log.error(`firebase auth failed (${code ?? 'unknown'})`, error);
+            const { message } = authError(error);
+            logFirebaseAuthFailure(log, 'SSO sign-in failed', error);
             if (message) void presentAlert(message);
         }
     };
@@ -299,8 +310,8 @@ export const useFirebase = () => {
             authStore.set.typeOfLogin(SocialLoginTypes.scoutsSSO);
             void logAnalyticsEvent('login', { method: SocialLoginTypes.scoutsSSO });
         } catch (error) {
-            const { code, message } = authError(error);
-            log.error(`firebase auth failed (${code ?? 'unknown'})`, error);
+            const { message } = authError(error);
+            logFirebaseAuthFailure(log, 'SSO sign-in failed', error);
             if (message) void presentAlert(message);
         }
     };

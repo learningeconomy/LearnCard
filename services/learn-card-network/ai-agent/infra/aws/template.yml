@@ -107,6 +107,12 @@ Parameters:
     SentryDsnSecretArn:
         Type: String
         Default: arn:aws:secretsmanager:us-east-1:000000000000:secret:bootstrap-sentry
+        Description: ARN of the production Sentry DSN secret. Ignored in staging.
+        NoEcho: true
+    NonProductionSentryDsnSecretArn:
+        Type: String
+        Default: ''
+        Description: Optional ARN of the DSN secret for a separate staging Sentry project.
         NoEcho: true
     EnableTriggerSchedules:
         Type: String
@@ -233,11 +239,19 @@ Rules:
                     - !Ref MongoUriSecretArn
                     - arn:aws:secretsmanager:us-east-1:000000000000:secret:bootstrap-mongo
               AssertDescription: MongoUriSecretArn is required.
-            - Assert: !Not
-                  - !Equals
-                    - !Ref SentryDsnSecretArn
-                    - arn:aws:secretsmanager:us-east-1:000000000000:secret:bootstrap-sentry
-              AssertDescription: SentryDsnSecretArn is required.
+            - Assert: !Or
+                  - !Equals [!Ref Environment, staging]
+                  - !And
+                    - !Not [!Equals [!Ref SentryDsnSecretArn, '']]
+                    - !Not
+                      - !Equals
+                        - !Ref SentryDsnSecretArn
+                        - arn:aws:secretsmanager:us-east-1:000000000000:secret:bootstrap-sentry
+              AssertDescription: SentryDsnSecretArn is required in production.
+            - Assert: !Or
+                  - !Equals [!Ref NonProductionSentryDsnSecretArn, '']
+                  - !Not [!Equals [!Ref SentryDsnSecretArn, !Ref NonProductionSentryDsnSecretArn]]
+              AssertDescription: Staging Sentry must use a separate project and secret.
             - Assert: !Or
                   - !Equals [!Ref WebSearchProvider, none]
                   - !Not
@@ -265,7 +279,10 @@ Conditions:
     ShouldCreateService: !Equals [!Ref CreateService, 'true']
     UseBrave: !Equals [!Ref WebSearchProvider, brave]
     UseTriggerSchedules: !Equals [!Ref EnableTriggerSchedules, 'true']
-    IsStaging: !Equals [!Ref Environment, staging]
+    IsProduction: !Equals [!Ref Environment, production]
+    UseStagingSentry: !And
+        - !Equals [!Ref Environment, staging]
+        - !Not [!Equals [!Ref NonProductionSentryDsnSecretArn, '']]
     HasAlertEmail: !And
         - !Condition ShouldCreateService
         - !Not [!Equals [!Ref AlertEmail, '']]
@@ -363,7 +380,12 @@ Resources:
                                 - !Ref OpenAIApiKeySecretArn
                                 - !Ref WalletSeedSecretArn
                                 - !Ref MongoUriSecretArn
-                                - !Ref SentryDsnSecretArn
+                                - !If [IsProduction, !Ref SentryDsnSecretArn, !Ref 'AWS::NoValue']
+                                - !If [
+                                      UseStagingSentry,
+                                      !Ref NonProductionSentryDsnSecretArn,
+                                      !Ref 'AWS::NoValue',
+                                  ]
                                 - !If [
                                       UseBrave,
                                       !Ref BraveSearchApiKeySecretArn,
@@ -586,8 +608,6 @@ Resources:
                         Value: !Ref Environment
                       - Name: SENTRY_RELEASE
                         Value: !Ref ImageTag
-                      - Name: SENTRY_TRACES_SAMPLE_RATE
-                        Value: !If [IsStaging, '1', '0.1']
                       - Name: AI_AGENT_DEPLOYMENT_ID
                         Value: !Ref DeploymentId
                   Secrets:
@@ -597,8 +617,16 @@ Resources:
                         ValueFrom: !Ref WalletSeedSecretArn
                       - Name: AI_AGENT_MONGO_URI
                         ValueFrom: !Ref MongoUriSecretArn
-                      - Name: SENTRY_DSN
-                        ValueFrom: !Ref SentryDsnSecretArn
+                      - !If
+                        - IsProduction
+                        - Name: SENTRY_DSN
+                          ValueFrom: !Ref SentryDsnSecretArn
+                        - !Ref 'AWS::NoValue'
+                      - !If
+                        - UseStagingSentry
+                        - Name: SENTRY_NON_PROD_DSN
+                          ValueFrom: !Ref NonProductionSentryDsnSecretArn
+                        - !Ref 'AWS::NoValue'
                       - !If
                         - UseBrave
                         - Name: BRAVE_SEARCH_API_KEY

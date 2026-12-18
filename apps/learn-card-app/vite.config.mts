@@ -30,6 +30,7 @@ import { documentBrandingFor } from './src/config/documentBranding';
 import { createCodeSplitting } from './src/buildPlugins/vendorChunks';
 import { parseLearnCardAppEnvironment } from './src/config/buildEnvironment';
 import { registryProxyDevServer } from '../../packages/learn-card-base/src/registry-proxy/registryProxyDevServer';
+import { browserSentryBuild } from '../../scripts/browserSentryBuild';
 
 // Re-optimization can replace chunks without changing a dependency entry's URL version.
 // Revalidate dev responses instead of keeping Vite's year-long immutable browser cache.
@@ -436,6 +437,12 @@ export const learnCardViteConfig = async (
     // Refresh) or when source/debug mode is explicitly enabled. Production and self-host
     // docker-builds leave it off so consumers get the optimized prebuilt workspace dist.
     const useSourceConditions = useDockerSourceMode || command === 'serve';
+    const sentry = browserSentryBuild(
+        'learn-card-app',
+        packageVersion,
+        __dirname,
+        command === 'build' && mode === 'production' && frameworkMode && !useDockerSourceMode
+    );
 
     return {
         plugins: [
@@ -480,8 +487,10 @@ export const learnCardViteConfig = async (
                       }),
                   ]
                 : []),
+            sentry.plugins,
         ],
         build: {
+            sourcemap: sentry.sourcemap,
             target: 'esnext',
             cssTarget: ['chrome111', 'safari16.4', 'firefox128'],
             outDir: path.join(__dirname, 'build'),
@@ -624,7 +633,7 @@ export const learnCardViteConfig = async (
             __CAPGO_DEFAULT_CHANNEL__: JSON.stringify(
                 readDefaultChannel(path.join(__dirname, 'capacitor.config.ts')) ?? ''
             ),
-            __APP_BUILD_ENV__: JSON.stringify(environment),
+            __APP_BUILD_ENV__: JSON.stringify({ ...environment, sentryRelease: sentry.release }),
             IS_PRODUCTION: mode === 'production',
             __LC_DOCUMENT_BRANDING__: JSON.stringify(documentBranding()),
         },

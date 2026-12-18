@@ -24,6 +24,7 @@ const log = getLogger('my-feature');
 log.debug('wallet ready');
 log.info('profile loaded', { profileId: '123' });
 log.warn('cache miss', { key });
+log.warn('persistent storage unavailable', { report: true });
 log.error(err); // just the error — uses error.message
 log.error('sign-in failed', err); // message + error
 log.info(isEnabled); // just a value
@@ -60,10 +61,15 @@ logger.info('app boot');
 | --------------------- | --------------- | --------------------------------------------------------------- |
 | `log.debug(msg, ...)` | `console.debug` | **dropped** — never reaches Sentry or console                   |
 | `log.info(msg, ...)`  | `console.info`  | Sentry breadcrumb (timeline context)                            |
-| `log.warn(msg, ...)`  | `console.warn`  | `console.warn` + Sentry `captureMessage`                        |
+| `log.warn(msg, ...)`  | `console.warn`  | `console.warn` + Sentry warning breadcrumb                      |
 | `log.error(msg, ...)` | `console.error` | `console.error` + Sentry `captureException` or `captureMessage` |
 
 > `debug` is silenced only in production builds (`NODE_ENV === 'production'`). Staging builds with a Sentry transport configured still show debug output in devtools. Use `info` if you need the event to appear in Sentry's breadcrumb trail.
+
+Use `warn` for handled conditions such as retries or an expected sign-in outcome, and `error` for
+unexpected terminal failures. For an actionable degradation that should remain a warning, pass
+`{ report: true }` to `warn` to send a standalone warning event instead of a breadcrumb. The option
+is stripped from log metadata and does not bypass reporting preferences.
 
 ---
 
@@ -71,13 +77,13 @@ logger.info('app boot');
 
 All methods accept **any number of arguments in any order** (rest-args). The logger classifies each one and slots it into the right place — nothing is silently dropped or char-spread into the metadata bag.
 
-| Argument type                                 | Handling                                                                                                                                                 |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Error** object                              | First wins the `err` slot — sent to `captureException` (error level) or surfaced as `extra.error` (warn level). Additional Errors collect into `values`. |
-| **String**                                    | First wins the log message. Additional strings collect into `values`.                                                                                    |
-| **Plain object** `{ key: value }`             | Treated as metadata. Multiple objects merge into one `extra` bag (later wins on key conflicts).                                                          |
-| **Primitive** — `boolean`, `number`, `bigint` | Collected into `values`. Sentry sees `{ value: x }` for a single leftover or `{ values: [...] }` for multiple.                                           |
-| **Array**                                     | Same as a primitive — collected into `values`.                                                                                                           |
+| Argument type                                 | Handling                                                                                                                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Error** object                              | First wins the `err` slot — sent to `captureException` (error level) or surfaced as stringified `error` data (warn level). Additional Errors collect into `values`. |
+| **String**                                    | First wins the log message. Additional strings collect into `values`.                                                                                               |
+| **Plain object** `{ key: value }`             | Treated as metadata. Multiple objects merge into one `extra` bag (later wins on key conflicts).                                                                     |
+| **Primitive** — `boolean`, `number`, `bigint` | Collected into `values`. Sentry sees `{ value: x }` for a single leftover or `{ values: [...] }` for multiple.                                                      |
+| **Array**                                     | Same as a primitive — collected into `values`.                                                                                                                      |
 
 If a method is called with only an `Error` and no string, the log message falls back to `error.message`.
 
@@ -122,8 +128,7 @@ log.error('sign-in failed', err, { userId, provider: 'firebase' });
 // Message + extra primitive + error (any order works — Error is recovered)
 log.warn('failed to fetch boost', boostUri, err);
 // console:  '[scope]' 'failed to fetch boost' Error('…') 'lc:boost:abc'
-// Sentry:   captureMessage('failed to fetch boost', 'warning', tags,
-//                          { value: 'lc:boost:abc', error: 'Error: …' })
+// Sentry:   warning breadcrumb with data: { value: 'lc:boost:abc', error: 'Error: …' }
 
 // Multi-key context — prefer a meta object over positional pairs
 log.warn('UID mismatch', { expected, got });
@@ -162,11 +167,11 @@ log.error('lookup failed', { userEmail: 'user@example.com', code: 404 });
 
 // Bypass scrubbing for internal debug tooling only
 log.warn('debug identity', { email: 'user@example.com', allowPii: true });
-// Sentry extra → { email: 'user@example.com' }  (allowPii itself is stripped)
+// Sentry breadcrumb data → { email: 'user@example.com' }  (allowPii itself is stripped)
 
 // Secret fields remain protected even with allowPii
 log.warn('debug identity', { seed: '...', allowPii: true });
-// Sentry extra → { seed: '[scrubbed]' }
+// Sentry breadcrumb data → { seed: '[scrubbed]' }
 ```
 
 > Never use `allowPii: true` in production code paths.
@@ -175,7 +180,9 @@ log.warn('debug identity', { seed: '...', allowPii: true });
 
 ## Privacy gate
 
-When `bugReportsEnabled` is `false` (user opted out), **no events reach Sentry**. Console output is unaffected. The gate is wired automatically — `useSentryIdentify` calls `configureLoggerContext({ bugReportsEnabled })` whenever user preferences change.
+When `bugReportsEnabled` is `false` (user opted out), the logger sends **neither standalone events nor
+breadcrumbs** to Sentry. Console warnings and errors still appear. The gate is wired automatically —
+`useSentryIdentify` calls `configureLoggerContext({ bugReportsEnabled })` whenever user preferences change.
 
 ### File extraction diagnostics (LC-2202)
 

@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
     user: null as { uid?: string; email?: string; verifierId?: string } | null,
     platform: 'android',
     fallback: vi.fn(),
+    warn: vi.fn(),
     webGet: vi.fn(),
     webSet: vi.fn(),
     webClear: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock('learn-card-base/stores/sqliteStore', () => ({
     sqliteStore: { get: { db: () => mocks.db } },
 }));
 vi.mock('learn-card-base/SQL/sqliteReady', () => ({ waitForSQLiteReady: async () => undefined }));
-vi.mock('../logging/logger', () => ({ getLogger: () => ({ warn: vi.fn() }) }));
+vi.mock('../logging/logger', () => ({ getLogger: () => ({ warn: mocks.warn }) }));
 import {
     clearPlatformPrivateKey,
     getPlatformPrivateKey,
@@ -86,6 +87,15 @@ describe('native account key persistence', () => {
         });
         mocks.user = { uid: `learner's "id"` };
         expect(await getPlatformPrivateKey()).toBe('first-key');
+        expect(opened).toBe(false);
+    });
+    it('only records a breadcrumb if logout already removed the users table', async () => {
+        sqlite.exec('DROP TABLE users');
+        await clearPlatformPrivateKey();
+        expect(mocks.warn).toHaveBeenCalledExactlyOnceWith(
+            'clearPlatformPrivateKey: sqlite error',
+            expect.objectContaining({ message: expect.stringContaining('no such table') })
+        );
         expect(opened).toBe(false);
     });
     it('keeps the browser storage backend independent of native SQLite', async () => {

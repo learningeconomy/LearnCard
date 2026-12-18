@@ -29,7 +29,6 @@ export default createVitestConfig(brainServicePreset, {
             'src/helpers/posthog.helpers.test.ts',
             'src/helpers/rateLimit.helpers.test.ts',
             'src/helpers/invite-email.helpers.test.ts',
-            'src/helpers/sentry.helpers.test.ts',
             'src/helpers/credential-display.helpers.test.ts',
             'src/helpers/refresh-send-intent.helpers.test.ts',
             'src/helpers/credentialSubject.helpers.test.ts',

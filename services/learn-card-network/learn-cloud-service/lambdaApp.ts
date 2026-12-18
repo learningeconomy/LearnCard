@@ -2,17 +2,12 @@ import serverlessHttp from 'serverless-http';
 import type { Context, APIGatewayProxyResultV2, APIGatewayProxyEventV2 } from 'aws-lambda';
 import { awsLambdaRequestHandler } from '@trpc/server/adapters/aws-lambda';
 import * as Sentry from '@sentry/serverless';
+import { initBackendSentry } from '@learncard/helpers/backend-sentry';
 import Fastify, { type FastifyInstance } from 'fastify';
 
 import app from './src/openapi';
 import { appRouter, createContext } from './src/app';
 import { createOpenApiAwsLambdaHandler } from './src/helpers/shim';
-import {
-    handleTrpcError,
-    sentryBeforeSend,
-    getTracesSampleRate,
-} from './src/helpers/sentry.helpers';
-import { environment } from './src/config/environment';
 import { toServerlessApplication } from './src/helpers/serverlessApplication';
 import {
     assertShareContentEnvironmentConfiguration,
@@ -20,19 +15,7 @@ import {
     registerShareContentRoutes,
 } from './src/share-content';
 
-Sentry.AWSLambda.init({
-    dsn: environment.SENTRY_DSN,
-    environment: environment.SENTRY_ENV,
-    enabled: Boolean(environment.SENTRY_DSN),
-    tracesSampleRate: getTracesSampleRate(),
-    beforeSend: sentryBeforeSend,
-    integrations: [
-        new Sentry.Integrations.Console(),
-        new Sentry.Integrations.Http({ tracing: true }),
-        new Sentry.Integrations.ContextLines(),
-        new Sentry.Integrations.Mongo(),
-    ],
-});
+const { handleTrpcError } = initBackendSentry(Sentry, { mongo: true });
 
 // Fail the cold start on an enabled-but-invalid LC-2187 share-content
 // configuration; a disabled configuration is a no-op.

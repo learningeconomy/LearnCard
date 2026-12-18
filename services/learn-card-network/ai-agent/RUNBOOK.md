@@ -52,7 +52,8 @@ Create one AWS Secrets Manager secret for each environment variable below. Store
 - `BRAVE_SEARCH_API_KEY` when `WebSearchProvider=brave`
 - `AI_AGENT_WALLET_SEED`
 - `AI_AGENT_MONGO_URI`
-- `SENTRY_DSN`
+- `SENTRY_DSN` in production only (parameter `SentryDsnSecretArn`)
+- optional `SENTRY_NON_PROD_DSN` from a separate Sentry project in staging (parameter `NonProductionSentryDsnSecretArn`); leave unset if no separate project exists
 - the matching LaunchDarkly environment server-side SDK key used as `LAUNCHDARKLY_SDK_KEY`
 - the dedicated Trigger.dev project's **PROD** secret used as `TRIGGER_SECRET_KEY`
 
@@ -282,19 +283,21 @@ Configure each project's **Prod** environment with the same runtime values used 
   `AI_AGENT_TRIGGER_ENABLED=true`, `AI_AGENT_AUTONOMY_DEV_ENABLED=false`,
   `AI_AGENT_DEBUG_ENABLED=false`, and `AI_AGENT_SELF_IMPROVEMENT_ENABLED=true`
 - `LAUNCHDARKLY_SDK_KEY` from the matching LearnCard LaunchDarkly environment
-- `OPENAI_API_KEY`, `AI_AGENT_WALLET_SEED`, `AI_AGENT_MONGO_URI`, `SENTRY_DSN`, and
-  `BRAVE_SEARCH_API_KEY` when Brave is enabled
+- `OPENAI_API_KEY`, `AI_AGENT_WALLET_SEED`, `AI_AGENT_MONGO_URI`, and `BRAVE_SEARCH_API_KEY`
+  when Brave is enabled
+- `SENTRY_DSN` in production only. Staging ignores the old `SENTRY_DSN`; leave Sentry disabled
+  unless you can set `SENTRY_NON_PROD_DSN` to a verified separate Sentry project.
 - `AI_AGENT_WALLET_DID_WEB` when ECS uses a service profile, with the same value as ECS
 - `AI_AGENT_AUTH_DOMAIN`, `AI_AGENT_CLOUD_URL`, `AI_AGENT_NETWORK_URL`,
   `AI_AGENT_CONSENT_FLOW_CONTRACT_URI`, and `AI_AGENT_CONSENT_FLOW_APP_URL`
 - `AI_AGENT_MONGO_DB_NAME`, `AI_AGENT_ENCRYPTION_KEY_ID`, and the same
   run/budget/web-search settings as ECS
 
-`trigger.config.ts` synchronizes GPT-5.6 Luna with its configured token prices, the trace
-sample rate (`1` for staging, `0.1` for production), and the Git commit release. The workflow
-passes `AI_AGENT_TRIGGER_ENVIRONMENT` into the CLI; set that variable explicitly for manual
-Trigger deployments too. The remaining runtime variables above are pre-provisioned and must
-be updated when their ECS counterparts rotate.
+`trigger.config.ts` synchronizes GPT-5.6 Luna with its configured token prices and the Git
+commit release. Delete any old `SENTRY_TRACES_SAMPLE_RATE` override in Trigger.dev to use the
+service defaults: `0` outside production and `0.1` in production. Keep an override only if
+you want a different rate. Runtime variables above are pre-provisioned and must be updated
+when their ECS counterparts rotate.
 
 Trigger.dev injects that project's PROD `TRIGGER_SECRET_KEY` into task runs. Do not add the
 personal access token to the task environment. The deployment workflow uses that PAT only for
@@ -457,21 +460,18 @@ is hashed in application logs. They do not contain DIDs, prompts, model response
 arguments/results, credentials, memory contents, or exception messages. Metrics use the CloudWatch `PutMetricData`
 API and therefore do not add EMF JSON records to the application log stream.
 
-With Sentry configured, **all ordinary safe log records with a run ID are sent to both
-CloudWatch and Sentry**, including the sequence above, contextual `service.error`, and
-`autonomy.occurrence.completed` records with a run ID. Forwarding is confined to existing
-sanitized per-run `writeLog` producers, never global console/stdout capture. HTTP completion
-has no added run-ID propagation and stays CloudWatch-only, along with startup/delivery log
-lines, autonomy cycle summaries, and occurrences without a run ID. A service error without run context still has its
-existing separate Sentry operational exception, but not a forwarded run-log record.
+Only sanitized warning/error log records with a run ID are forwarded to Sentry, including
+contextual `service.error` records and failed autonomy occurrences. Informational run logs
+remain in the application log. Forwarding never captures global console/stdout, HTTP
+completion, or records without a run ID. A service error without run context can still
+produce a Sentry operational exception.
 
 The installed SDK 7.61.0 has no native structured Logs transport. Each forwarded record is
 one bounded event with `recordKind=application-log`, `component=application-log`, and
 `extra.logRecord` containing the original event name, log level, Unix timestamp, process-local
 monotonic sequence, and capped primitive log fields. Warning records retain `level=warn`
 inside the record and use Sentry's `warning` event severity. The existing 256-character string
-limit applies. There is no whole-run list buffer or tail cap: long runs retain every emitted
-safe record as separate events. Query by `recordKind=application-log` and `runId`; inspect
+limit applies. Query by `recordKind=application-log` and `runId`; inspect
 `extra.logRecord`. These are legacy Sentry events, not native Logs-product records. Ordering
 uses timestamp and sequence within a process; sequence is not globally comparable across
 workers or restarts.
@@ -480,22 +480,18 @@ Run-log tags have an explicit bounded allowlist: `component`, `recordKind`, `run
 hashed `correlationId`/`ownerId`, `triggerType`, `phase`, and `status`, when present. All
 sanitized fields remain in `extra.logRecord.fields`. Counters, tool/model/runtime values,
 budgets, provider IDs, schedule IDs, and timestamps are not indexed as run-log tags.
-Existing lifecycle/error metadata is unchanged.
 
-Sentry additionally receives the deployment check and the existing unsampled lifecycle/error
-events for run start/success/failure, model outcomes, tool outcomes, and post-run outcomes.
-`agent.post-run.started` remains a lifecycle event only: no ordinary log line is invented.
-Events carry main/post-run phase, trigger type, budgets, duration, observed cumulative token
-usage, completed model calls, and tool success/failure counts. Exception events preserve
-privacy-safe original types, diagnostic text, up to five causes, and sanitized stack frames.
-Primary and retrospective failures retain the original error/cause rather than replacing it
-with an operational placeholder.
+Sentry also receives a deployment check when enabled, and unsampled operational exceptions
+for model, tool, run, and post-run failures. Those events carry main/post-run phase, trigger
+type, budgets, duration, observed cumulative token usage, completed model calls, and tool
+success/failure counts. Exception events preserve privacy-safe original types, diagnostic
+text, up to five causes, and sanitized stack frames.
 
-Performance transactions and child spans are separate: staging samples all traces and
-production defaults to `0.1`; `SENTRY_TRACES_SAMPLE_RATE=0` still emits all safe run logs and
-lifecycle/error events. Filter lifecycle/error events by run ID, environment, release, phase,
-and status. A failed tool can coexist with a successful main run; post-run failure is also
-distinct from the HTTP/main-run result.
+Performance transactions and child spans are separate. Production defaults to 10% trace
+sampling; other environments default to no traces. `SENTRY_TRACES_SAMPLE_RATE=0` still
+allows operational exceptions and sanitized warning/error run logs. Filter those events by
+run ID, environment, release, phase, and status. A failed tool can coexist with a successful
+main run; post-run failure is also distinct from the HTTP/main-run result.
 
 Sensitive-content registration is bounded and local only. It covers request context, provider
 responses before tool JSON parsing, tool arguments/results, and retrospective inputs/output.
@@ -516,15 +512,8 @@ No stopword exemption or weaker token matching is introduced. Non-overlapping di
 text, error type, sanitized frames, and existing known-safe internal literals remain useful;
 overlapping external diagnostic detail is sacrificed to preserve prompt/output/tool privacy.
 
-**Volume/cost:** each emitted safe run log adds one unsampled Sentry event, in addition to the
-existing lifecycle/error event stream. A completed run adds `3 + M + T` log events for run
-start/end, post-run end, model outcome records (`M`), and tool records (`T`), plus contextual
-service-error and autonomy-occurrence records. HTTP completion adds no Sentry event.
-A basic completed run with one model call and no tools is approximately 9 events rather
-than 5 (5 lifecycle + 4 log records), for both HTTP and direct invocation: 80% more event
-traffic with correspondingly higher ingestion/quota/storage cost. Static fingerprints group log events by event name, not by run.
-Lower trace sampling does not lower this volume. Delivery remains subject to the configured
-SDK transport, Sentry availability, quotas, and rate limits.
+A run without warnings or failures emits no Sentry events when trace sampling is disabled.
+Static fingerprints group forwarded warning/error log records by event name, not by run.
 
 Offline regression commands (no live Sentry transport, production calls, or environment sync):
 
@@ -536,19 +525,19 @@ bun run smoke:sentry
 
 ## Common failures
 
-| Symptom                                     | Check                                                                                                                                            |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| ECS service cannot place a task             | Private subnet capacity, Fargate ARM64 availability, task security group, and execution-role permissions                                         |
-| Listener rule or certificate creation fails | Listener ARN, unused priority, hosted-zone ownership, ACM validation records, and ELB permissions                                                |
-| New task never becomes healthy              | `/api/health/ready`, Mongo connectivity, NAT/VPC routing, required secret ARNs, OpenAI secret                                                    |
-| DID Auth always returns 401                 | `AI_AGENT_AUTH_DOMAIN` exactly matches the public origin; clocks are correct; challenge Mongo writes succeed                                     |
-| `getConsentedUserData` fails                | Contract URI, test-account grant, LearnCard network/cloud URLs, agent wallet seed                                                                |
-| Web search tool is missing                  | `AI_AGENT_WEB_SEARCH_PROVIDER=brave` and `BRAVE_SEARCH_API_KEY` secret are present                                                               |
-| Sentry has no events                        | `/api/health` reports `observability.sentry.delivery=delivered`; verify the raw-URL `SENTRY_DSN`, NAT egress, and Sentry staging environment     |
-| CloudWatch custom metrics are absent        | ECS task role permits `cloudwatch:PutMetricData`, `AI_AGENT_CLOUDWATCH_METRICS_ENABLED=true`, and the configured namespace matches the dashboard |
-| Estimated cost is zero or implausible       | Model name and both current per-million token prices                                                                                             |
-| Requests stop near two minutes              | `RunTimeoutMs`, client timeout, model/provider latency                                                                                           |
-| ECS cannot read a secret                    | Secret ARN, execution-role resource policy, and `kms:Decrypt` for customer-managed keys                                                          |
+| Symptom                                     | Check                                                                                                                                             |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ECS service cannot place a task             | Private subnet capacity, Fargate ARM64 availability, task security group, and execution-role permissions                                          |
+| Listener rule or certificate creation fails | Listener ARN, unused priority, hosted-zone ownership, ACM validation records, and ELB permissions                                                 |
+| New task never becomes healthy              | `/api/health/ready`, Mongo connectivity, NAT/VPC routing, required secret ARNs, OpenAI secret                                                     |
+| DID Auth always returns 401                 | `AI_AGENT_AUTH_DOMAIN` exactly matches the public origin; clocks are correct; challenge Mongo writes succeed                                      |
+| `getConsentedUserData` fails                | Contract URI, test-account grant, LearnCard network/cloud URLs, agent wallet seed                                                                 |
+| Web search tool is missing                  | `AI_AGENT_WEB_SEARCH_PROVIDER=brave` and `BRAVE_SEARCH_API_KEY` secret are present                                                                |
+| Sentry has no events                        | Staging is disabled by default. When configured, expect `observability.sentry.delivery=delivered` on `/api/health`; check the DSN and NAT egress. |
+| CloudWatch custom metrics are absent        | ECS task role permits `cloudwatch:PutMetricData`, `AI_AGENT_CLOUDWATCH_METRICS_ENABLED=true`, and the configured namespace matches the dashboard  |
+| Estimated cost is zero or implausible       | Model name and both current per-million token prices                                                                                              |
+| Requests stop near two minutes              | `RunTimeoutMs`, client timeout, model/provider latency                                                                                            |
+| ECS cannot read a secret                    | Secret ARN, execution-role resource policy, and `kms:Decrypt` for customer-managed keys                                                           |
 
 ## Secret and key rotation
 

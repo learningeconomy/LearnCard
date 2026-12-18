@@ -13,6 +13,8 @@ const host = vi.hoisted(() => ({
     wallet: null as BespokeLearnCard | null,
     switchedDid: undefined as string | undefined,
     init: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
 }));
 vi.mock('learn-card-base', async () => ({
     useWallet: () => ({ initWallet: host.init }),
@@ -68,7 +70,7 @@ vi.mock('../../hooks/useToast', () => ({
 vi.mock('../queries/queries', () => ({ invalidateBoostRecipientQueries: vi.fn() }));
 vi.mock('../connectionPrompts', () => ({ connectionPromptKeys: {} }));
 vi.mock('../../logging/logger', () => ({
-    getLogger: () => ({ debug: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }),
+    getLogger: () => ({ debug: vi.fn(), error: host.error, warn: host.warn, info: vi.fn() }),
 }));
 
 import {
@@ -98,6 +100,7 @@ const makeWallet = (did = 'did:example:reader') => {
     const get = vi.fn().mockResolvedValue([{ uri: 'uri-1', id: 'r1', category: CATEGORY }]);
     const getCount = vi.fn().mockResolvedValue(3);
     const remove = vi.fn().mockResolvedValue(undefined);
+    const getRevokedCredentials = vi.fn();
     const flushIndex = vi.fn().mockResolvedValue(undefined);
     const read = vi.fn().mockResolvedValue({
         type: ['VerifiableCredential'],
@@ -108,10 +111,10 @@ const makeWallet = (did = 'did:example:reader') => {
         id: { did: () => did },
         cache: { flushIndex },
         index: { LearnCloud: { getPage, get, getCount, remove } },
-        invoke: { countBoosts: vi.fn() },
+        invoke: { countBoosts: vi.fn(), getRevokedCredentials },
         read,
     } as unknown as BespokeLearnCard;
-    return { getPage, get, getCount, read, remove, flushIndex };
+    return { getPage, get, getCount, read, remove, flushIndex, getRevokedCredentials };
 };
 
 beforeEach(() => {
@@ -170,6 +173,23 @@ describe('credential index writers (LC-2383)', () => {
 });
 
 describe('revoked-credential sync (LC-2383)', () => {
+    it('continues removing revoked credentials when one record fails and leaves only a warning', async () => {
+        const { get, remove, getRevokedCredentials } = makeWallet();
+        get.mockResolvedValueOnce([{ id: 'first' }]).mockResolvedValueOnce([{ id: 'second' }]);
+        const failure = new Error('record was already removed');
+        remove.mockRejectedValueOnce(failure);
+        getRevokedCredentials.mockResolvedValue(['uri-1', 'uri-2']);
+
+        renderHook(() => useSyncRevokedCredentials(true), { wrapper });
+
+        await waitFor(() => expect(remove).toHaveBeenCalledWith('second'));
+        expect(host.warn).toHaveBeenCalledExactlyOnceWith(
+            '[useSyncRevokedCredentials] Error removing credential',
+            failure
+        );
+        expect(host.error).not.toHaveBeenCalled();
+    });
+
     // goblincore r4575035411: index refetches run in the background, so the rest of the
     // cleanup (troop-ID refresh) still happens while the skills walk is pending or failing.
     const observe = async (queryKey: string[], refetch: () => Promise<unknown>) => {
@@ -184,10 +204,8 @@ describe('revoked-credential sync (LC-2383)', () => {
         ['never settles', () => new Promise<never>(() => undefined)],
         ['fails', () => Promise.reject(new Error('skills walk failed'))],
     ])('finishes cleanup while the skills refetch %s', async (_l, refetch) => {
-        const { remove } = makeWallet();
-        (
-            host.wallet as unknown as { invoke: Record<string, unknown> }
-        ).invoke.getRevokedCredentials = vi.fn().mockResolvedValue(['uri-1']);
+        const { remove, getRevokedCredentials } = makeWallet();
+        getRevokedCredentials.mockResolvedValue(['uri-1']);
         const skills = await observe(['useGetSkills', ''], refetch);
         const troops = await observe(['currentUserTroopIds'], () => Promise.resolve([]));
 

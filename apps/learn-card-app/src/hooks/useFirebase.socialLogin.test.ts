@@ -8,6 +8,7 @@ import { notifyGoogleSignedIn } from './signInInstrumentation';
 const mocks = vi.hoisted(() => ({
     appleSignIn: vi.fn(),
     credentialFromResult: vi.fn<() => object | null>(() => ({})),
+    confirmPhoneOtp: vi.fn(),
     debugEvent: vi.fn(),
     firebaseAuth: { currentUser: null as null | { getIdToken: () => Promise<string> } },
     setLoginType: vi.fn(),
@@ -79,6 +80,7 @@ vi.mock('learn-card-base', () => ({
     useSignInAdapter: () => ({
         signInWithGoogle: mocks.googleSignIn,
         signInWithApple: mocks.appleSignIn,
+        confirmPhoneOtp: mocks.confirmPhoneOtp,
     }),
     destroyRecaptcha: vi.fn(),
     ensureRecaptcha: vi.fn(),
@@ -138,6 +140,25 @@ describe('useFirebase social login hardening', () => {
         mocks.credentialFromResult.mockReturnValue({});
         mocks.signInWithCredential.mockResolvedValue({});
         localStorage.clear();
+    });
+
+    it('keeps an invalid SMS code in the retry flow without reporting the provider payload', async () => {
+        const failure = Object.assign(new Error('Provider response contained private data'), {
+            code: 'auth/invalid-verification-code',
+        });
+        mocks.confirmPhoneOtp.mockRejectedValueOnce(failure);
+        const { result } = renderHook(() => useFirebase());
+        const onSuccess = vi.fn();
+        const onError = vi.fn();
+
+        await result.current.verifySmsAuthCode('123456', onSuccess, onError);
+
+        expect(onSuccess).not.toHaveBeenCalled();
+        expect(onError).toHaveBeenCalledWith(expect.stringContaining(failure.code));
+        expect(mocks.logWarn).toHaveBeenCalledExactlyOnceWith('SMS code confirmation failed', {
+            code: failure.code,
+        });
+        expect(mocks.logError).not.toHaveBeenCalled();
     });
 
     it('allows only one provider attempt while a social login is pending', async () => {
@@ -382,6 +403,26 @@ describe('useFirebase social login hardening', () => {
             failure_reason: 'missing_popup_result',
         });
         expect(mocks.presentAlert).toHaveBeenCalledWith('Something went wrong. Please try again.');
+    });
+
+    it.each([
+        [{ code: 'network-request-failed' }, 'network'],
+        [new Error('missing initial state'), 'missing_initial_state'],
+        [new Error('INTERNAL ASSERTION FAILED'), 'provider_internal'],
+    ] as const)('keeps Google startup failure %s out of error reporting', async (error, reason) => {
+        mocks.googleSignIn.mockRejectedValueOnce(error);
+        const { result } = renderHook(() => useFirebase());
+
+        await act(async () => {
+            await result.current.googleLogin();
+        });
+
+        expect(mocks.newModal).toHaveBeenCalledOnce();
+        expect(mocks.logWarn).toHaveBeenCalledWith(
+            'Google login did not complete',
+            expect.objectContaining({ failureReason: reason })
+        );
+        expect(mocks.logError).not.toHaveBeenCalled();
     });
 
     it('shows feedback when Google returns without a user', async () => {

@@ -238,7 +238,7 @@ try {
         triggerSource: 'offline',
         startedAt: '2026-01-01T00:00:00.000Z',
         completedAt: '2026-01-01T00:00:01.000Z',
-        dueCount: 2,
+        dueCount: 3,
         results: [
             {
                 ownerDid,
@@ -252,6 +252,13 @@ try {
                 scheduleId: 'without-run',
                 scheduledFor: '2026-01-01T00:00:00.000Z',
                 status: 'skipped',
+            },
+            {
+                ownerDid,
+                scheduleId: `failed-${'x'.repeat(400)}`,
+                scheduledFor: '2026-01-01T00:00:00.000Z',
+                status: 'failed',
+                runId: 'c15bb7ec-b364-4dbd-8e5b-eeedbc543ccd',
             },
         ],
     });
@@ -270,16 +277,10 @@ try {
     assert.equal(modelFailure?.exception?.values?.[0]?.type, 'RangeError');
     assert.equal(modelFailure?.exception?.values?.[0]?.stacktrace?.frames?.[0]?.lineno, 17);
     assert.match(String(modelFailure?.tags?.correlationId), /^sha256:/);
-    const successEvent = memory.events.find(
-        event =>
-            event.message === 'agent.run.succeeded' &&
-            event.tags?.runId === 'bbf91f0f-3377-4df1-90d7-3fe3a5b5a407'
+    assert.equal(
+        memory.events.some(event => event.level === 'info'),
+        false
     );
-    assert.equal(successEvent?.tags?.toolFailures, 1);
-    assert.equal(successEvent?.tags?.toolSuccesses, 1);
-    assert.equal(successEvent?.tags?.toolCalls, 2);
-    assert.equal(successEvent?.tags?.modelCalls, 2);
-    assert.equal(successEvent?.tags?.totalTokens, 60);
     const toolFailure = memory.events.find(event => event.tags?.component === 'agent.tool');
     assert.equal(toolFailure?.exception?.values?.[0]?.value, 'Tool transport refused [REDACTED]');
     const limitFailure = memory.events.find(
@@ -310,7 +311,6 @@ try {
         {
             runId: '8ab2e4cf-8291-4d07-8962-b79d8c126abe',
             sequence: [
-                ['agent.run.started', 'info'],
                 ['agent.model.failed', 'error'],
                 ['agent.run.failed', 'error'],
             ],
@@ -318,34 +318,24 @@ try {
         {
             runId: 'bbf91f0f-3377-4df1-90d7-3fe3a5b5a407',
             sequence: [
-                ['agent.run.started', 'info'],
-                ['agent.model.completed', 'info'],
-                ['agent.tool.completed', 'info'],
                 ['agent.tool.completed', 'warn'],
-                ['agent.model.completed', 'info'],
-                ['agent.run.succeeded', 'info'],
-                ['agent.post-run.succeeded', 'info'],
                 ['service.error', 'error'],
-                ['autonomy.occurrence.completed', 'info'],
             ],
         },
         {
             runId: 'ae24ce50-ced1-4d22-8122-f2e0ab87e71c',
-            sequence: [
-                ['agent.run.started', 'info'],
-                ['agent.model.completed', 'info'],
-                ['agent.run.failed', 'error'],
-            ],
+            sequence: [['agent.run.failed', 'error']],
         },
         {
             runId: '3a02710b-adb6-4b6b-9b42-8a6c5f860a41',
             sequence: [
-                ['agent.run.started', 'info'],
-                ['agent.model.completed', 'info'],
-                ['agent.run.succeeded', 'info'],
                 ['agent.model.failed', 'error'],
                 ['agent.post-run.failed', 'error'],
             ],
+        },
+        {
+            runId: 'c15bb7ec-b364-4dbd-8e5b-eeedbc543ccd',
+            sequence: [['autonomy.occurrence.completed', 'error']],
         },
     ];
     const logEvents = memory.events.filter(event => event.tags?.recordKind === 'application-log');
@@ -396,28 +386,9 @@ try {
             expected.sequence
         );
     }
-    const successfulLogs = logRecords.filter(
-        record => record.fields.runId === 'bbf91f0f-3377-4df1-90d7-3fe3a5b5a407'
-    );
-    for (const record of successfulLogs) {
-        if (record.event !== 'agent.run.succeeded' && record.event !== 'agent.post-run.succeeded')
-            continue;
-        assert.equal(record.fields.modelCalls, 2);
-        assert.equal(record.fields.toolSuccesses, 1);
-        assert.equal(record.fields.toolFailures, 1);
-        assert.equal(record.fields.cumulativeTotalTokens, 60);
-    }
-    assert.equal(
-        successfulLogs.find(record => record.event === 'agent.post-run.succeeded')?.fields.phase,
-        'post-run'
-    );
-    assert.equal(
-        String(
-            successfulLogs.find(record => record.event === 'autonomy.occurrence.completed')?.fields
-                .scheduleId
-        ).length,
-        256
-    );
+    const occurrence = logRecords.find(record => record.event === 'autonomy.occurrence.completed');
+    assert.equal(occurrence?.fields.status, 'failed');
+    assert.equal(String(occurrence?.fields.scheduleId).length, 256);
     assert.equal(JSON.stringify(logEvents).includes('Provider exhausted connection pool'), false);
     assert.equal(JSON.stringify(logEvents).includes('Tool transport refused'), false);
 
@@ -496,8 +467,8 @@ try {
                 'token-limit usage',
                 'autonomous post-run cause',
                 'SDK final privacy firewall',
-                'full safe run-log streams with model/tool/main/post-run records',
-                'run-correlated service errors and autonomy occurrences',
+                'failure-only run logs with model/tool/main/post-run records',
+                'run-correlated service errors without successful autonomy noise',
                 'configured LaunchDarkly and Mongo userinfo redaction',
                 'diagnostic retention beyond 256 private words',
             ],

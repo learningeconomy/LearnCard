@@ -58,8 +58,9 @@ Fly secrets (names only). Required to boot:
 - `REDIS_PORT`
 - `AWS_WEB_IDENTITY_TOKEN_FILE` (the path to the Fly web-identity token file, not a token)
 
-Secrets that apply only if the staging API uses them: `REDIS_PASSWORD`, `QDRANT_API_KEY`,
-`SENTRY_DSN`. `OPENAI_API_KEY` is required whenever the staging API reads or writes the
+Secrets that apply only if the staging API uses them: `REDIS_PASSWORD`, `QDRANT_API_KEY`.
+Do not copy `SENTRY_DSN`; MCP error reporting is production-only.
+`OPENAI_API_KEY` is required whenever the staging API reads or writes the
 `openai1536` generation (`EMBEDDINGS_PROVIDER=openai`, an `openai1536` read or write generation, or
 `EMBEDDINGS_DUAL_WRITE=true`) or runs `LLM_PROVIDER=openai`. A Bedrock LLM does not remove that need.
 
@@ -159,10 +160,10 @@ manager), pipe only the names the MCP needs. A bare `printenv | fly secrets impo
 secrets (a secret overrides the toml and `--env`).
 
 ```fish
-env | grep -E '^(MONGO_URI|SEED|JWT_SECRET|AI_PRIVACY_KEY|REDIS_HOST|REDIS_PORT|REDIS_PASSWORD|AWS_WEB_IDENTITY_TOKEN_FILE|QDRANT_API_KEY|SENTRY_DSN)=' | fly secrets import --stage -a mcp-learncard-staging
+env | grep -E '^(MONGO_URI|SEED|JWT_SECRET|AI_PRIVACY_KEY|REDIS_HOST|REDIS_PORT|REDIS_PASSWORD|AWS_WEB_IDENTITY_TOKEN_FILE|QDRANT_API_KEY)=' | fly secrets import --stage -a mcp-learncard-staging
 ```
 
-Drop `REDIS_PASSWORD`, `QDRANT_API_KEY` and `SENTRY_DSN` from the pattern if the staging API doesn't
+Drop `REDIS_PASSWORD` and `QDRANT_API_KEY` from the pattern if the staging API doesn't
 have them. `fly secrets import --help` lists the flags for your flyctl version.
 
 **Option 2: set by name.** Export each value first, then:
@@ -171,7 +172,7 @@ have them. `fly secrets import --help` lists the flags for your flyctl version.
 fly secrets set --stage -a mcp-learncard-staging MONGO_URI="$MONGO_URI" SEED="$SEED" JWT_SECRET="$JWT_SECRET" AI_PRIVACY_KEY="$AI_PRIVACY_KEY" REDIS_HOST="$REDIS_HOST" REDIS_PORT="$REDIS_PORT" AWS_WEB_IDENTITY_TOKEN_FILE="$AWS_WEB_IDENTITY_TOKEN_FILE"
 ```
 
-Add `REDIS_PASSWORD="$REDIS_PASSWORD"`, `QDRANT_API_KEY="$QDRANT_API_KEY"` and `SENTRY_DSN="$SENTRY_DSN"`
+Add `REDIS_PASSWORD="$REDIS_PASSWORD"` and `QDRANT_API_KEY="$QDRANT_API_KEY"`
 to that command if the staging API has them.
 
 **Only if staging uses OpenAI embeddings or an OpenAI LLM.** Startup fails without `OPENAI_API_KEY`

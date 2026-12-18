@@ -16,8 +16,17 @@ afterAll(async () => {
     await Promise.all(tempDirs.map(dir => rm(dir, { recursive: true, force: true })));
 });
 
-const loadInstrumentation = async (modulePath: string, dsn?: string) => {
-    const env: Record<string, string | undefined> = { ...process.env };
+const loadInstrumentation = async (
+    modulePath: string,
+    dsn?: string,
+    app = 'mcp-learncard',
+    mode = 'production'
+) => {
+    const env: Record<string, string | undefined> = {
+        ...process.env,
+        FLY_APP_NAME: app,
+        NODE_ENV: mode,
+    };
     delete env.SENTRY_DSN;
     if (dsn) env.SENTRY_DSN = dsn;
 
@@ -56,6 +65,22 @@ test('MCP instrumentation initializes Sentry from source with a DSN', async () =
 
     expect(result.exitCode, result.stderr).toBe(0);
     expect(result.stdout).toBe('function true');
+});
+
+test('staging and development ignore a production DSN', async () => {
+    for (const [app, mode] of [
+        ['mcp-learncard-staging', 'production'],
+        ['mcp-learncard', 'development'],
+    ]) {
+        const result = await loadInstrumentation(
+            path.join(MCP_DIR, 'instrument.ts'),
+            FAKE_DSN,
+            app,
+            mode
+        );
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toBe('function false');
+    }
 });
 
 test('bundled MCP instrumentation imports and initializes', async () => {

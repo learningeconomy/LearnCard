@@ -19,7 +19,7 @@ edge_functions = "netlify/edge-functions"
 
 # Netlify Deploy Preview (still built by Netlify's git integration for PRs)
 [context.deploy-preview]
-environment = { NODE_ENV = 'production', VITE_NODE_ENV = "staging-learncardapp", NETLIFY_BUILD_TYPE = "deploy-preview", SENTRY_ENV="deploy-preview", SENTRY_DSN='https://68210fb71359458b9746c55cf5f545b4@o246842.ingest.us.sentry.io/4505432118984704' }
+environment = { NODE_ENV = 'production', VITE_NODE_ENV = "staging-learncardapp", NETLIFY_BUILD_TYPE = "deploy-preview" }
 
 # Production is deployed from CI via `netlify deploy --prod --no-build` (see
 # .github/workflows/deploy.yml). Build-time env (NODE_ENV, VITE_NODE_ENV, SENTRY_*)

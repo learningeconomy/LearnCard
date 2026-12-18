@@ -27,6 +27,7 @@ export const verifyFirebaseSignOut = async (auth: Auth): Promise<void> => {
             database?.close();
             if (outcome === 'remaining') {
                 log.warn('Firebase persisted sign-in remains after sign-out', {
+                    report: true,
                     liveAuthUserPresent: Boolean(auth.currentUser),
                 });
             } else if (outcome === 'cleared') {

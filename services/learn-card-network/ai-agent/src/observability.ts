@@ -14,10 +14,10 @@ import { getModelTokenPricing, type ServiceConfig } from './config';
 type TelemetryValue = string | number | boolean | undefined;
 type TelemetryFields = Record<string, TelemetryValue>;
 
-/** One bounded record in the complete per-run application-log event stream. */
+/** One bounded warning/error record from a run's application log. */
 export interface SafeRunLogRecord {
     event: string;
-    level: 'info' | 'warn' | 'error';
+    level: 'warn' | 'error';
     timestamp: number;
     /** Process-local ordering, not a cross-worker or cross-restart sequence. */
     sequence: number;
@@ -72,7 +72,6 @@ let activeConfig: ServiceConfig | undefined;
 let cloudWatchClient: CloudWatchClient | undefined;
 let cloudWatchFlushPromise: Promise<void> | undefined;
 let cloudWatchFlushTimer: ReturnType<typeof setTimeout> | undefined;
-let sentryInitialized = false;
 let sentryDeliveryState: SentryDeliveryState = 'disabled';
 const pendingMetrics: MetricDatum[] = [];
 let applicationLogSequence = 0;
@@ -107,10 +106,9 @@ const writeLog = (
     fields: TelemetryFields = {}
 ): void => {
     const safeFields = sanitizeFields(fields);
-    if (activeConfig?.sentryDsn && typeof safeFields.runId === 'string') {
-        // SDK 7 has no native structured Logs API. Emit one bounded record per
-        // event instead of retaining/truncating a whole-run buffer or capturing
-        // arbitrary console output. The existing private snapshot gate applies.
+    if (level !== 'info' && activeConfig?.sentryDsn && typeof safeFields.runId === 'string') {
+        // SDK 7 has no structured Logs API. Forward only bounded per-run warnings
+        // and errors through the private snapshot gate, never arbitrary stdout.
         const logRecord: SafeRunLogRecord = {
             event,
             level,
@@ -638,27 +636,39 @@ export const initializeObservability = (
     config: ServiceConfig,
     transport?: Sentry.NodeOptions['transport']
 ): void => {
+    const environment = getEnvironment(config);
+    const tracesSampleRate = config.sentryTracesSampleRate ?? 0;
+    const previous = Sentry.getCurrentHub().getClient()?.getOptions();
     activeConfig = config;
     sentryDeliveryState = config.sentryDsn ? 'unchecked' : 'disabled';
 
-    if (config.sentryDsn && !sentryInitialized) {
+    if (
+        config.sentryDsn &&
+        (!previous ||
+            previous.beforeSend !== sanitizeSentryEvent ||
+            previous.dsn !== config.sentryDsn ||
+            previous.environment !== environment ||
+            previous.release !== config.sentryRelease ||
+            previous.tracesSampleRate !== tracesSampleRate ||
+            (transport && previous.transport !== transport))
+    ) {
         Sentry.init({
             dsn: config.sentryDsn,
             transport,
-            environment: config.sentryEnvironment ?? config.nodeEnv,
+            environment,
             release: config.sentryRelease,
             sendDefaultPii: false,
             sampleRate: 1,
-            tracesSampleRate: config.sentryTracesSampleRate ?? 0.1,
+            tracesSampleRate,
             defaultIntegrations: false,
             autoSessionTracking: false,
             beforeBreadcrumb: () => null,
             beforeSend: sanitizeSentryEvent,
             // Explicit traces contain only our safe counters/identifiers. Drop
             // other transaction payloads rather than forwarding ambient context.
-            beforeSendTransaction: event => sanitizeTraceEvent(event),
+            beforeSendTransaction: event =>
+                activeConfig?.sentryDsn === config.sentryDsn ? sanitizeTraceEvent(event) : null,
         });
-        sentryInitialized = true;
     }
 
     writeLog('info', 'service.started', {
@@ -670,7 +680,7 @@ export const initializeObservability = (
 };
 
 export const verifySentryDelivery = async (config: ServiceConfig): Promise<boolean> => {
-    if (!config.sentryDsn || !sentryInitialized) return false;
+    if (!config.sentryDsn || config.sentryDsn !== activeConfig?.sentryDsn) return false;
 
     const client = Sentry.getCurrentHub().getClient();
     let timeout: number | NodeJS.Timeout | undefined;
@@ -776,7 +786,7 @@ const startTrace = (
     fields: TelemetryFields,
     startTimestamp?: number
 ): SentryTransaction | undefined => {
-    if (!sentryInitialized) return undefined;
+    if (!activeConfig?.sentryDsn || !activeConfig.sentryTracesSampleRate) return undefined;
 
     const transaction = Sentry.startTransaction({
         name,
@@ -942,11 +952,6 @@ export const createAgentRunTelemetry = ({
                 }
 
                 writeLog('info', 'agent.model.completed', fields);
-                captureSafeEvent({
-                    message: 'agent.model.completed',
-                    level: 'info',
-                    tags: sanitizeFields({ ...fields, status: 'succeeded' }),
-                });
                 recordChildTrace(
                     runTrace,
                     'Model completion',
@@ -1015,13 +1020,7 @@ export const createAgentRunTelemetry = ({
                     fields,
                     { ToolName: toolName }
                 );
-                if (success) {
-                    captureSafeEvent({
-                        message: 'agent.tool.completed',
-                        level: 'info',
-                        tags: sanitizeFields({ ...fields, status: 'succeeded' }),
-                    });
-                } else {
+                if (!success) {
                     captureOperationalError(
                         'agent.tool',
                         error,
@@ -1041,11 +1040,6 @@ export const createAgentRunTelemetry = ({
             },
         },
         started: () => {
-            captureSafeEvent({
-                message: 'agent.run.started',
-                level: 'info',
-                tags: sanitizeFields({ ...runFields(), status: 'started' }),
-            });
             writeLog('info', 'agent.run.started', baseFields);
             writeMetrics(
                 'agent.run.started',
@@ -1068,11 +1062,6 @@ export const createAgentRunTelemetry = ({
             };
 
             writeLog('info', 'agent.run.succeeded', fields);
-            captureSafeEvent({
-                message: 'agent.run.succeeded',
-                level: 'info',
-                tags: sanitizeFields({ ...fields, status: 'succeeded' }),
-            });
             writeMetrics(
                 'agent.run.succeeded',
                 [
@@ -1128,21 +1117,11 @@ export const createAgentRunTelemetry = ({
         },
         postRunStarted: () => {
             phase = 'post-run';
-            captureSafeEvent({
-                message: 'agent.post-run.started',
-                level: 'info',
-                tags: sanitizeFields({ ...runFields(), status: 'started' }),
-            });
         },
         postRunSucceeded: durationMs => {
             const fields = { ...runFields(), durationMs, phase: 'post-run' };
 
             writeLog('info', 'agent.post-run.succeeded', fields);
-            captureSafeEvent({
-                message: 'agent.post-run.succeeded',
-                level: 'info',
-                tags: sanitizeFields({ ...fields, status: 'succeeded' }),
-            });
             writeMetrics(
                 'agent.post-run.succeeded',
                 [

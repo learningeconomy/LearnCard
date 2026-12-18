@@ -1,3 +1,5 @@
+import type { APIGatewayProxyEventV2, Context } from 'aws-lambda';
+import { exportJWK, generateKeyPair } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -65,10 +67,51 @@ describe('OIDC Lambda boot contract', () => {
         expect(module.environment.REDIS_PORT).toBeUndefined();
     });
 
-    it('boots the OIDC handler module graph with core boot secrets absent', async () => {
-        const lambdaApp = await import('../oidcLambdaApp');
+    it('serves discovery through the instrumented Lambda without core boot secrets', async () => {
+        const { privateKey } = await generateKeyPair('RS256', { extractable: true });
+        vi.stubEnv(
+            'OIDC_SIGNING_KEY_JWK',
+            JSON.stringify({ ...(await exportJWK(privateKey)), kid: 'test-key', alg: 'RS256' })
+        );
 
-        expect(typeof lambdaApp.oidcHandler).toBe('function');
+        // Load the real entrypoint only after the isolated boot environment is installed.
+        const { oidcHandler } = await import('../oidcLambdaApp');
+        const path = '/.well-known/openid-configuration';
+        const event: APIGatewayProxyEventV2 = {
+            version: '2.0',
+            routeKey: '$default',
+            rawPath: path,
+            rawQueryString: '',
+            headers: { host: 'issuer.test' },
+            isBase64Encoded: false,
+            requestContext: {
+                accountId: 'test',
+                apiId: 'test',
+                domainName: 'issuer.test',
+                domainPrefix: 'issuer',
+                http: {
+                    method: 'GET',
+                    path,
+                    protocol: 'HTTP/1.1',
+                    sourceIp: '127.0.0.1',
+                    userAgent: 'test',
+                },
+                requestId: 'test',
+                routeKey: '$default',
+                stage: '$default',
+                time: '',
+                timeEpoch: 0,
+            },
+        };
+        const context = {
+            functionName: 'lca-api-dev-oidc',
+            getRemainingTimeInMillis: () => 30_000,
+        } as Context;
+
+        await expect(oidcHandler(event, context, vi.fn())).resolves.toMatchObject({
+            statusCode: 200,
+            body: expect.stringContaining('"issuer":"https://issuer.test"'),
+        });
     });
 
     it('builds the OIDC Fastify app without touching the full environment schema', async () => {

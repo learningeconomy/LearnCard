@@ -1376,8 +1376,12 @@ jobs:
             # ${TENANT:-learncard} ${STAGE:+--stage $STAGE}, so both must be passed here or
             # the build re-bakes LearnCard production over the tenant prepared above.
             - name: Build App
-              run: bunx nx build ${{ steps.vars.outputs.project_name }}
+              # Release/debug IDs and map uploads are specific to this deployment.
+              run: bunx nx build ${{ steps.vars.outputs.project_name }} --skip-nx-cache
               env:
+                  SENTRY_AUTH_TOKEN: ${{ endsWith(matrix.environment, '-production') && secrets.SENTRY_AUTH_TOKEN || '' }}
+                  SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+                  SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
                   TENANT: ${{ vars.TENANT || 'learncard' }}
                   STAGE: ${{ vars.STAGE || '' }}
                   NODE_ENV: ${{ vars.NODE_ENV }}
@@ -2541,7 +2545,9 @@ jobs:
                     if (!body.observability?.cloudWatchMetrics) {
                       throw new Error('Direct CloudWatch metrics are not enabled');
                     }
-                    if (body.observability?.sentry?.delivery !== 'delivered') {
+                    const sentry = body.observability?.sentry;
+                    const disabledOnStaging = process.env.TARGET_ENVIRONMENT === 'staging' && sentry?.enabled === false;
+                    if (!disabledOnStaging && sentry?.delivery !== 'delivered') {
                       throw new Error('Sentry deployment event was not delivered');
                     }
                   "

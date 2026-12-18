@@ -210,44 +210,44 @@ export const redactSecretFields = (
     return value;
 };
 
-const sentryTrpcMiddleware = Sentry.Handlers.trpcMiddleware({ attachRpcInput: false });
+export const openRoute = t.procedure.use(({ ctx, next, path, type }) => {
+    // Sentry's middleware captures every failed procedure before the
+    // adapter's onError hook. Keep only trace metadata here, never input.
+    const transaction = Sentry.getActiveTransaction();
+    if (transaction) {
+        transaction.updateName(`trpc/${path}`);
+        transaction.setAttribute('sentry.source', 'route');
+        transaction.op = 'rpc.server';
+        transaction.setContext('trpc', { procedure_type: type });
+    }
 
-export const openRoute = t.procedure
-    .use(
-        t.middleware(({ path, type, next, getRawInput }) =>
-            sentryTrpcMiddleware({ path, type, next, rawInput: getRawInput })
-        )
-    )
-    .use(({ ctx, next, path }) => {
-        Sentry.configureScope(scope => {
-            scope.setTransactionName(`trpc-${path}`);
+    Sentry.configureScope(scope => {
+        scope.setTransactionName(`trpc-${path}`);
 
-            if (path.startsWith('keys.') || path.startsWith('escrow.')) {
-                scope.addEventProcessor(event => {
-                    if (event.contexts) {
-                        event.contexts = redactSecretFields(
-                            event.contexts
-                        ) as typeof event.contexts;
-                    }
-                    if (event.extra) {
-                        event.extra = redactSecretFields(event.extra) as typeof event.extra;
-                    }
-                    if (event.request?.data) {
-                        event.request.data = redactSecretFields(event.request.data);
-                    }
-                    return event;
-                });
-            }
-        });
-        // Gate escrow before input parsing and DID authorization, including when disabled.
-        if (path.startsWith('escrow.') && !isEscrowEnabled()) {
-            throw new TRPCError({
-                code: 'PRECONDITION_FAILED',
-                message: 'Escrow recovery is not available.',
+        if (path.startsWith('keys.') || path.startsWith('escrow.')) {
+            scope.addEventProcessor(event => {
+                if (event.contexts) {
+                    event.contexts = redactSecretFields(event.contexts) as typeof event.contexts;
+                }
+                if (event.extra) {
+                    event.extra = redactSecretFields(event.extra) as typeof event.extra;
+                }
+                if (event.request?.data) {
+                    event.request.data = redactSecretFields(event.request.data);
+                }
+                return event;
             });
         }
-        return next({ ctx });
     });
+    // Gate escrow before input parsing and DID authorization, including when disabled.
+    if (path.startsWith('escrow.') && !isEscrowEnabled()) {
+        throw new TRPCError({
+            code: 'PRECONDITION_FAILED',
+            message: 'Escrow recovery is not available.',
+        });
+    }
+    return next({ ctx });
+});
 
 export const didRoute = openRoute.use(({ ctx, next }) => {
     if (!ctx.user?.did) throw new TRPCError({ code: 'UNAUTHORIZED' });
