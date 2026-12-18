@@ -30,6 +30,7 @@ import {
     getProfilesThatManageAProfile,
 } from '@accesslayer/profile/relationships/read';
 import { getDidWeb } from '@helpers/did.helpers';
+import { verifyPresentationWithDiagnostics } from '@helpers/presentation-verification-diagnostics.helpers';
 import { getEmptyLearnCard, isServersDidWebDID } from '@helpers/learnCard.helpers';
 import { isServiceProfileExemptFromGuardianship } from '@helpers/profile.helpers';
 import { invalidateChallengeForDid, isChallengeValidForDid } from '@cache/challenges';
@@ -297,7 +298,17 @@ export const createContext = async (
 
             const learnCard = await getEmptyLearnCard();
 
-            const result = await learnCard.invoke.verifyPresentation(jwt, { proofFormat: 'jwt' });
+            // The REST shim copies this from the gateway context, never a client header.
+            const requestId =
+                'event' in options
+                    ? options.event.requestContext?.requestId
+                    : (options.req as { lcRequestId?: unknown }).lcRequestId;
+            const result = await verifyPresentationWithDiagnostics(
+                () => learnCard.invoke.verifyPresentation(jwt, { proofFormat: 'jwt' }),
+                typeof requestId === 'string' && /^[A-Za-z0-9_=-]{1,128}$/.test(requestId)
+                    ? requestId
+                    : undefined
+            );
 
             if (
                 result.warnings.length === 0 &&

@@ -219,7 +219,13 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
                 );
             }
         } catch (e) {
-            console.error(e);
+            console.error(
+                JSON.stringify({
+                    event: 'did_document_key_assembly_failed',
+                    stage: 'signing_authorities',
+                })
+            );
+            return reply.status(503).send();
         }
 
         let finalDoc = { ...replacedDoc, controller: profile.did };
@@ -319,7 +325,10 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
                 );
             }
         } catch (error) {
-            console.error(error);
+            console.error(
+                JSON.stringify({ event: 'did_document_key_assembly_failed', stage: 'managers' })
+            );
+            return reply.status(503).send();
         }
 
         const extraMetadata = await getDidMetadataForProfile(profileId);
@@ -414,7 +423,7 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
             replacedDoc.verificationMethod[0].controller = did;
         }
 
-        let saDocs: Record<string, any>[] = [];
+        let saDocs: DidDocument[];
         try {
             const additionalSigningAuthorities = signingAuthorities.filter(
                 sa =>
@@ -425,7 +434,7 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
             );
 
             saDocs = await Promise.all(
-                additionalSigningAuthorities.map(async (sa): Promise<Record<string, any>> => {
+                additionalSigningAuthorities.map(async (sa): Promise<DidDocument> => {
                     const _didDoc = await learnCard.invoke.resolveDid(sa.relationship.did);
                     const _key = sa.relationship.did.split(':')[2];
 
@@ -443,7 +452,13 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
                 })
             );
         } catch (e) {
-            console.error(e);
+            console.error(
+                JSON.stringify({
+                    event: 'did_document_key_assembly_failed',
+                    stage: 'app_signing_authorities',
+                })
+            );
+            return reply.status(503).send();
         }
 
         let finalDoc: DidDocument = { ...replacedDoc, controller: authorityDid };

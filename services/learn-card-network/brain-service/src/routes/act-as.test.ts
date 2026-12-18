@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveTenantFromRequest } from '@learncard/email-templates';
 import { ACT_AS_HEADER, AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX } from '@learncard/types';
 import type { ProfileType } from 'types/profile';
+import { z } from 'zod';
+import { createOpenApiAwsLambdaHandler } from '@helpers/shim';
 
 const mocks = vi.hoisted(() => ({
     getProfileByDid: vi.fn(),
@@ -387,5 +389,127 @@ describe('recognition draft grant provisioning', () => {
                 challenge: expect.stringMatching(/^auth-grant:[0-9a-f-]+$/),
             })
         );
+    });
+});
+
+describe('presentation verification diagnostics in createContext', () => {
+    it.each([
+        ['gateway ID', 'gateway-id-123', 'gateway-id-123'],
+        ['missing gateway ID', undefined, undefined],
+        ['unsafe gateway ID', 'id with spaces', undefined],
+    ])(
+        'uses only a valid server-supplied request ID through the REST adapter: %s',
+        async (_name, gatewayId, expectedId) => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            try {
+                mocks.verifyPresentation.mockResolvedValue({
+                    checks: [],
+                    warnings: [],
+                    errors: ['Unable to filter proofs: signature error: invalid'],
+                });
+                const router = t.router({
+                    send: didRoute
+                        .meta({ openapi: { method: 'POST', path: '/send' } })
+                        .input(z.object({}))
+                        .output(z.boolean())
+                        .mutation(() => true),
+                });
+                const handler = createOpenApiAwsLambdaHandler({ router, createContext });
+                const payload = Buffer.from(
+                    JSON.stringify({ vp: { holder: manager.did }, nonce: 'nonce' })
+                ).toString('base64url');
+                const response = await handler(
+                    {
+                        version: '2.0',
+                        rawPath: '/send',
+                        rawQueryString: '',
+                        headers: {
+                            authorization: `Bearer e30.${payload}.signature`,
+                            'x-request-id': 'client-controlled',
+                            'content-type': 'application/json',
+                        },
+                        requestContext: { requestId: gatewayId, http: { method: 'POST' } },
+                        body: '{}',
+                        isBase64Encoded: false,
+                    } as never,
+                    {} as never
+                );
+                expect(response.statusCode).toBe(401);
+                expect(warn).toHaveBeenCalledWith(
+                    JSON.stringify({
+                        event: 'presentation_verification_failure',
+                        category: 'invalid_signature',
+                        ...(expectedId && { requestId: expectedId }),
+                    })
+                );
+                expect(JSON.stringify(warn.mock.calls)).not.toContain('client-controlled');
+            } finally {
+                warn.mockRestore();
+            }
+        }
+    );
+    it('logs a sanitized dependency failure and keeps the request unauthenticated', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            mocks.verifyPresentation.mockResolvedValue({
+                checks: [],
+                warnings: [],
+                errors: [
+                    'Unable to filter proofs: Unable to resolve: HTTP status server error (500 Internal Server Error) for url (https://secret.example/did.json)',
+                ],
+            });
+            const payload = Buffer.from(
+                JSON.stringify({ vp: { holder: manager.did }, nonce: 'nonce' })
+            ).toString('base64url');
+            const ctx = await createContext({
+                req: {
+                    headers: new Map([
+                        ['authorization', `Bearer e30.${payload}.signature`],
+                        ['x-request-id', 'untrusted-id'],
+                    ]),
+                },
+            });
+            expect(ctx.user).toBeUndefined();
+            await expect(inspectionRouter.createCaller(ctx).context()).rejects.toMatchObject({
+                code: 'UNAUTHORIZED',
+            });
+            expect(warn).toHaveBeenCalledWith(
+                JSON.stringify({
+                    event: 'presentation_verification_failure',
+                    category: 'did_resolution_dependency_failure',
+                })
+            );
+            expect(JSON.stringify(warn.mock.calls)).not.toContain('secret.example');
+            expect(JSON.stringify(warn.mock.calls)).not.toContain('untrusted-id');
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
+    it('rethrows a verifier exception without logging its contents', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const error = new Error('secret token');
+            mocks.verifyPresentation.mockRejectedValue(error);
+            const payload = Buffer.from(
+                JSON.stringify({ vp: { holder: manager.did }, nonce: 'nonce' })
+            ).toString('base64url');
+            await expect(
+                createContext({
+                    req: {
+                        headers: new Map([['authorization', `Bearer e30.${payload}.signature`]]),
+                    },
+                })
+            ).rejects.toBe(error);
+            expect(warn).toHaveBeenCalledWith(
+                JSON.stringify({
+                    event: 'presentation_verification_failure',
+                    category: 'verification_exception',
+                })
+            );
+            expect(JSON.stringify(warn.mock.calls)).not.toContain('secret token');
+        } finally {
+            warn.mockRestore();
+        }
     });
 });

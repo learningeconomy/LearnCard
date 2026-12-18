@@ -22,7 +22,10 @@ describe('profile rename DID-document cache', () => {
 
     const seedLegacyAlias = async (profileId: string): Promise<void> => {
         // Simulate keys populated by the old HTTP endpoint, bypassing canonical lookup.
-        await cache.set(`did-doc:${profileId}`, JSON.stringify({ id: 'did:example:stale-alias' }));
+        await cache.set(
+            getDidDocCacheKey(profileId),
+            JSON.stringify({ id: 'did:example:stale-alias' })
+        );
     };
 
     beforeAll(async () => {
@@ -55,7 +58,7 @@ describe('profile rename DID-document cache', () => {
 
     it('does not serve a deleted profile from a warmed canonical or legacy alias cache', async () => {
         await cache.set(
-            `did-doc:${oldId.toUpperCase()}`,
+            getDidDocCacheKey(oldId.toUpperCase()),
             JSON.stringify({
                 id: getDidWeb('localhost%3A3000', oldId),
             })
@@ -186,7 +189,7 @@ describe('profile rename DID-document cache', () => {
         ).json();
         // The old endpoint could resolve this encoded spelling to the literal profile,
         // then cache its document under the colon profile's persisted ID.
-        await cache.set(`did-doc:${colonProfile.profileId}`, JSON.stringify(literalDocument));
+        await cache.set(getDidDocCacheKey(colonProfile.profileId), JSON.stringify(literalDocument));
         const response = await request(`${prefix}:name`);
         expect(response.statusCode).toBe(200);
         expect(response.json().id).toBe(getDidWeb('localhost%3A3000', colonProfile.profileId));
