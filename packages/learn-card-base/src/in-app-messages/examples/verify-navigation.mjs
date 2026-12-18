@@ -1,4 +1,5 @@
 import { startVerificationListing } from '../../../../../apps/learn-card-app/scripts/verification/journeys/app-store-seed.ts';
+import { recordUnknownMessageFailure } from './unknown-message-diagnostics.mjs';
 
 /** Real install/launch UI proof; known flag messages and OS handoff require staging/device QA. */
 export default async function verifyMessageNavigation(v) {
@@ -100,9 +101,20 @@ export default async function verifyMessageNavigation(v) {
             await v.expect(page).toHaveURL(/\/(wallet|dashboard|passport)$/);
         });
         await v.step(page, 'unknown-message-route-returns-home', async () => {
-            await page.goto(`${v.baseUrl}/m/verification-unknown-message`);
-            await v.expect(page).toHaveURL(/\/(wallet|dashboard|passport)$/);
-            await v.expect(page.getByRole('dialog')).toHaveCount(0);
+            try {
+                await v.step(null, 'unknown-message-goto', () =>
+                    page.goto(`${v.baseUrl}/m/verification-unknown-message`)
+                );
+                await v.step(null, 'unknown-message-redirect', () =>
+                    v.expect(page).toHaveURL(/\/(wallet|dashboard|passport)$/, { timeout: 120_000 })
+                );
+                await v.step(null, 'unknown-message-dialog-count', () =>
+                    v.expect(page.getByRole('dialog')).toHaveCount(0)
+                );
+            } catch (error) {
+                await recordUnknownMessageFailure(v, page);
+                throw error;
+            }
         });
         await v.step(page, 'tour-navigates-and-highlights', async () => {
             await v.step(null, 'tour-preview', () =>

@@ -730,10 +730,7 @@ export const Routes: React.FC = () => {
                         />
 
                         <Route path="/consent-flow" element={<ExternalConsentFlowDoor />} />
-                        <Route
-                            path="/consent-flow-login"
-                            element={<ExternalConsentFlowDoor login />}
-                        />
+                        <Route path="/consent-flow-login" element={<ExternalConsentFlowDoor />} />
                         <Route path="/consent-flow-sync-data" element={<LaunchPad />} />
                         <Route
                             path="/consent-flow/review"

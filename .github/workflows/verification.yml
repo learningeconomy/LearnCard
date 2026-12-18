@@ -19,6 +19,8 @@ on:
             - 'scripts/verify-web-sqlite-build.mjs'
             - 'scripts/verify-web-sqlite-build.test.mjs'
             - 'scripts/summarize-verification*.mjs'
+            - 'scripts/verification-build-failure*.mjs'
+            - 'scripts/unknown-message-diagnostics*.mjs'
             - 'scripts/verification-runner-storage.sh'
             - '.github/tests/test-verification-runner-storage.test.sh'
             - 'scripts/report-verification-preflight*.mjs'
@@ -131,7 +133,7 @@ jobs:
             - name: Check sanitized timing summaries
               run: |
                   bash .github/tests/test-verification-runner-storage.test.sh
-                  node --test scripts/summarize-verification.test.mjs scripts/verification-shards.test.mjs scripts/report-verification-preflight.test.mjs
+                  node --test scripts/summarize-verification.test.mjs scripts/verification-build-failure.test.mjs scripts/unknown-message-diagnostics.test.mjs scripts/verification-shards.test.mjs scripts/report-verification-preflight.test.mjs
                   node scripts/verification-shards.mjs check
                   python3 -B -m unittest discover -s scripts -p test_profile_verification_traces.py
 

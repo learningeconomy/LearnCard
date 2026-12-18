@@ -65,7 +65,7 @@ window.addEventListener('message', (event) => {
     if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
     const message = event.data;
     if (message.method === 'ui/notifications/tool-result') {
-        render(message.params?.structuredContent ?? null);
+        render(message.params?.structuredContent ?? null, message.params?._meta);
         return;
     }
     if (message.method === 'ui/notifications/host-context-changed') {

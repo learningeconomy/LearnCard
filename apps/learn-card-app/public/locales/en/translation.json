@@ -716,6 +716,9 @@
         "personalTitle": "Sends from you",
         "personalDescription": "{{app}} can prepare badges from your personal LearnCard account. You’ll review and confirm each send in LearnCard.",
         "personalAllow": "Connect personal badges",
+        "personalChatDescription": "Connect {{app}} to send personal badges from your LearnCard account. You’ll confirm each send in chat. LearnCard sets up a badge signer if you need one.",
+        "personalTemplatesOptIn": "Let this app design, save, and find my personal badge templates.",
+        "personalChatAllow": "Connect badge sending",
         "loadMoreOrganizations": "Load more organizations",
         "loadMoreBadges": "Load more badges",
         "description": "{{app}} can draft nominations for the badge you choose. A person still reviews and approves each nomination before the recipient can claim it.",
@@ -3164,6 +3167,12 @@
     },
     "recognition": {
         "personalSend": {
+            "sendEmail": "Send badge by email",
+            "emailDisclosure": "LearnCard signs the badge in your name. If you don’t have a signing service set up, sending this badge sets up LearnCard’s service as your default. Existing recipients can accept it in their inbox. New recipients receive a claim link by email.",
+            "emailPending": "Claim email requested. The recipient can open it to see their next steps in LearnCard.",
+            "emailLimit": "You’ve reached your daily limit for sending badges by email. Start a new send after your limit resets.",
+            "emailRetry": "We couldn’t confirm this email send. You can safely retry the same badge.",
+            "signingUnavailable": "Your account needs a primary signing authority to send this badge by email.",
             "title": "Review your badge",
             "fromYou": "Sends from you",
             "issuer": "The badge will show you as the issuer.",
@@ -9055,7 +9064,7 @@
                     "contractSelectedTitle": "Contract Selected",
                     "copyUriButton": "Copy URI",
                     "copiedButton": "Copied!",
-                    "saveContractWarning": "Important: Save this Contract URI — you'll need it to send credentials later.",
+                    "saveContractWarning": "Save this contract URI to request consent from your users.",
                     "continueButton": "Continue"
                 },
                 "redirectHandlerStep": {
@@ -9088,7 +9097,7 @@
                     "statusWarning": "No API tokens found",
                     "statusReadyHint": "Ready to use",
                     "statusSelectHint": "Select a token to use in your code",
-                    "statusWarningHint": "Create one to continue",
+                    "statusWarningHint": "You can create a token later.",
                     "tokenNameLabel": "Token Name",
                     "tokenNamePlaceholder": "e.g., Production Server",
                     "permissionsLabel": "Permissions",
@@ -9117,8 +9126,8 @@
                     "createdFromGuide": "Created from Connect Website Guide"
                 },
                 "sendCredentialsStep": {
-                    "title": "Create Credential Templates",
-                    "description": "Create credential templates that you'll issue to users who connect with your app. Templates are saved and reusable across multiple issuances.",
+                    "title": "Credential Templates (Optional)",
+                    "description": "You don’t need a template to request existing credentials. If you plan to issue credentials, create a reusable template now or later in the Templates tab on your dashboard.",
                     "step2Title": "Send Credentials via API",
                     "step2Desc": "Use the <0>send</0> method to issue credentials to users who have connected with your app:",
                     "step2Info": "What this does: Issues the credential from your template to the user and writes it to your consent flow contract — all in one call.",
@@ -9147,20 +9156,20 @@
                     "didDesc": "The user's decentralized identifier (DID). Use this to send credentials to them.",
                     "vpDesc": "A VP JWT containing a delegate credential. This proves the user authorized your app to act on their behalf for this contract.",
                     "exampleCallback": "Example callback URL your server will receive:",
-                    "step3Title": "Test Credential Delivery",
-                    "step3Desc": "After receiving the callback, run the send command from your backend to issue a credential:",
+                    "step3Title": "Test Credential Delivery (Optional)",
+                    "step3Desc": "If your contract allows issuance, use a saved template and the recipient’s DID from the callback to test delivery:",
                     "step3Verify": "Verify: The recipient should see the credential in their LearnCard wallet. Check the dashboard Connections tab to confirm delivery.",
                     "backButton": "Back",
                     "continueButton": "Continue to Go Live"
                 },
                 "goLive": {
                     "title": "Ready to Connect!",
-                    "description": "You've set up everything needed for consent-based data sharing. Activate your integration to start connecting with users.",
-                    "completedItems0": "Created consent flow contract",
-                    "completedItems1": "Set up redirect handler",
-                    "completedItems2": "Configured API access",
-                    "completedItems3": "Created credential templates",
-                    "completedItems4": "Tested consent flow integration"
+                    "description": "Activate your integration to open the dashboard. You can add credential templates there at any time.",
+                    "completedItems0": "Selected a consent flow contract",
+                    "completedItems1": "Reviewed redirect setup",
+                    "completedItems2": "Reviewed API setup",
+                    "completedItems3": "Saved credential templates",
+                    "completedItems4": "Reviewed testing instructions"
                 },
                 "noIntegration": "Please select an integration from the header dropdown to continue."
             },
@@ -11221,6 +11230,7 @@
         "signatureUnconfirmed": "Signature could not be confirmed",
         "credentialExpired": "Expired",
         "notYetValid": "Not yet valid",
+        "validFromDate": "Valid from {{date}}",
         "recordsExpired": "Expired records: {{count}}",
         "recordsNotYetValid": "Records not yet valid: {{count}}",
         "revoked": "Revoked",

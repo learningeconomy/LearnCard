@@ -673,6 +673,9 @@
         "personalTitle": "Vous envoyez le badge",
         "personalDescription": "{{app}} peut préparer des badges depuis votre compte LearnCard personnel. Vous vérifiez et confirmez chaque envoi dans LearnCard.",
         "personalAllow": "Connecter les badges personnels",
+        "personalChatDescription": "Connectez {{app}} pour envoyer des badges personnels depuis votre compte LearnCard. Vous confirmerez chaque envoi dans le chat. LearnCard configurera une autorité de signature si nécessaire.",
+        "personalTemplatesOptIn": "Autoriser cette application à concevoir, enregistrer et retrouver mes modèles de badges personnels.",
+        "personalChatAllow": "Connecter l’envoi de badges",
         "loadMoreOrganizations": "Afficher plus d’organisations",
         "loadMoreBadges": "Afficher plus de badges",
         "description": "{{app}} peut préparer des nominations pour le badge que vous choisissez. Une personne examine et approuve chaque nomination avant que son destinataire puisse accepter le badge.",
@@ -3118,6 +3121,12 @@
     },
     "recognition": {
         "personalSend": {
+            "sendEmail": "Envoyer le badge par e-mail",
+            "emailDisclosure": "LearnCard signe le badge en votre nom. Si aucun service de signature n’est configuré, l’envoi de ce badge établit le service de LearnCard comme service par défaut. Les personnes qui ont déjà un compte peuvent accepter le badge dans leur boîte de réception. Les autres reçoivent un lien par e-mail.",
+            "emailPending": "L’envoi de l’e-mail a été demandé. Le destinataire peut l’ouvrir pour voir les prochaines étapes dans LearnCard.",
+            "emailLimit": "Vous avez atteint votre limite quotidienne d’envoi de badges par e-mail. Lancez un nouvel envoi après la réinitialisation de la limite.",
+            "emailRetry": "Nous n’avons pas pu confirmer l’envoi de cet e-mail. Vous pouvez réessayer d’envoyer le même badge en toute sécurité.",
+            "signingUnavailable": "Votre compte a besoin d’une autorité de signature principale pour envoyer ce badge par e-mail.",
             "title": "Vérifiez votre badge",
             "fromYou": "Vous envoyez le badge",
             "issuer": "Vous figurerez comme émetteur du badge.",
@@ -9003,7 +9012,7 @@
                     "contractSelectedTitle": "Contrat Sélectionné",
                     "copyUriButton": "Copier l'URI",
                     "copiedButton": "Copié !",
-                    "saveContractWarning": "Important : Enregistrez cette URI de Contrat — vous en aurez besoin pour envoyer des certificats plus tard.",
+                    "saveContractWarning": "Enregistrez cette URI de contrat pour demander le consentement de vos utilisateurs.",
                     "continueButton": "Continuer"
                 },
                 "redirectHandlerStep": {
@@ -9036,7 +9045,7 @@
                     "statusWarning": "Aucun jeton API trouvé",
                     "statusReadyHint": "Prêt à l'emploi",
                     "statusSelectHint": "Sélectionnez un jeton à utiliser dans votre code",
-                    "statusWarningHint": "Créez-en un pour continuer",
+                    "statusWarningHint": "Vous pouvez créer un jeton plus tard.",
                     "tokenNameLabel": "Nom du Jeton",
                     "tokenNamePlaceholder": "ex., Serveur de Production",
                     "permissionsLabel": "Autorisations",
@@ -9065,8 +9074,8 @@
                     "createdFromGuide": "Créé à partir du guide de connexion de site Web"
                 },
                 "sendCredentialsStep": {
-                    "title": "Créer des modèles de credentials",
-                    "description": "Créez des modèles de credentials que vous émettrez aux utilisateurs qui se connectent à votre application. Les modèles sont enregistrés et réutilisables pour plusieurs émissions.",
+                    "title": "Modèles de certificats (facultatif)",
+                    "description": "Aucun modèle n’est nécessaire pour demander des certificats existants. Pour en émettre, créez un modèle réutilisable maintenant ou plus tard dans l’onglet Modèles du tableau de bord.",
                     "step2Title": "Envoyer les Certificats par API",
                     "step2Desc": "Utilisez la méthode <0>send</0> pour émettre des certificats aux utilisateurs connectés à votre application :",
                     "step2Info": "Ce que cela fait : Émet le certificat de votre modèle vers l'utilisateur et l'écrit dans votre contrat de flux de consentement — tout en un seul appel.",
@@ -9095,20 +9104,20 @@
                     "didDesc": "L'identifiant décentralisé (DID) de l'utilisateur. Utilisez-le pour lui envoyer des certificats.",
                     "vpDesc": "Un VP JWT contenant un certificat délégué. Cela prouve que l'utilisateur a autorisé votre application à agir en son nom pour ce contrat.",
                     "exampleCallback": "Exemple d'URL de rappel que votre serveur recevra :",
-                    "step3Title": "Tester la Livraison de Certificats",
-                    "step3Desc": "Après avoir reçu le rappel, exécutez la commande send depuis votre backend pour émettre un certificat :",
+                    "step3Title": "Tester la livraison de certificats (facultatif)",
+                    "step3Desc": "Si votre contrat autorise l’émission, utilisez un modèle enregistré et le DID du destinataire reçu lors du rappel pour tester la livraison :",
                     "step3Verify": "Vérifier : Le destinataire devrait voir le certificat dans son portefeuille LearnCard. Vérifiez l'onglet Connexions du tableau de bord pour confirmer la livraison.",
                     "backButton": "Retour",
                     "continueButton": "Continuer vers la Mise en Ligne"
                 },
                 "goLive": {
                     "title": "Prêt à Connecter !",
-                    "description": "Vous avez configuré tout le nécessaire pour le partage de données basé sur le consentement. Activez votre intégration pour commencer à connecter avec les utilisateurs.",
-                    "completedItems0": "Contrat de flux de consentement créé",
-                    "completedItems1": "Gestionnaire de redirection configuré",
-                    "completedItems2": "Accès API configuré",
-                    "completedItems3": "Modèles de certificats créés",
-                    "completedItems4": "Intégration du flux de consentement testée"
+                    "description": "Activez votre intégration pour ouvrir le tableau de bord. Vous pourrez y ajouter des modèles de certificats à tout moment.",
+                    "completedItems0": "Contrat de consentement sélectionné",
+                    "completedItems1": "Instructions de redirection consultées",
+                    "completedItems2": "Instructions de configuration de l’API consultées",
+                    "completedItems3": "Modèles de certificats enregistrés",
+                    "completedItems4": "Instructions de test consultées"
                 },
                 "noIntegration": "Veuillez sélectionner une intégration dans le menu déroulant de l'en-tête pour continuer."
             },
@@ -11169,6 +11178,7 @@
         "signatureUnconfirmed": "La signature n’a pas pu être confirmée",
         "credentialExpired": "Expiré",
         "notYetValid": "Pas encore valide",
+        "validFromDate": "Valide à partir du {{date}}",
         "recordsExpired": "Relevés expirés : {{count}}",
         "recordsNotYetValid": "Relevés pas encore valides : {{count}}",
         "revoked": "Révoqué",

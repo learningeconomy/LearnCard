@@ -49,6 +49,37 @@ const sessionDesignPilot = {
 };
 
 describe('Recognition staging settings', () => {
+    it('takes a separate canonical HTTPS artwork origin for personal previews', () => {
+        const issuer = 'https://staging.network.learncard.com/recognition/oauth';
+        const env = {
+            NODE_ENV: 'test' as const,
+            RECOGNITION_RESOURCE_URL: pilot.RECOGNITION_RESOURCE_URL,
+            RECOGNITION_OAUTH_ISSUER_URL: issuer,
+            RECOGNITION_OAUTH_JWKS_URL: issuer + '/jwks.json',
+            RECOGNITION_OAUTH_BROKER_KEY: Buffer.alloc(32).toString('base64url'),
+        };
+        expect(readRecognitionSelfServeConfig(env).personalArtworkOrigin).toBeUndefined();
+        expect(
+            readRecognitionSelfServeConfig({
+                ...env,
+                RECOGNITION_PERSONAL_ARTWORK_ORIGIN: 'https://artwork.example/',
+            }).personalArtworkOrigin
+        ).toBe('https://artwork.example');
+        for (const invalid of [
+            'http://artwork.example/',
+            'https://user@artwork.example/',
+            'https://artwork.example/path',
+            'https://artwork.example/?token=value',
+        ]) {
+            expect(() =>
+                readRecognitionSelfServeConfig({
+                    ...env,
+                    RECOGNITION_PERSONAL_ARTWORK_ORIGIN: invalid,
+                })
+            ).toThrow();
+        }
+    });
+
     it('enables the self-serve pilot only with a complete learner enrollment', () => {
         const issuer = 'https://staging.network.learncard.com/recognition/oauth';
         const env = {

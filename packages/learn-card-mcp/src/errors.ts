@@ -41,7 +41,8 @@ export type McpToolResponse = {
     content: McpTextContent[];
     structuredContent?: Record<string, unknown>;
     isError?: boolean;
-    _meta?: { 'mcp/www_authenticate': string[] };
+    /** Widget-only result data. Authentication challenges retain their defined shape. */
+    _meta?: Record<string, unknown> & { 'mcp/www_authenticate'?: string[] };
 };
 
 /** A successful tool result carrying the same JSON as text and structured content. */

@@ -5,7 +5,11 @@ import {
     recognitionBatchCardResource,
     type RecognitionSessionAwardEnrollment,
 } from './batch-card';
-import { createRecognitionMcpAuth, type RecognitionMcpAuthOptions } from './auth';
+import {
+    createRecognitionMcpAuth,
+    getPersonalChatAuthorization,
+    type RecognitionMcpAuthOptions,
+} from './auth';
 import { createAutonomousAwardTool } from './autonomous-award';
 import type {
     RecognitionAuthorBrain,
@@ -14,6 +18,8 @@ import type {
     RecognitionSessionDesignBrain,
 } from './brain';
 import { createPersonalBadgePreview } from './personal-badge';
+import type { PersonalChatBrain } from './personal-chat-brain';
+import { createPersonalBadgeTemplateTools } from './personal-template';
 import { recognitionTemplatePreviewCard } from './template-preview-card';
 import { createRecognitionMcpTools } from './tools';
 
@@ -28,7 +34,12 @@ type CreateRecognitionMcpAppOptions = {
         siteOrigin: string;
         brain: RecognitionSessionDesignBrain;
     };
-    personalSend?: { siteOrigin: string };
+    personalSend?: {
+        siteOrigin: string;
+        artworkOrigin?: string;
+        brokerKey?: Buffer;
+        chatBrain?: PersonalChatBrain;
+    };
     onEvent?: (level: McpLogLevel, event: McpEvent) => void;
 };
 
@@ -68,8 +79,20 @@ export const createRecognitionMcpApp = ({
         });
     }
 
-    const personal = personalSend && createPersonalBadgePreview(personalSend.siteOrigin);
+    const artworkOrigin = personalSend?.artworkOrigin ?? new URL(auth.resourceUrl).origin;
+    const personal =
+        personalSend &&
+        createPersonalBadgePreview(
+            personalSend.siteOrigin,
+            personalSend.brokerKey,
+            personalSend.chatBrain,
+            artworkOrigin
+        );
     if (personal) uiResources.push(personal.resource);
+    const personalTemplates =
+        personalSend?.chatBrain &&
+        createPersonalBadgeTemplateTools(personalSend.chatBrain, artworkOrigin);
+    if (personalTemplates) uiResources.push(personalTemplates.resource);
     const mcpAuth = createRecognitionMcpAuth(auth);
     const autonomousTool =
         sessionDesign &&
@@ -81,6 +104,8 @@ export const createRecognitionMcpApp = ({
     const allTools = [
         ...tools,
         ...(personal ? [personal.tool] : []),
+        ...(personal?.sendTool ? [personal.sendTool] : []),
+        ...(personalTemplates?.tools ?? []),
         ...(autonomousTool ? [autonomousTool] : []),
     ];
 
@@ -91,7 +116,14 @@ export const createRecognitionMcpApp = ({
         tools: authInfo => {
             if (!authInfo) return allTools;
             if (authInfo.extra?.personalProfileId !== undefined) {
-                return personal ? [personal.tool] : [];
+                if (!personal) return [];
+                const authorization = getPersonalChatAuthorization({ authInfo });
+                if (!personal.sendTool || !authorization) return [personal.tool];
+                return [
+                    authorization.templatesEnabled ? personal.templatePreviewTool : personal.tool,
+                    personal.sendTool,
+                    ...(authorization.templatesEnabled ? (personalTemplates?.tools ?? []) : []),
+                ];
             }
 
             const grantId = authInfo.extra?.grantId;
