@@ -1662,7 +1662,7 @@
         "@aws-sdk/client-kms": "^3.1139.0",
         "@aws-sdk/client-sqs": "^3.379.1",
         "@digitalcredentials/issuer-registry-client": "^4.1.0",
-        "@fastify/cors": "^11.2.0",
+        "@fastify/cors": "^11.4.3",
         "@google/genai": "^1.27.0",
         "@learncard/core": "workspace:*",
         "@learncard/credential-library": "workspace:*",
@@ -1754,7 +1754,7 @@
         "@aws-sdk/client-s3": "^3.883.0",
         "@aws-sdk/client-secrets-manager": "^3.1139.0",
         "@aws/bedrock-token-generator": "1.1.0",
-        "@fastify/cors": "^11.2.0",
+        "@fastify/cors": "^11.4.3",
         "@fastify/formbody": "^8.0.2",
         "@fastify/rate-limit": "^10.2.0",
         "@fastify/static": "^10.1.1",
@@ -1824,7 +1824,7 @@
       "name": "@learncard/learn-cloud-service",
       "version": "2.6.7",
       "dependencies": {
-        "@fastify/cors": "^11.2.0",
+        "@fastify/cors": "^11.4.3",
         "@fastify/rate-limit": "^10.2.0",
         "@fastify/static": "^10.1.1",
         "@learncard/core": "workspace:*",
@@ -2996,7 +2996,7 @@
 
     "@fastify/busboy": ["@fastify/busboy@3.2.2", "", {}, "sha512-yXSS27qPExaXeuLvMRMXOLtpipzfQYNjG3FkunDWKGfMYjKuhFXko9CVzqxm8jcF+lmtS9Fd89QNdh9XDjnbNg=="],
 
-    "@fastify/cors": ["@fastify/cors@11.3.0", "", { "dependencies": { "fastify-plugin": "^6.0.0", "toad-cache": "^3.7.0" } }, "sha512-ggQGua+xHv1MvePbPr0v//xLYEsCXbWspquXCJS9Ot5YoRXq8J8ZWzHnxDBVnbtXosvistXo6LtNzOJswf64Fw=="],
+    "@fastify/cors": ["@fastify/cors@11.4.3", "", { "dependencies": { "fastify-plugin": "^6.0.0", "toad-cache": "^3.7.0" } }, "sha512-6NNFNR1i9t1oG1WlQftwc2ugElFm4cG75ylYyGNiKKiyxlVGueneup9MQ9Nd3eI4lT6kVOJaxV1Jqa727/E4jg=="],
 
     "@fastify/error": ["@fastify/error@4.2.0", "", {}, "sha512-RSo3sVDXfHskiBZKBPRgnQTtIqpi/7zhJOEmAxCiBcM7d0uwdGdxLlsCaLzGs8v8NnxIRlfG0N51p5yFaOentQ=="],
 

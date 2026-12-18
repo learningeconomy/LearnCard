@@ -74,7 +74,7 @@
         "@aws-sdk/client-bedrock-runtime": "^3.1139.0",
         "@aws-sdk/client-sqs": "^3.379.1",
         "@digitalcredentials/issuer-registry-client": "^4.1.0",
-        "@fastify/cors": "^11.2.0",
+        "@fastify/cors": "^11.4.3",
         "@google/genai": "^1.27.0",
         "@learncard/credential-library": "workspace:*",
         "@learncard/core": "workspace:*",
