@@ -135,6 +135,8 @@ describe('transcript issuer retry job', () => {
         const after = await row();
         expect(after).toMatchObject({ status: 'requested', issuerHttpStatus: 202 });
         expect(after?.issuerRetry).toBeUndefined();
+        // The 'retrying' code set when the retry was scheduled does not outlive it.
+        expect(after?.issuerResponseCode).toBeUndefined();
         expect(after?.expectedBy).toBeInstanceOf(Date);
         // An answered request counts against the student's budget.
         const [budgetKey] = await cache.node.keys('transcripts:budget:*');
@@ -205,6 +207,7 @@ describe('transcript issuer retry job', () => {
         });
         await runTranscriptIssuerRetry();
         expect(await row()).toMatchObject({ status: 'none_yet' });
+        expect((await row())?.issuerResponseCode).toBeUndefined();
     });
 
     it('fails without sending when the student ID can no longer be read', async () => {

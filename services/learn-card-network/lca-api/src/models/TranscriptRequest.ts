@@ -257,7 +257,9 @@ const dueRetryFilter = (now: Date): Filter<MongoTranscriptRequestType> => ({
 /**
  * Atomically takes the oldest due issuer retry: counts the attempt and pushes `nextAttemptAt`
  * out by `leaseMs`, so a concurrent run (or a run that dies mid-attempt) never sends it twice
- * before the lease ends. Returns the request as it was before this attempt, or null.
+ * before the lease ends. Returns the request after the claim (`returnDocument: 'after'`), so
+ * `issuerRetry.attempts` already counts this attempt and `nextAttemptAt` is the lease end;
+ * null when nothing is due.
  */
 export const claimDueTranscriptIssuerRetry = async (
     now: Date,
@@ -274,8 +276,10 @@ export const claimDueTranscriptIssuerRetry = async (
 
 /**
  * Settles a request's issuer retry: either schedules the next attempt (`nextAttemptAt`) or
- * removes the retry and records the final outcome. Only touches a request still waiting on a
- * retry, so a delivery or acknowledgement that landed meanwhile is never overwritten.
+ * removes the retry and records the final outcome. A final outcome without an
+ * `issuerResponseCode` clears the `'retrying'` code set when the retry was scheduled. Only
+ * touches a request still waiting on a retry, so a delivery or acknowledgement that landed
+ * meanwhile is never overwritten.
  */
 export const settleTranscriptIssuerRetry = async (
     jti: string,
@@ -309,7 +313,12 @@ export const settleTranscriptIssuerRetry = async (
                   $set: Object.fromEntries(
                       Object.entries(update).filter(([, value]) => value !== undefined)
                   ),
-                  $unset: { issuerRetry: '' },
+                  $unset: {
+                      issuerRetry: '',
+                      ...(update.issuerResponseCode === undefined
+                          ? { issuerResponseCode: '' }
+                          : {}),
+                  },
               },
         { returnDocument: 'after' }
     );
