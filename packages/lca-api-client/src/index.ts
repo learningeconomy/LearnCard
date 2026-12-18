@@ -15,6 +15,9 @@ export type Client = TRPCClient<AppRouter>;
  * for a single dispatch") rather than sending it.
  */
 export const LCA_API_MAX_URL_LENGTH = 8192;
+// The server expires challenges after five minutes. Start the shorter client lifetime
+// before requesting them so transport time and signing do not use the full server TTL.
+const CHALLENGE_POOL_LIFETIME_MS = 4 * 60 * 1000;
 
 export const getClient = async (
     url: string,
@@ -22,6 +25,7 @@ export const getClient = async (
     extraHeaders?: Record<string, string>
 ): Promise<Client> => {
     let challenges: string[] = [];
+    let challengesExpireAt = 0;
 
     const challengeRequester = createTRPCClient<AppRouter>({
         links: [
@@ -41,21 +45,26 @@ export const getClient = async (
     let refillPromise: Promise<void> | undefined;
 
     const refillChallenges = (): Promise<void> => {
-        refillPromise ??= getChallenges()
-            .then(result => {
-                if (result.length === 0) throw new Error('Challenge refill returned no challenges');
+        if (!refillPromise) {
+            const requestedAt = Date.now();
+            refillPromise = getChallenges()
+                .then(result => {
+                    if (result.length === 0)
+                        throw new Error('Challenge refill returned no challenges');
 
-                challenges.push(...result);
-            })
-            .finally(() => {
-                refillPromise = undefined;
-            });
-
+                    challenges = result;
+                    challengesExpireAt = requestedAt + CHALLENGE_POOL_LIFETIME_MS;
+                })
+                .finally(() => {
+                    refillPromise = undefined;
+                });
+        }
         return refillPromise;
     };
 
     const takeChallenge = async (): Promise<string> => {
         while (true) {
+            if (Date.now() >= challengesExpireAt) challenges = [];
             const challenge = challenges.pop();
             if (challenge !== undefined) return challenge;
 
@@ -66,7 +75,9 @@ export const getClient = async (
     const trpc = createTRPCClient<AppRouter>({
         links: [
             callbackLink(async () => {
-                challenges = await getChallenges();
+                challenges = [];
+                challengesExpireAt = 0;
+                await refillChallenges();
             }),
             httpBatchLink({
                 url,

@@ -128,6 +128,7 @@ export * from './app-install';
 export * from './credential-format';
 export * from './credential-refresh';
 export * from './did';
+export * from './endorsement-request';
 export * from './environment';
 
 // ADR-0001 Phase 1: format-tagged credential storage projector

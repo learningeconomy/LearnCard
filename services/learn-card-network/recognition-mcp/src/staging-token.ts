@@ -1,3 +1,4 @@
+import { RecognitionPersonalProfileIdValidator } from '@learncard/types';
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from 'jose';
 
 import type { RecognitionOAuthClaims } from './auth';
@@ -11,6 +12,9 @@ type StagingTokenOptions = {
 
 // RFC 6749 scope token characters exclude a space, double quote, and backslash.
 const INVALID_OAUTH_SCOPE_CHARACTER = /[^!#-\x5B\x5D-~]/;
+const SESSION_DESIGN_IAT_SKEW_SECONDS = 30;
+const SESSION_DESIGN_MAX_TOKEN_LIFETIME_SECONDS = 15 * 60;
+const optionalPersonalProfileId = RecognitionPersonalProfileIdValidator.optional();
 
 const isIdentifier = (value: unknown): value is string =>
     typeof value === 'string' && value.length > 0 && value === value.trim();
@@ -43,11 +47,14 @@ export const createStagingTokenVerifier = ({
                 sub: subject,
                 client_id: clientId,
                 grant_id: grantId,
+                personal_profile_id: personalProfileId,
                 exp: expiresAt,
                 iat,
                 jti,
                 scope,
             } = payload;
+
+            const personalProfile = optionalPersonalProfileId.safeParse(personalProfileId);
 
             // jose accepts audience arrays. Recognition accepts one exact resource.
             if (
@@ -58,13 +65,34 @@ export const createStagingTokenVerifier = ({
                 !isIdentifier(jti) ||
                 !isTimestamp(expiresAt) ||
                 !isTimestamp(iat) ||
-                typeof scope !== 'string'
+                typeof scope !== 'string' ||
+                !personalProfile.success
             ) {
                 return null;
             }
 
             const scopes = scope.split(' ');
             if (scopes.some(value => !value || INVALID_OAUTH_SCOPE_CHARACTER.test(value))) {
+                return null;
+            }
+            const sessionDesignOptIn = payload.session_design_opt_in === true;
+            const personalSendInChat = payload.personal_send_in_chat === true;
+            const templatesEnabled = payload.personal_templates_enabled === true;
+            if (
+                (personalSendInChat && (personalProfileId === undefined || sessionDesignOptIn)) ||
+                (templatesEnabled && !personalSendInChat)
+            ) {
+                return null;
+            }
+            // Allow issuer clock skew on iat while leaving jwtVerify's expiration check strict.
+            if (
+                sessionDesignOptIn &&
+                (!Number.isSafeInteger(expiresAt) ||
+                    !Number.isSafeInteger(iat) ||
+                    iat > Math.floor(Date.now() / 1000) + SESSION_DESIGN_IAT_SKEW_SECONDS ||
+                    expiresAt <= iat ||
+                    expiresAt - iat > SESSION_DESIGN_MAX_TOKEN_LIFETIME_SECONDS)
+            ) {
                 return null;
             }
 
@@ -74,8 +102,14 @@ export const createStagingTokenVerifier = ({
                 subject,
                 clientId,
                 grantId,
+                ...(personalProfile.data !== undefined && {
+                    personalProfileId: personalProfile.data,
+                }),
                 scopes,
                 expiresAt,
+                ...(sessionDesignOptIn && { sessionDesignOptIn: true as const }),
+                ...(personalSendInChat && { personalSendInChat: true as const }),
+                ...(templatesEnabled && { templatesEnabled: true as const }),
             };
         } catch (error) {
             if (

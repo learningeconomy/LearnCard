@@ -1,4 +1,4 @@
-import { environment } from '@environment';
+import { environment, getRecognitionOAuthRuntimeEnvironment } from '@environment';
 import http from 'node:http';
 
 import { initTRPC, TRPCError } from '@trpc/server';
@@ -15,6 +15,8 @@ import {
     CONTRACT_APPROVAL_REQUIRED,
     RECOGNITION_AUTHOR_GRANT_HEADER,
     RECOGNITION_DRAFT_GRANT_HEADER,
+    RECOGNITION_FRIDAY_RUN_HEADER,
+    RECOGNITION_SESSION_DESIGN_GRANT_HEADER,
 } from '@learncard/types';
 import { ContactMethodType } from '@learncard/types';
 import { MAX_SHARE_LINK_REQUEST_BYTES, utf8ByteLength } from '@learncard/types';
@@ -55,15 +57,32 @@ import {
 } from '@helpers/delegate-auth-request.helpers';
 import {
     getRecognitionDraftTemplateIds,
+    getRecognitionSessionDesignScope,
     isRecognitionAuthorScope,
     RECOGNITION_AUTHOR_GRANT_PREFIX,
     RECOGNITION_DRAFT_GRANT_PREFIX,
+    RECOGNITION_SESSION_DESIGN_GRANT_PREFIX,
+    RECOGNITION_STAGING_OPT_IN_SESSION_DESIGN_GRANT_PREFIX,
 } from 'src/recognition/grants';
+import { verifyRecognitionFridayRun } from 'src/recognition/fridayRun';
 import {
     RECOGNITION_BROKER_PREFIX,
     RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX,
     resolveRecognitionBrokerGrant,
 } from 'src/recognition/oauth/bindings';
+import {
+    RECOGNITION_SESSION_BROKER_PREFIX,
+    readRecognitionSessionBrokerSubject,
+} from 'src/recognition/oauth/sessionDesignBroker';
+import {
+    readRecognitionPersonalSendAssertion,
+    RECOGNITION_PERSONAL_SEND_HEADER,
+    type RecognitionPersonalSendAssertion,
+} from 'src/recognition/oauth/personalSendBroker';
+import {
+    getConfiguredSessionDesignGrantId,
+    readSessionDesignGrant,
+} from 'src/recognition/sessionDesignPolicy';
 
 export type DidAuthVP = {
     iss: string;
@@ -98,7 +117,12 @@ export type Context = {
         templateIds: ReadonlySet<string>;
         subject?: string;
     };
+    recognitionFridayRunHeaders?: readonly unknown[];
+    /** A draft grant alone never authorizes automatic Friday approvals. */
+    recognitionFridayRunVerified?: boolean;
     recognitionAuthorGrant?: { id: string; profileId: string };
+    recognitionSessionDesignGrant?: { id: string; profileId: string; learnerDid?: string };
+    recognitionPersonalSend?: RecognitionPersonalSendAssertion;
     actAs?: string;
     contactMethod?: ContactMethodType;
     /**
@@ -206,10 +230,47 @@ export const createContext = async (
         rawHeaders as Record<string, string | string[] | undefined>
     );
 
+    const personalSendHeaders = headerEntries.filter(
+        ([name]) => name.toLowerCase() === RECOGNITION_PERSONAL_SEND_HEADER
+    );
+    if (personalSendHeaders.length) {
+        const context = { domain, tenant, sourceIp };
+        if (personalSendHeaders.length !== 1 || authHeader || actAs) return context;
+        const recognitionPersonalSend = readRecognitionPersonalSendAssertion(
+            personalSendHeaders[0]?.[1]
+        );
+        return { ...context, recognitionPersonalSend };
+    }
+
     if (authHeader && authHeader.split(' ').length === 2) {
         const [scheme, jwt] = authHeader.split(' ');
 
         if (scheme === 'Bearer' && jwt) {
+            if (jwt.startsWith(RECOGNITION_SESSION_BROKER_PREFIX)) {
+                const context = { domain, tenant, sourceIp };
+                const grantId = getConfiguredSessionDesignGrantId();
+                const expectedGrant = headerEntries.find(
+                    ([name]) =>
+                        name.toLowerCase() === RECOGNITION_SESSION_DESIGN_GRANT_HEADER.toLowerCase()
+                )?.[1];
+                if (actAs || !grantId || expectedGrant !== grantId) return context;
+                const { RECOGNITION_PILOT_CLIENT_ID: clientId } =
+                    getRecognitionOAuthRuntimeEnvironment();
+                if (!clientId) return context;
+                const learnerDid = readRecognitionSessionBrokerSubject(jwt, grantId, clientId);
+                if (!learnerDid) return context;
+                const grant = await readSessionDesignGrant(grantId, learnerDid);
+                if (grant?.mode !== 'staging-opt-in') return context;
+                return {
+                    ...context,
+                    recognitionSessionDesignGrant: {
+                        id: grant.id,
+                        profileId: grant.provider.profileId,
+                        learnerDid,
+                    },
+                };
+            }
+
             if (jwt.startsWith(RECOGNITION_BROKER_PREFIX)) {
                 const expectedGrant = headerEntries.find(
                     ([name]) => name.toLowerCase() === RECOGNITION_DRAFT_GRANT_HEADER.toLowerCase()
@@ -268,21 +329,33 @@ export const createContext = async (
 
                 if (typeof challenge !== 'string') return { domain, tenant, sourceIp };
 
-                // The OAuth connection is bound to its broker and cannot become a DIDAuth API grant.
-                if (challenge.startsWith(RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX)) {
+                // These grants are usable exclusively through their Recognition OAuth boundaries.
+                if (
+                    challenge.startsWith(RECOGNITION_OAUTH_GRANT_CHALLENGE_PREFIX) ||
+                    challenge.startsWith(RECOGNITION_STAGING_OPT_IN_SESSION_DESIGN_GRANT_PREFIX)
+                ) {
                     return { domain, tenant, sourceIp };
                 }
 
                 // A Recognition nonce stays on this path even if its grant was revoked or expired.
                 const isRecognitionAuthor = challenge.startsWith(RECOGNITION_AUTHOR_GRANT_PREFIX);
-                if (isRecognitionAuthor || challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX)) {
+                const isSessionDesign = challenge.startsWith(
+                    RECOGNITION_SESSION_DESIGN_GRANT_PREFIX
+                );
+                if (
+                    isRecognitionAuthor ||
+                    isSessionDesign ||
+                    challenge.startsWith(RECOGNITION_DRAFT_GRANT_PREFIX)
+                ) {
                     const context = { domain, tenant, sourceIp };
                     if (!isHolderVerified || actAs) return context;
 
                     const grant = await isAuthGrantChallengeValidForDID(challenge, did);
                     const grantHeader = isRecognitionAuthor
                         ? RECOGNITION_AUTHOR_GRANT_HEADER
-                        : RECOGNITION_DRAFT_GRANT_HEADER;
+                        : isSessionDesign
+                          ? RECOGNITION_SESSION_DESIGN_GRANT_HEADER
+                          : RECOGNITION_DRAFT_GRANT_HEADER;
                     // Recognition MCP sets this header. Direct Brain clients may use the grant token alone.
                     const expectedGrantId = headerEntries.find(
                         ([name]) => name.toLowerCase() === grantHeader.toLowerCase()
@@ -299,6 +372,17 @@ export const createContext = async (
                     }
 
                     // Legacy procedures require ctx.user. Recognition grants use a separate context.
+                    if (isSessionDesign) {
+                        return getRecognitionSessionDesignScope(grant.scope)
+                            ? {
+                                  ...context,
+                                  recognitionSessionDesignGrant: {
+                                      id: grant.id,
+                                      profileId: grant.profileId,
+                                  },
+                              }
+                            : context;
+                    }
                     if (isRecognitionAuthor) {
                         return isRecognitionAuthorScope(grant.scope)
                             ? {
@@ -312,6 +396,10 @@ export const createContext = async (
                     }
                     const templateIds = getRecognitionDraftTemplateIds(grant.scope);
                     if (!templateIds) return context;
+
+                    const runHeaders = headerEntries
+                        .filter(([name]) => name.toLowerCase() === RECOGNITION_FRIDAY_RUN_HEADER)
+                        .map(([, value]) => value);
                     return {
                         ...context,
                         recognitionDraftGrant: {
@@ -319,6 +407,9 @@ export const createContext = async (
                             profileId: grant.profileId,
                             templateIds,
                         },
+                        ...(runHeaders.length && {
+                            recognitionFridayRunHeaders: runHeaders,
+                        }),
                     };
                 }
 
@@ -526,7 +617,10 @@ export const publicShareLinkCacheControlHeaders = (
     (paths ?? []).some(
         path =>
             path.startsWith(PUBLIC_SHARE_LINK_ROUTE_PREFIX) ||
+            path.startsWith('recognitionPersonalSend.') ||
             path.startsWith('readableDelivery.') ||
+            path === 'recognitionOAuth.openPersonalEmailProposal' ||
+            path === 'recognitionOAuth.confirmPersonalEmailProposal' ||
             path === 'campaigns.unsubscribe'
     )
         ? { 'Cache-Control': 'private, no-store' }
@@ -742,17 +836,44 @@ export const profileRouteWithoutInputCapture = withProfile(didAndChallengeRouteW
  */
 const privateDidAndChallengeRoute = withChallenge(withDid(openRouteWithPrivateInput));
 
-export const recognitionDraftRoute = openRouteWithPrivateInput.use(async ({ ctx, next }) => {
-    if (!ctx.recognitionDraftGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
+export const recognitionDraftRoute = openRouteWithPrivateInput.use(
+    async ({ ctx, next, path, getRawInput }) => {
+        const { recognitionDraftGrant, recognitionFridayRunHeaders } = ctx;
+        if (!recognitionDraftGrant || ctx.recognitionFridayRunVerified === false) {
+            throw new TRPCError({ code: 'UNAUTHORIZED' });
+        }
 
-    return next({ ctx: { recognitionDraftGrant: ctx.recognitionDraftGrant } });
-});
+        if (recognitionFridayRunHeaders) {
+            if (
+                recognitionFridayRunHeaders.length !== 1 ||
+                !verifyRecognitionFridayRun(
+                    recognitionFridayRunHeaders[0],
+                    recognitionDraftGrant.id,
+                    path,
+                    await getRawInput()
+                )
+            ) {
+                throw new TRPCError({ code: 'UNAUTHORIZED' });
+            }
+            return next({ ctx: { recognitionDraftGrant, recognitionFridayRunVerified: true } });
+        }
+
+        return next({ ctx: { recognitionDraftGrant } });
+    }
+);
 
 export const recognitionAuthorRoute = openRouteWithPrivateInput.use(async ({ ctx, next }) => {
     if (!ctx.recognitionAuthorGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
 
     return next({ ctx: { recognitionAuthorGrant: ctx.recognitionAuthorGrant } });
 });
+
+export const recognitionSessionDesignRoute = openRouteWithPrivateInput.use(
+    async ({ ctx, next }) => {
+        if (!ctx.recognitionSessionDesignGrant) throw new TRPCError({ code: 'UNAUTHORIZED' });
+        return next({ ctx: { recognitionSessionDesignGrant: ctx.recognitionSessionDesignGrant } });
+    }
+);
 
 /** `privateDidAndChallengeRoute` that also enforces `meta.requiredScope` for API tokens. */
 export const privateScopedRoute = privateDidAndChallengeRoute.use(requireMetaScope);
@@ -819,8 +940,18 @@ export type GuardianApprovalToken = {
 const GUARDIAN_APPROVAL_MAX_TTL_SECONDS = 5 * 60;
 const GUARDIAN_APPROVAL_CLOCK_SKEW_SECONDS = 60;
 
-export const guardianGatedRoute = profileRoute.use(async ({ ctx, next }) => {
-    const { profile } = ctx.user;
+/**
+ * Whether the caller is a guardian-managed child and, if so, which guardian approved this
+ * request (the signed `x-guardian-approval` presentation). Shared by `guardianGatedRoute`
+ * and by routes that cannot be built on it.
+ */
+export const resolveGuardianContext = async (
+    ctx: { domain: string; _guardianApprovalToken?: string },
+    profile: Pick<ProfileType, 'profileId' | 'isServiceProfile' | 'type'>
+): Promise<{
+    isChildAccount: boolean;
+    guardianIdentity: { profileId: string; did: string } | undefined;
+}> => {
     const guardianApprovalToken = ctx._guardianApprovalToken;
     // Service profiles (orgs) are managed for admin purposes, not guardianship.
     const isChildAccount =
@@ -900,6 +1031,13 @@ export const guardianGatedRoute = profileRoute.use(async ({ ctx, next }) => {
             console.warn('guardian_approval: malformed_or_unverifiable');
         }
     }
+
+    return { isChildAccount, guardianIdentity };
+};
+
+export const guardianGatedRoute = profileRoute.use(async ({ ctx, next }) => {
+    const { profile } = ctx.user;
+    const { isChildAccount, guardianIdentity } = await resolveGuardianContext(ctx, profile);
 
     return next({
         ctx: {

@@ -33,17 +33,29 @@ const cardRoot = document.getElementById('recognition-card');
 const pending = new Map();
 let nextId = 1;
 const send = (message) => window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
-const request = (method, params) => new Promise((resolve, reject) => {
+const hostReplyMs = 10000;
+// A chat may ask the person to confirm a link or a tool call before it replies.
+const confirmationMs = 120000;
+const request = (method, params, replyMs = hostReplyMs) => new Promise((resolve, reject) => {
     const id = nextId++;
     const timeout = setTimeout(() => {
         pending.delete(id);
         reject(new Error('The chat connection did not respond.'));
-    }, 10000);
+    }, replyMs);
     pending.set(id, { resolve, reject, timeout });
     send({ id, method, params });
 });
-const openLink = (href) => request('ui/open-link', { url: href });
-const callTool = (name, args) => request('tools/call', { name, arguments: args });
+const openLink = async (href) => {
+    const result = await request('ui/open-link', { url: href }, confirmationMs);
+    // Hosts can report a declined link as a result instead of a protocol error.
+    if (result?.isError) throw new Error('The chat did not open the link.');
+};
+const callTool = (name, args) => request('tools/call', { name, arguments: args }, confirmationMs);
+const applyTheme = (context) => {
+    if (context?.theme === 'light' || context?.theme === 'dark') {
+        document.documentElement.style.colorScheme = context.theme;
+    }
+};
 const notifySize = () => send({
     method: 'ui/notifications/size-changed',
     params: { height: Math.ceil(cardRoot.getBoundingClientRect().height) },
@@ -53,7 +65,11 @@ window.addEventListener('message', (event) => {
     if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
     const message = event.data;
     if (message.method === 'ui/notifications/tool-result') {
-        render(message.params?.structuredContent ?? null);
+        render(message.params?.structuredContent ?? null, message.params?._meta);
+        return;
+    }
+    if (message.method === 'ui/notifications/host-context-changed') {
+        applyTheme(message.params);
         return;
     }
     const response = pending.get(message.id);
@@ -67,7 +83,8 @@ request('ui/initialize', {
     protocolVersion: '2026-01-26',
     appInfo: { name: ${JSON.stringify(title)}, version: '0.1.0' },
     appCapabilities: {},
-}).then(() => {
+}).then((host) => {
+    applyTheme(host?.hostContext);
     send({ method: 'ui/notifications/initialized' });
     new ResizeObserver(notifySize).observe(cardRoot);
     notifySize();

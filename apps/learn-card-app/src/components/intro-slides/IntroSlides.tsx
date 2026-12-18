@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { SwiperDefaults } from 'learn-card-base/swiper/swiperDefaults';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import type { Swiper as SwiperInterface } from 'swiper/types';
 import { Keyboard, Navigation, Pagination, Scrollbar } from 'swiper/modules';
 import { Capacitor } from '@capacitor/core';
+import { SplashScreen } from '@capacitor/splash-screen';
 
 import { useTheme } from '../../theme/hooks/useTheme';
 import { ColorSetEnum } from '../../theme/colors/index';
@@ -82,6 +83,13 @@ const IntroSlides: React.FC = () => {
     };
 
     const isNativePlatform = Capacitor?.isNativePlatform();
+
+    // The intro renders before AppRouter, which normally dismisses the native splash.
+    useEffect(() => {
+        if (isNativePlatform && slidesRef) {
+            SplashScreen.hide({ fadeOutDuration: 200 }).catch(() => undefined);
+        }
+    }, [isNativePlatform, slidesRef]);
 
     //! hot fix - colors are not being applied correctly
     const firstSlideBackgroundClass = `${firstSlideBackground}`;
@@ -207,6 +215,7 @@ const LearnCardSlide1: React.FC<LearnCardSlideProps> = ({
                 )}
                 {!showDesktopNav && (
                     <p
+                        id="intro-swipe-to-continue"
                         className={`font-montserrat px-[15px] py-[8px] text-${textColors.secondary}`}
                     >
                         Swipe to continue
@@ -229,6 +238,7 @@ const LearnCardSlide2: React.FC<LearnCardSlideProps> = ({
         <>
             <section className="font-medium font-rubik flex flex-col items-center justify-center blue-gradient">
                 <h1
+                    id="intro-boosts-heading"
                     className={`text-3xl font-normal font-poppins mt-[10px] px-[10px] text-${textColors.primary}`}
                 >
                     Earn & Send Boosts
@@ -264,14 +274,17 @@ const LearnCardSlide3: React.FC<LearnCardSlideProps> = ({
     const { getColorSet } = useTheme();
     const brandingConfig = useBrandingConfig();
     const { textColors } = getColorSet(ColorSetEnum.introSlides);
+    const heading = `You Own Your ${brandingConfig.name}`;
 
     return (
         <>
             <section className="font-medium font-rubik flex flex-col items-center justify-center green-gradient">
                 <h1
+                    id="intro-ownership-heading"
+                    aria-label={heading}
                     className={`text-3xl font-normal font-poppins mt-[10px] text-${textColors.primary}`}
                 >
-                    You Own Your {brandingConfig?.name}
+                    {heading}
                 </h1>
                 <p
                     className={`text-small font-montserrat mt-[15px] px-[20px] text-${textColors.primary}`}

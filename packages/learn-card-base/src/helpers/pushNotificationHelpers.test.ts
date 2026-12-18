@@ -59,6 +59,14 @@ describe('resolveNotificationRoute — Recognition', () => {
             resolveNotificationRoute(
                 refreshedNotification(metadata, {
                     ...other,
+                    type: 'RECOGNITION_AUTOMATIC_APPROVALS',
+                })
+            )
+        ).toBe(`/recognition/review/${batchId}`);
+        expect(
+            resolveNotificationRoute(
+                refreshedNotification(metadata, {
+                    ...other,
                     type: 'RECOGNITION_CLAIM_READY',
                 })
             )
@@ -67,6 +75,7 @@ describe('resolveNotificationRoute — Recognition', () => {
 
     it.each([
         ['RECOGNITION_REVIEW_PENDING', { recognitionBatchId: `${batchId}/claim?secret=invalid` }],
+        ['RECOGNITION_AUTOMATIC_APPROVALS', { recognitionDraftId: draftId }],
         ['RECOGNITION_CLAIM_READY', { recognitionDraftId: `${draftId}?redirect=invalid` }],
         ['RECOGNITION_CLAIM_READY', { recognitionBatchId: batchId }],
     ])('falls back safely when %s has invalid or mismatched metadata', (type, metadata) => {

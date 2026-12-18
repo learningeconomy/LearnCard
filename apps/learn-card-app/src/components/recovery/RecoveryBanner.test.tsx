@@ -95,6 +95,20 @@ describe('RecoveryBanner', () => {
         expect(screen.queryByTestId('dashboard-recovery-prompt')).not.toBeInTheDocument();
     });
 
+    it('reminds an account onboarding asked to protect itself, even with no credentials', () => {
+        renderPrompt({ totalCredentialCount: 0, protectStepOffered: true });
+        expect(screen.getByTestId('dashboard-recovery-prompt')).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Set up a way to sign back in' })
+        ).toBeInTheDocument();
+    });
+
+    it('still respects the snooze for an account asked to protect itself', () => {
+        firstStartupStore.set.recoveryPromptSnoozedUntil(Date.now() + 60_000);
+        renderPrompt({ totalCredentialCount: 0, protectStepOffered: true });
+        expect(screen.queryByTestId('dashboard-recovery-prompt')).not.toBeInTheDocument();
+    });
+
     it('renders separate accessible action and snooze buttons and tracks shown once', () => {
         vi.stubGlobal('navigator', { userAgent: 'Macintosh' });
         const { rerender, props } = renderPrompt();
@@ -184,7 +198,11 @@ describe('RecoveryBanner', () => {
             ],
         ]);
 
-        act(() => vi.advanceTimersByTime(4000));
+        act(() => vi.advanceTimersByTime(3999));
+        expect(screen.getByRole('status')).toBeVisible();
+        expect(screen.getByTestId('dashboard-recovery-prompt')).toHaveClass('opacity-100');
+        act(() => vi.advanceTimersByTime(1));
+        expect(screen.getByTestId('dashboard-recovery-prompt')).toHaveClass('opacity-0');
         act(() => vi.advanceTimersByTime(300));
         expect(screen.queryByTestId('dashboard-recovery-prompt')).not.toBeInTheDocument();
     });
@@ -280,6 +298,21 @@ describe('RecoveryBanner', () => {
                     payload.tier === 'backup'
             )
         ).toHaveLength(1);
+    });
+
+    it('keeps showing tier 2 (backup) after two snoozes when the school contact is shared', () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-09-01T12:00:00Z'));
+        firstStartupStore.set.recoveryBackupPromptSnoozeCount(2);
+
+        renderPrompt({
+            escrowEnrolled: true,
+            pinEnabled: true,
+            recoveryMethodCount: 0,
+            contactShared: true,
+        });
+
+        expect(screen.getByText('Add a backup way in')).toBeVisible();
     });
 
     it('hides tier 2 (backup) after two snoozes', () => {

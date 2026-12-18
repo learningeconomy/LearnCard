@@ -110,7 +110,7 @@ Respond within 15 seconds. Return `202` as soon as the request is queued and do 
 
 Send the transcript credential to the student's DID (`sub`) through the LearnCard Network send API, from the LearnCard Network profile LearnCard has configured for your district (its profile ID). Sign it with the issuer DID LearnCard has configured for your district.
 
-The credential **must** echo the request ID so the app can match it to the request. Add one entry to the top-level `evidence` array whose `id` is `urn:uuid:<request_id>`:
+The credential **should** echo the request ID so the app can tie it to the exact request. Add one entry to the top-level `evidence` array whose `id` is `urn:uuid:<request_id>`:
 
 ```json
 {
@@ -127,9 +127,10 @@ The app auto-accepts a transcript only when all of these hold:
 
 - It was sent by the configured LearnCard Network profile. The network authenticates the sender, and the app checks the sending profile's ID. It does not check the profile's DID, because the network reports every profile's DID as its own `did:web:<network>:users:<profileId>`.
 - The credential's own `issuer` is the configured issuer DID (for example your own `did:web:records.example.org`). This DID does not need to be the sending profile's DID.
-- The credential verifies, is a `ClrCredential`, is for the student's DID, and was issued after the request. "Issued" is `validFrom` (or `issuanceDate`). The app allows up to 5 minutes of clock difference, so a whole-second `validFrom` or a slightly slow issuer clock is fine. Keep your signing host's clock NTP-synced, and never set `validFrom` later than the time you send the credential: if `validFrom` is ahead of the student's device clock by up to 5 minutes the app re-checks it until it becomes valid, and anything further ahead is left for a manual accept.
+- The credential verifies, is a `ClrCredential`, and is for the student's current DID.
+- The LearnCard Network delivered it after the request. The app uses the time the network recorded the send (allowing 5 minutes of server clock difference), not the credential's own dates. `validFrom` and `proof.created` can be any time in the past, so you can re-send a CLR you signed earlier if its data has not changed, as long as its `credentialSubject.id` is the DID in this request's `sub`. A `validFrom` in the future does not stop the match: the app still accepts the transcript. We recommend setting `validFrom` no later than when you sign the CLR, though, because other verifiers treat a credential as not yet valid until that time.
 - If the credential echoes a request ID (the `urn:uuid:` evidence entry above, or `requestId` / `request_id` on `credentialSubject` or an evidence entry), it equals the student's current request. Do not add unrelated top-level evidence entries with a `urn:uuid:` ID: the app treats them as a mismatch.
 
 A transcript that does not match stays in the student's notifications for a manual accept. If the student accepts the requested transcript by hand, the app still recognises it (using the same rules) among the credentials already accepted from your profile and marks the request received.
 
-`id` is a core Verifiable Credentials term. `Evidence` is defined by the Open Badges 3.0 and CLR 2.0 contexts that transcript credentials normally use; if you sign with a different context, check that it defines `Evidence` before signing. Until every issuer sends it, the app still accepts a transcript without it when the sender, type and subject match.
+`id` is a core Verifiable Credentials term. `Evidence` is defined by the Open Badges 3.0 and CLR 2.0 contexts that transcript credentials normally use; if you sign with a different context, check that it defines `Evidence` before signing. The app still accepts a transcript without it when the other rules hold. A CLR you re-send without re-signing cannot gain the evidence entry (it is part of the signed data), and that is fine.

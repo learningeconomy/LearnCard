@@ -1,4 +1,74 @@
 {
+    "apiTokenScopes": {
+        "referrer": "Referral Integration",
+        "referrerDescription": "Send referrals, poll requests, and read outcomes permitted by consent.",
+        "contractDataRead": "Contract Data (Read)",
+        "contractDataReadDescription": "Read consented outcomes; does not allow polling requests.",
+        "custom": "Custom scopes",
+        "customDescription": "Enter only the permissions this token needs, separated by spaces.",
+        "invalid": "Use valid resource:action scopes separated by spaces."
+    },
+    "wagePresentation": {
+        "unitWithCurrency": "{{unit}} · {{currency}}",
+        "sourceLabel": "Source: {{source}}",
+        "sourceUnavailable": "Source unavailable.",
+        "sourceLink": "Dataset or methodology",
+        "wageData": "Wage data: {{year}}",
+        "areaLabel": "Area: {{area}}",
+        "currencyLabel": "Currency: {{currency}}",
+        "personalPayDisclaimer": "These figures describe wages for this occupation, not a prediction of your pay. Pay varies by location, experience, and employer.",
+        "occupationWages": "Occupation wages",
+        "annualUnavailable": "Annual wage data unavailable.",
+        "hourlyUnavailable": "Hourly wage data unavailable.",
+        "topPayLocations": "Top Pay Locations",
+        "loadingLocations": "Finding top pay locations…",
+        "locationPercentile90": "90th-percentile wages",
+        "comparisonUnavailable": "The market comparison percentage is unavailable.",
+        "annualScale": "Annual wages, in thousands",
+        "hourlyScale": "Hourly wages",
+        "comparisonBelowP10": "Your pay is below the reported 10th-percentile wage for {{occupation}}.",
+        "comparisonAboveP90": "Your pay is above the reported 90th-percentile wage for {{occupation}}.",
+        "comparisonEstimate": "Your pay is estimated to exceed {{percent}}% of wages for {{occupation}}.",
+        "comparisonCurrencyUnavailable": "A personalized comparison is unavailable because the reported wage currency is not verified as USD. Profile pay is entered in USD.",
+        "comparisonExactPercentile": "Your pay matches the reported {{percentile}}th-percentile wage for {{occupation}}.",
+        "comparisonTiedPercentiles": "Your pay matches the tied wages reported at the {{lower}}th–{{upper}}th percentiles for {{occupation}}.",
+        "comparisonReportedGroup": "the reported occupation group",
+        "comparisonWageGroup": "Selected role: {{occupation}}. Wages describe {{group}}.",
+        "comparisonWageGroupUnknown": "Selected role: {{occupation}}. The reported wage-group title is unavailable.",
+        "comparisonDescription": "Wage comparison for {{occupation}}. Your pay: {{value}} {{unit}}. 10th percentile: {{lower}}; median: {{median}}; 90th percentile: {{upper}}, {{unit}}. {{comparison}} Occupation wage currency: {{currency}}.",
+        "viewPercentiles": "View all percentiles",
+        "percentileValue": "{{percentile}}: {{value}} {{unit}}",
+        "chartStemDescription": "Stem heights separate markers; they do not represent a measurement.",
+        "percentile10": "10th percentile",
+        "percentile25": "25th percentile",
+        "percentileMedian": "Median",
+        "percentile75": "75th percentile",
+        "percentile90": "90th percentile",
+        "chartDescription": "Wage percentiles for {{occupation}}, {{unit}}. Area: {{area}}. Wage data: {{year}}.",
+        "areaUnavailable": "Area unavailable",
+        "yearUnavailable": "Reference year unavailable",
+        "chartInconsistent": "Reported percentiles are inconsistent; the chart is unavailable.",
+        "chartEqual": "Available percentiles have the same wage; values are listed below.",
+        "chartInsufficient": "Not enough percentile values to draw a chart.",
+        "medianHelp": "About the median wage",
+        "middle80Label": "Middle 80% of wages",
+        "rangeWithUnit": "{{lower}} to {{upper}} {{unit}}",
+        "medianAnnual": "Median annual wage",
+        "medianHourly": "Median hourly wage",
+        "perYear": "per year",
+        "perHour": "per hour",
+        "medianDefinition": "At least half of workers earn at or below the median, and at least half earn at or above it.",
+        "middle80": "Middle 80% of wages: {{lower}} to {{upper}} {{unit}}",
+        "percentiles": "10th to 90th percentile",
+        "rangeDefinition": "The lower and upper values represent the reported 10th- and 90th-percentile wages for this occupation.",
+        "currencyUnavailable": "Currency unavailable.",
+        "unavailable": "Wage information unavailable.",
+        "medianUnavailable": "Median wage unavailable.",
+        "rangeUnavailable": "Middle 80% range unavailable.",
+        "amountWithUnit": "{{value}} {{unit}}",
+        "sectionTitle": "{{occupation}} wages",
+        "compactTitle": "Wage range"
+    },
     "referralOutcomes": {
         "add": "Add an outcome",
         "count": "Selected outcomes: {{count}}",
@@ -481,6 +551,7 @@
     },
     "clrTranscript": {
         "credits": {
+            "sectionTitle": "Credits",
             "earnedNotSuppliedAria": "Earned credits not supplied",
             "earnedNotSupplied": "Earned —",
             "earnedQuantity": "{{value}} earned",
@@ -637,14 +708,30 @@
     },
     "recognitionConnect": {
         "heading": "Connect Recognition",
-        "primaryProfileRequired": "Use your primary LearnCard profile to connect an organization.",
+        "primaryProfileRequired": "Use your primary LearnCard profile to continue.",
         "switchToPrimaryProfile": "Switch to primary profile",
         "switchingProfile": "Switching profile…",
         "switchProfileError": "Couldn’t switch profiles. Try again.",
-        "profileRequired": "Set up your LearnCard profile before connecting an organization.",
+        "profileRequired": "Set up your LearnCard profile before connecting a chat app.",
+        "personalTitle": "Sends from you",
+        "personalDescription": "{{app}} can prepare badges from your personal LearnCard account. You’ll review and confirm each send in LearnCard.",
+        "personalAllow": "Connect personal badges",
+        "personalChatDescription": "Connect {{app}} to send personal badges from your LearnCard account. You’ll confirm each send in chat. LearnCard sets up a badge signer if you need one.",
+        "personalTemplatesOptIn": "Let this app design, save, and find my personal badge templates.",
+        "personalChatAllow": "Connect badge sending",
         "loadMoreOrganizations": "Load more organizations",
         "loadMoreBadges": "Load more badges",
         "description": "{{app}} can draft nominations for the badge you choose. A person still reviews and approves each nomination before the recipient can claim it.",
+        "sessionAwardHeading": "Earn a badge in chat",
+        "sessionAwardDescription": "{{app}} can offer you the “{{badge}}” badge from {{organization}} when you meet its requirements. You choose whether to claim it.",
+        "allowSessionAward": "Allow badge offers",
+        "sessionDesignHeading": "Earn new badges in chat",
+        "sessionDesignChatApp": "Chat app",
+        "sessionDesignIssuer": "Badge issuer",
+        "sessionDesignDescription": "The chat app can create badges from this issuer and offer them to you when you demonstrate a skill in chat. It sends LearnCard a short summary of what you demonstrated, which LearnCard keeps with the offer. You choose whether to claim each badge.",
+        "sessionDesignWeeklyLimit": "Your weekly badge offer limit",
+        "allowSessionDesign": "Allow badge creation and offers",
+        "allowNominations": "Allow draft nominations",
         "invalidRequest": "This connection link is invalid or has expired. Start again from your chat app.",
         "loading": "Loading connection request…",
         "loadError": "Couldn’t load this request. Try again or start a new request from your chat app.",
@@ -2533,6 +2620,7 @@
         "aiLearningData": "AI Learning Data",
         "privacyData": {
             "shareData": "Share Your {{brand}} Data",
+            "hcpReconnect": "{{app}} can't use {{categories}} yet. Sign in to {{app}} again to add it.",
             "cannotRead": "This app is not able to read any credentials from your {{brand}}.",
             "liveSyncDescription": "Turning on <0>Live Syncing</0> will automatically share all credentials as you get them. If it's turned off, you can selectively share specific wallet categories and credentials at any time",
             "sharePersonalData": "Share Your Personal Data",
@@ -2547,6 +2635,8 @@
             "notRequesting": "is not requesting to read or write anything to your {{brand}}",
             "viewPersonal": "view your {{fields}}",
             "viewCredentials": "<0>view and access credentials</0> you select to share",
+            "viewHcp": "view your {{categories}} info",
+            "suggestHcp": "suggest additions to your {{categories}} info",
             "sendCredentials": "send credentials to you",
             "developerPrivacyPolicy": "Developer's Privacy Policy"
         },
@@ -2949,7 +3039,12 @@
         "addAnotherMethod": "Add another method",
         "fullyProtected": "You're fully protected.",
         "added": "Added",
+        "setupReason": {
+            "noWayBackIn": "Add a way to sign back in, so you can get into your account on a new device.",
+            "sharedContact": "Your school email is now also used by another account, so we can't send reset codes there. Add a passkey or recovery phrase to keep access."
+        },
         "escrowHold": {
+            "sharedSchoolContact": "Your school email is also used by another account, so we can't send a reset code there. Sign in with your PIN, passkey or recovery phrase instead.",
             "title": "Was this you?",
             "body": "Someone started recovering your account {{timeAgo}}.",
             "finishesIn": "It finishes {{when}} unless you stop it.",
@@ -3071,6 +3166,75 @@
         }
     },
     "recognition": {
+        "personalSend": {
+            "sendEmail": "Send badge by email",
+            "emailDisclosure": "LearnCard signs the badge in your name. If you don’t have a signing service set up, sending this badge sets up LearnCard’s service as your default. Existing recipients can accept it in their inbox. New recipients receive a claim link by email.",
+            "emailPending": "Claim email requested. The recipient can open it to see their next steps in LearnCard.",
+            "emailLimit": "You’ve reached your daily limit for sending badges by email. Start a new send after your limit resets.",
+            "emailRetry": "We couldn’t confirm this email send. You can safely retry the same badge.",
+            "signingUnavailable": "Your account needs a primary signing authority to send this badge by email.",
+            "title": "Review your badge",
+            "fromYou": "Sends from you",
+            "issuer": "The badge will show you as the issuer.",
+            "recipient": "Send to",
+            "badge": "Badge",
+            "send": "Send badge",
+            "sending": "Sending badge…",
+            "loading": "Getting your badge ready…",
+            "sent": "Badge sent. The recipient can accept it in LearnCard.",
+            "unknown": "We couldn’t confirm whether the badge was sent. Check your LearnCard activity before sending another badge.",
+            "unavailable": "This badge proposal is unavailable. Make sure you’re signed in to the LearnCard account you connected in chat, then open a new proposal.",
+            "error": "We couldn’t start this send. Reopen the proposal in LearnCard to try again."
+        },
+        "approvalSettings": {
+            "selectionLimit": "Remove a selection to choose another.",
+            "sessionSelectionLimit": "Clear your current choice to select another.",
+            "criteria": "Criteria",
+            "recipientName": "{{name}} (@{{profileId}})",
+            "pageTitle": "Recognition",
+            "title": "Scheduled approval settings",
+            "sessionTitle": "Session award settings",
+            "appliesToNew": "Changes apply to new scheduled nominations.",
+            "appliesToSession": "These settings apply to future nominations from this chat connection.",
+            "open": "Open settings page",
+            "requireHuman": "Require human approval",
+            "automaticExplanation": "Choose which badges and people are eligible for automatic approval. Other nominations go to review. Recipients still choose whether to claim their badges.",
+            "templates": "Badge templates",
+            "untitled": "Unnamed badge",
+            "removeTemplate": "Unavailable template (remove to save)",
+            "removeRecipient": "@{{profileId}} (remove to save)",
+            "publishTemplate": "Publish a badge template to make it available here.",
+            "recipients": "Eligible recipients",
+            "openFridayReview": "Open a scheduled batch review in LearnCard to choose eligible recipients.",
+            "openSessionReview": "Open a session nomination in LearnCard to confirm the learner.",
+            "chooseNewRecipients": "Choose new recipients from a batch of scheduled nominations.",
+            "chooseSessionRecipient": "Choose the learner from the session nomination.",
+            "weeklyLimit": "Maximum badges per week",
+            "weeklyLimitHint": "Enter a number from 1 to {{limit}}.",
+            "saving": "Saving…",
+            "save": "Save settings",
+            "saved": "Scheduled approval settings saved.",
+            "reloadOutcome": "We couldn’t confirm the current settings. Reload settings and check your choices before saving.",
+            "reload": "Reload settings",
+            "loading": "Loading scheduled approval settings…",
+            "loadError": "Could not load approval settings.",
+            "retry": "Retry settings",
+            "unavailableFromReview": "Approval settings are unavailable from this review.",
+            "unavailableAccount": "Approval settings are unavailable for this account.",
+            "loadMore": "Load more badge templates",
+            "loadingMore": "Loading badge templates…",
+            "catalogError": "Could not load more badge templates. Try again.",
+            "reviewBadge": "Confirm badge details for {{badge}}",
+            "reviewRecipient": "Confirm identity for @{{profileId}}",
+            "confirmed": "Confirmed for this save",
+            "newTemplateReview": "Confirm the badge details before saving.",
+            "changedTemplateReview": "Automatic approval uses the previously confirmed badge version until you confirm these details.",
+            "newRecipientReview": "Confirm this recipient before saving.",
+            "changedRecipientReview": "Confirm the current recipient before using this account for automatic approval.",
+            "recipientNeedsBatch": "Open a scheduled batch review to confirm the current recipient."
+        },
+        "approvedAutomatically": "Approved automatically",
+        "automaticApprovals": "Scheduled badge nominations approved automatically",
         "backToNotifications": "Back to Notifications",
         "claimBadge": "Claim badge",
         "claimError": "Could not open your badge claim. Try again.",
@@ -3078,7 +3242,8 @@
         "claimUnavailable": "This badge claim is unavailable.",
         "openingClaim": "Opening your badge claim…",
         "reviewNomination": "Review nomination",
-        "reviewPending": "A badge nomination is ready for review"
+        "reviewPending": "A badge nomination is ready for review",
+        "viewApprovals": "View approvals"
     },
     "alerts": {
         "announcement": "Announcement",
@@ -4079,6 +4244,7 @@
             "deleteCredentialError": "Error deleting credential: unable to locate record ID.",
             "shareLinkCopied": "Share link copied to clipboard",
             "shareLinkCopyFailed": "Unable to copy share link to clipboard",
+            "clrEndorsementsUnavailable": "Your link works, but endorsements on included achievements could not be added.",
             "shareLinkGenerationFailed": "We couldn’t create a share link. Please try again.",
             "templateIdCopied": "Template ID copied to clipboard",
             "templateIdCopyFailed": "Unable to copy template ID to clipboard",
@@ -4198,7 +4364,6 @@
         }
     },
     "aiInsights": {
-        "aboutCount": "About {{count}} {{title}} worldwide",
         "accepted": "Accepted",
         "addSalaryToCompare": "Add your salary to see how you compare against the market.",
         "addTitleForCareerData": "Add a professional title to see career data here.",
@@ -4206,7 +4371,6 @@
         "approved": "Approved",
         "askAboutSkills": "Ask about your skills...",
         "average": "average",
-        "averageSalaries": "Average Salaries",
         "basedOnAnswersAndData": "Based on your answers and occupation data.",
         "buildYourProfile": "Build your {{brand}} to unlock personalized learning insights and track your skill development journey.",
         "cancelInsightsRequest": "Cancel Insights Request",
@@ -4251,10 +4415,6 @@
         "loadingMoreRoles": "Loading more roles...",
         "loginToRequest": "Login to Request",
         "loginToRequestFrom": "Please <0>Login</0> to <1>Request Insights</1> from <br /> <2>{{name}}</2>",
-        "makeMoreThan": "It looks like you make more than {{percent}}% of other {{title}} in the market.",
-        "marketAvg": "MARKET AVG",
-        "marketHigh": "MARKET HIGH",
-        "marketLow": "MARKET LOW",
         "moreRoles": "More Roles",
         "noAdditionalRoles": "No additional roles are available yet.",
         "noContacts": "No Contacts",
@@ -4278,7 +4438,6 @@
         "roomForGrowth": "Room for Growth",
         "salaryComparisonAria": "Salary comparison for {{title}}. Your salary is {{salary}}. Market range is {{low}} to {{high}}, with an average of {{avg}}. You are above {{percent}}% of other {{titlePlural}} in the market.",
         "salaryDataNotFound": "We could not find salary data for this title yet.",
-        "salaryNotAvailable": "Salary not available",
         "searchByName": "Search by name...",
         "searchResults": "Search Results",
         "searchRoles": "Search roles...",
@@ -4506,6 +4665,8 @@
     },
     "base": {
         "inAppMessages": {
+            "skip": "Skip",
+            "tourProgress": "{{current}} of {{total}}",
             "next": "Next",
             "previous": "Previous",
             "done": "Done",
@@ -4816,6 +4977,26 @@
     },
     "endorsement": {
         "optional": "Optional",
+        "child": {
+            "title": "Endorsements",
+            "count": "Endorsements: {{count}}",
+            "wholeRecordTitle": "Endorsements of the entire learning record",
+            "requested": "<0>{{name}}</0> has requested your endorsement for one item in their learning record.",
+            "partOf": "Part of {{title}}",
+            "issuedBy": "Issued by {{issuer}}",
+            "supportingEvidence": "Supporting evidence",
+            "unavailable": "You can’t request an endorsement for this item.",
+            "view": "View Endorsement",
+            "entryActions": "Actions for {{name}}’s endorsement",
+            "show": "Show endorsement",
+            "hide": "Hide endorsement",
+            "delete": "Delete endorsement…",
+            "confirmDelete": "Delete {{name}}’s endorsement?",
+            "unknownEndorser": "Unknown endorser",
+            "saveFailed": "Couldn’t update this endorsement. Try again.",
+            "publishFailed": "Endorsement accepted. Couldn’t confirm that it’s visible on links. Check its visibility from the item.",
+            "loadFailed": "Couldn’t load endorsements. Try again."
+        },
         "button": {
             "request": "Request Endorsement"
         },
@@ -4876,10 +5057,12 @@
         "request": {
             "header": {
                 "title": "Endorsement Request",
-                "text": "Send a request to someone who can vouch for your {{categoryType}}, <0>{{title}}</0>."
+                "text": "Send a request to someone who can vouch for your {{categoryType}}, <0>{{title}}</0>.",
+                "childText": "Send a request to someone who can vouch for <0>{{title}}</0>."
             },
             "options": {
                 "howToSend": "How do you want to send it?",
+                "childDisclosure": "This link shares this credential and the title of its learning record, but not the rest of the record.",
                 "copyLink": "Copy Link",
                 "generating": "Generating...",
                 "getCode": "Get Code",
@@ -4950,6 +5133,7 @@
             "confirm": "Yes, Delete"
         },
         "viewRequest": {
+            "dismiss": "Dismiss",
             "ok": "OK",
             "errorOpening": "We couldn't open this credential. Please try again."
         }
@@ -8880,7 +9064,7 @@
                     "contractSelectedTitle": "Contract Selected",
                     "copyUriButton": "Copy URI",
                     "copiedButton": "Copied!",
-                    "saveContractWarning": "Important: Save this Contract URI — you'll need it to send credentials later.",
+                    "saveContractWarning": "Save this contract URI to request consent from your users.",
                     "continueButton": "Continue"
                 },
                 "redirectHandlerStep": {
@@ -8913,7 +9097,7 @@
                     "statusWarning": "No API tokens found",
                     "statusReadyHint": "Ready to use",
                     "statusSelectHint": "Select a token to use in your code",
-                    "statusWarningHint": "Create one to continue",
+                    "statusWarningHint": "You can create a token later.",
                     "tokenNameLabel": "Token Name",
                     "tokenNamePlaceholder": "e.g., Production Server",
                     "permissionsLabel": "Permissions",
@@ -8942,8 +9126,8 @@
                     "createdFromGuide": "Created from Connect Website Guide"
                 },
                 "sendCredentialsStep": {
-                    "title": "Create Credential Templates",
-                    "description": "Create credential templates that you'll issue to users who connect with your app. Templates are saved and reusable across multiple issuances.",
+                    "title": "Credential Templates (Optional)",
+                    "description": "You don’t need a template to request existing credentials. If you plan to issue credentials, create a reusable template now or later in the Templates tab on your dashboard.",
                     "step2Title": "Send Credentials via API",
                     "step2Desc": "Use the <0>send</0> method to issue credentials to users who have connected with your app:",
                     "step2Info": "What this does: Issues the credential from your template to the user and writes it to your consent flow contract — all in one call.",
@@ -8972,20 +9156,20 @@
                     "didDesc": "The user's decentralized identifier (DID). Use this to send credentials to them.",
                     "vpDesc": "A VP JWT containing a delegate credential. This proves the user authorized your app to act on their behalf for this contract.",
                     "exampleCallback": "Example callback URL your server will receive:",
-                    "step3Title": "Test Credential Delivery",
-                    "step3Desc": "After receiving the callback, run the send command from your backend to issue a credential:",
+                    "step3Title": "Test Credential Delivery (Optional)",
+                    "step3Desc": "If your contract allows issuance, use a saved template and the recipient’s DID from the callback to test delivery:",
                     "step3Verify": "Verify: The recipient should see the credential in their LearnCard wallet. Check the dashboard Connections tab to confirm delivery.",
                     "backButton": "Back",
                     "continueButton": "Continue to Go Live"
                 },
                 "goLive": {
                     "title": "Ready to Connect!",
-                    "description": "You've set up everything needed for consent-based data sharing. Activate your integration to start connecting with users.",
-                    "completedItems0": "Created consent flow contract",
-                    "completedItems1": "Set up redirect handler",
-                    "completedItems2": "Configured API access",
-                    "completedItems3": "Created credential templates",
-                    "completedItems4": "Tested consent flow integration"
+                    "description": "Activate your integration to open the dashboard. You can add credential templates there at any time.",
+                    "completedItems0": "Selected a consent flow contract",
+                    "completedItems1": "Reviewed redirect setup",
+                    "completedItems2": "Reviewed API setup",
+                    "completedItems3": "Saved credential templates",
+                    "completedItems4": "Reviewed testing instructions"
                 },
                 "noIntegration": "Please select an integration from the header dropdown to continue."
             },
@@ -10795,6 +10979,8 @@
         "preview": "Preview",
         "preparing": "Preparing preview…",
         "previewTitle": "Review before publishing",
+        "endorsementsUnavailable": "Some item endorsements couldn’t be included. You can still publish the link without them.",
+        "retryingEndorsements": "Adding endorsements…",
         "previewHint": "This is exactly what the recipient will see. Nothing is published yet.",
         "previewHeading": "Recipient preview",
         "edit": "Edit",
@@ -11044,6 +11230,7 @@
         "signatureUnconfirmed": "Signature could not be confirmed",
         "credentialExpired": "Expired",
         "notYetValid": "Not yet valid",
+        "validFromDate": "Valid from {{date}}",
         "recordsExpired": "Expired records: {{count}}",
         "recordsNotYetValid": "Records not yet valid: {{count}}",
         "revoked": "Revoked",
@@ -11162,6 +11349,113 @@
         "loadingDescription": "Checking the details you can share.",
         "returnToApp": "Return to app"
     },
+    "myInfo": {
+        "progress": "{{filled}}/8 areas filled",
+        "progressHint": "Add 2 things to an area to fill it.",
+        "progressLabel": "{{filled}} of 8 areas filled",
+        "hub": {
+            "summary": "{{count}} things saved across {{areas}} areas",
+            "summaryOneArea": "{{count}} things saved in 1 area",
+            "summaryOne": "1 thing saved in 1 area",
+            "suggestionsWaiting": "{{count}} suggestions waiting for you",
+            "suggestionsWaitingOne": "1 suggestion waiting for you",
+            "review": "Review my info"
+        },
+        "suggestionsTitle": "Suggestions",
+        "suggestionsCount": "{{count}} new",
+        "suggestedFor": "{{app}} suggested this for {{area}}",
+        "seenBy": "Seen by {{apps}}",
+        "seenByNone": "Not shared",
+        "addPlaceholder": "Tell it something true about you",
+        "add": "Add",
+        "addLabel": "Add to {{area}}",
+        "private": "Private",
+        "privateStatus": "Off for every app until you turn it on",
+        "chipAdded": "Added",
+        "chipAddedLabel": "{{text}}, already added",
+        "chipPrefilled": "Added to the box. Press Add to save.",
+        "duplicate": "This is already in {{area}}.",
+        "saved": "Saved to your info",
+        "count": "{{count}} entries",
+        "countOne": "1 entry",
+        "countFilled": "{{count}} entries, filled",
+        "area": {
+            "howITalk": {
+                "title": "How I like to talk",
+                "subtitle": "Style, format and language"
+            },
+            "goalsLimits": {
+                "title": "Goals & limits",
+                "subtitle": "What I'm aiming for and my time"
+            },
+            "howILearn": {
+                "title": "How I learn",
+                "subtitle": "What I've mastered, pace and preferences"
+            },
+            "myWork": {
+                "title": "My work",
+                "subtitle": "Role, tools and how I work"
+            },
+            "whatICareAbout": {
+                "title": "What I care about",
+                "subtitle": "Values and content boundaries"
+            },
+            "mySchedule": {
+                "title": "My schedule",
+                "subtitle": "Availability and scheduling rules"
+            },
+            "whereIAm": {
+                "title": "Where I am",
+                "subtitle": "Places and travel limits"
+            },
+            "accessWellbeing": {
+                "title": "Access & wellbeing",
+                "subtitle": "Accessibility needs — kept private by default"
+            }
+        },
+        "chip": {
+            "howITalk": {
+                "1": "Keep answers short and skimmable",
+                "2": "Explain with examples before theory",
+                "3": "My first language is…"
+            },
+            "goalsLimits": {
+                "1": "This year I want to…",
+                "2": "I have about 20 minutes a day",
+                "3": "My top priority right now is…"
+            },
+            "howILearn": {
+                "1": "I learn best by doing",
+                "2": "I’m new to…",
+                "3": "I already know…"
+            },
+            "myWork": {
+                "1": "I work as a…",
+                "2": "I use Slack and Google Docs daily",
+                "3": "My team is…"
+            },
+            "whatICareAbout": {
+                "1": "Please avoid…",
+                "2": "I care deeply about…",
+                "3": "Never suggest…"
+            },
+            "mySchedule": {
+                "1": "I’m usually free…",
+                "2": "Don’t plan anything before…",
+                "3": "My time zone is…"
+            },
+            "whereIAm": {
+                "1": "I live in…",
+                "2": "I travel to … often",
+                "3": "Keep suggestions local to…"
+            },
+            "accessWellbeing": {
+                "1": "Larger text helps me",
+                "2": "I use a screen reader",
+                "3": "Give me extra time on…"
+            }
+        }
+    },
     "hcp": {
         "title": "Apps that can see your info",
         "subtitle": "Choose what apps know about you. Nothing is shared until you allow it.",
@@ -11261,15 +11555,12 @@
             "badBody": "Ask the app for a new link and try again.",
             "unverified": "Only allow apps you trust. LearnCard can't confirm who made this link.",
             "offeredBy": "Offered by {{owner}}'s LearnCard account.",
-            "appIdLabel": "App ID",
-            "scopesLabel": "Access requested",
             "oauthPurpose": "Use your info in {{app}}",
-            "clientHostLabel": "App's website",
             "nameLabel": "Calls itself",
+            "clientHostLabel": "App's website",
             "redirectHostLabel": "Sends you back to",
             "localhostWarning": "This app runs on this device. Only allow it if you started this sign-in yourself.",
-            "ongoingOptIn": "Keep access until I stop it",
-            "ongoingNote": "{{app}} keeps access until you stop it in Apps with access."
+            "selfAsserted": "Anyone can pick this name, and LearnCard hasn't checked it."
         },
         "error": {
             "title": "Something went wrong",

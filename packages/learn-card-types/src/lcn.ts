@@ -876,8 +876,16 @@ export const ConsentFlowContractHcpValidator = z.object({
     agents: z.array(z.string().min(1).max(2048)).min(1).max(50),
     /** HCP categories: registered ids or custom absolute URIs. */
     categories: z.array(z.string().min(1).max(2048)).min(1).max(20),
-    /** Read only for now. */
-    actions: z.array(z.enum(['read'])).min(1),
+    /**
+     * `read`, and `write` to suggest additions: an entry from a client with `write` lands
+     * as a suggestion until the person accepts it (LC-2423). It never writes directly.
+     */
+    actions: z.array(z.enum(['read', 'write'])).min(1),
+    /**
+     * Actions per category, for a section whose categories are not all offered the same
+     * actions. A category not listed here gets `actions`.
+     */
+    categoryActions: z.record(z.string(), z.array(z.enum(['read', 'write'])).min(1)).optional(),
     purposes: z
         .array(
             z.object({
@@ -1237,6 +1245,11 @@ export const ContractSentRequestValidator = ContractRequestFieldsValidator.exten
     readStatus: ConsentFlowContractRequestReadStatusValidator.optional(),
 });
 export type ContractSentRequest = z.infer<typeof ContractSentRequestValidator>;
+
+export const PaginatedContractSentRequestsValidator = PaginationResponseValidator.extend({
+    records: ContractSentRequestValidator.array(),
+});
+export type PaginatedContractSentRequests = z.infer<typeof PaginatedContractSentRequestsValidator>;
 
 export const PaginatedConsentFlowContractsValidator = PaginationResponseValidator.extend({
     records: ConsentFlowContractDetailsValidator.omit({ owner: true }).array(),
@@ -1650,6 +1663,7 @@ export const LCNNotificationTypeEnumValidator = z.enum([
     'CONSENT_FLOW_CONTRACT_UPDATED',
     'CREDENTIAL_SUGGESTED',
     'RECOGNITION_REVIEW_PENDING',
+    'RECOGNITION_AUTOMATIC_APPROVALS',
     'RECOGNITION_CLAIM_READY',
 ]);
 
@@ -1751,7 +1765,11 @@ export const isReferralUpdateNotification = (notification: LCNNotification): boo
 export const AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX = 'auth-grant:';
 export const ACT_AS_HEADER = 'X-LearnCard-Act-As';
 export const RECOGNITION_DRAFT_GRANT_HEADER = 'x-learncard-recognition-draft-grant-id';
+export const RECOGNITION_FRIDAY_RUN_HEADER = 'x-learncard-recognition-friday-run';
+export const RecognitionFridayRunSecretValidator = z.string().regex(/^[0-9a-f]{64}$/);
 export const RECOGNITION_AUTHOR_GRANT_HEADER = 'x-learncard-recognition-author-grant-id';
+export const RECOGNITION_SESSION_DESIGN_GRANT_HEADER =
+    'x-learncard-recognition-session-design-grant-id';
 
 export const ACHIEVEMENT_TEMPLATE_REFERENCE_PATTERN = /^(https?:\/\/|urn:)/i;
 export const ACHIEVEMENT_TEMPLATE_CTID_PATTERN =
@@ -1846,6 +1864,28 @@ export type RecognitionAuthorTemplateReceipt = z.infer<
     typeof RecognitionAuthorTemplateReceiptValidator
 >;
 
+export const RecognitionAutonomousBadgeInputValidator = z.strictObject({
+    assessmentId: z.uuid().toLowerCase(),
+    assessmentEvidence: RecognitionTemplateText.max(500),
+    template: z.strictObject({
+        name: RecognitionTemplateText.max(80),
+        description: RecognitionTemplateText.max(400),
+        criteria: z.strictObject({ narrative: RecognitionTemplateText.max(500) }),
+    }),
+});
+export type RecognitionAutonomousBadgeInput = z.infer<
+    typeof RecognitionAutonomousBadgeInputValidator
+>;
+
+export const RecognitionAutonomousBadgeReceiptValidator = z.strictObject({
+    draftId: z.uuid(),
+    badgeName: RecognitionTemplateText.max(80),
+    expiresAt: z.iso.datetime(),
+});
+export type RecognitionAutonomousBadgeReceipt = z.infer<
+    typeof RecognitionAutonomousBadgeReceiptValidator
+>;
+
 export const RecognitionDraftInputValidator = z.strictObject({
     boostId: z.uuid(),
     recipientProfileId: LCNProfileValidator.shape.profileId,
@@ -1856,6 +1896,78 @@ export const RecognitionDraftInputValidator = z.strictObject({
     evidenceRefs: z.array(z.string().min(1).max(2048)).max(20),
 });
 export type RecognitionDraftInput = z.infer<typeof RecognitionDraftInputValidator>;
+
+export const RecognitionPersonalProfileIdValidator = z
+    .string()
+    .regex(/^(?!sample-)[a-z0-9_-]{3,40}$/u);
+
+export const RecognitionPersonalWalletDidValidator = z
+    .string()
+    .regex(/^did:key:z[1-9A-HJ-NP-Za-km-z]+$/u);
+
+const RecognitionPersonalBadgeProposalBaseValidator = z.strictObject({
+    proposalId: z.uuid(),
+    senderProfileId: RecognitionPersonalProfileIdValidator,
+    name: z.string().trim().min(1).max(80),
+    description: z.string().trim().min(1).max(400),
+    expiresAt: z.int().positive(),
+});
+
+export const RecognitionPersonalArtworkOriginValidator = z
+    .url({ protocol: /^https$/u })
+    .refine(value => {
+        const url = URL.parse(value);
+        return Boolean(url && (value === url.origin || value === url.origin + '/'));
+    }, 'Use a public HTTPS origin without a path, query, or credentials.')
+    .transform(value => new URL(value).origin);
+
+export const RecognitionPersonalTemplateValidator = z.strictObject({
+    name: RecognitionPersonalBadgeProposalBaseValidator.shape.name,
+    description: RecognitionPersonalBadgeProposalBaseValidator.shape.description,
+    criteria: RecognitionTemplateText.max(500),
+    image: z
+        .url({ protocol: /^https$/u })
+        .max(2048)
+        .refine(value => {
+            if (!URL.canParse(value)) return false;
+            const { username, password } = new URL(value);
+            return !username && !password;
+        }, 'Use an HTTPS artwork URL without credentials.')
+        .optional(),
+});
+
+export const RecognitionPersonalTemplateReceiptValidator = z.strictObject({
+    templateId: z.uuid(),
+    template: RecognitionPersonalTemplateValidator,
+});
+
+export const RecognitionPersonalEmailRecipientValidator = z
+    .string()
+    .trim()
+    .max(254)
+    .pipe(z.email());
+
+export const RecognitionPersonalBadgeProposalValidator =
+    RecognitionPersonalBadgeProposalBaseValidator.extend({
+        senderFingerprint: z.string().regex(/^[0-9a-f]{64}$/u),
+        recipientProfileId: RecognitionPersonalProfileIdValidator,
+    });
+export type RecognitionPersonalBadgeProposal = z.infer<
+    typeof RecognitionPersonalBadgeProposalValidator
+>;
+
+export const RecognitionPersonalEmailBadgeProposalValidator =
+    RecognitionPersonalBadgeProposalBaseValidator.extend({
+        recipientEmail: RecognitionPersonalEmailRecipientValidator,
+    });
+export type RecognitionPersonalEmailBadgeProposal = z.infer<
+    typeof RecognitionPersonalEmailBadgeProposalValidator
+>;
+
+export const RecognitionPersonalEmailBadgeEnvelopeValidator =
+    RecognitionPersonalEmailBadgeProposalValidator.extend({
+        senderDid: RecognitionPersonalWalletDidValidator,
+    });
 
 export const RecognitionDraftReceiptValidator = z.object({
     draftId: z.uuid(),
@@ -1876,6 +1988,109 @@ export const RecognitionBatchIdValidator = z.strictObject({
 export type RecognitionBatchId = z.infer<typeof RecognitionBatchIdValidator>;
 
 const recognitionApprovalHash = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const RECOGNITION_AUTOMATIC_WEEKLY_LIMIT = 50;
+
+export const RecognitionScheduleApprovalPolicyValidator = z.discriminatedUnion('mode', [
+    z.strictObject({ mode: z.literal('manual') }),
+    z.strictObject({
+        mode: z.literal('automatic'),
+        templateUris: z
+            .array(z.string().min(1).max(512))
+            .min(1)
+            .max(RECOGNITION_AUTOMATIC_WEEKLY_LIMIT)
+            .refine(uris => new Set(uris).size === uris.length),
+        recipientProfileIds: z
+            .array(LCNProfileValidator.shape.profileId)
+            .min(1)
+            .max(RECOGNITION_AUTOMATIC_WEEKLY_LIMIT)
+            .refine(ids => new Set(ids).size === ids.length),
+        weeklyLimit: z.number().int().min(1).max(RECOGNITION_AUTOMATIC_WEEKLY_LIMIT),
+    }),
+]);
+export type RecognitionScheduleApprovalPolicy = z.infer<
+    typeof RecognitionScheduleApprovalPolicyValidator
+>;
+
+const recognitionApprovalSource = z.literal('session').optional();
+
+export const RecognitionScheduleApprovalSettingsInputValidator =
+    RecognitionBatchIdValidator.partial().extend({
+        source: recognitionApprovalSource,
+        templateCursor: z.uuid().optional(),
+    });
+export type RecognitionScheduleApprovalSettingsInput = z.infer<
+    typeof RecognitionScheduleApprovalSettingsInputValidator
+>;
+
+export const RecognitionSetScheduleApprovalPolicyInputValidator =
+    RecognitionBatchIdValidator.partial().extend({
+        source: recognitionApprovalSource,
+        policy: RecognitionScheduleApprovalPolicyValidator,
+        expectedRevision: z.uuid().nullable(),
+        templateReviews: z
+            .array(
+                z.strictObject({
+                    uri: z.string().min(1).max(512),
+                    reviewDigest: recognitionApprovalHash,
+                })
+            )
+            .max(RECOGNITION_AUTOMATIC_WEEKLY_LIMIT)
+            .refine(reviews => new Set(reviews.map(review => review.uri)).size === reviews.length)
+            .optional(),
+        recipientReviews: z
+            .array(
+                z.strictObject({
+                    profileId: LCNProfileValidator.shape.profileId,
+                    reviewDigest: recognitionApprovalHash,
+                })
+            )
+            .max(RECOGNITION_AUTOMATIC_WEEKLY_LIMIT)
+            .refine(
+                reviews => new Set(reviews.map(review => review.profileId)).size === reviews.length
+            )
+            .optional(),
+    });
+export type RecognitionSetScheduleApprovalPolicyInput = z.infer<
+    typeof RecognitionSetScheduleApprovalPolicyInputValidator
+>;
+
+export const RecognitionScheduleApprovalSettingsValidator = z.strictObject({
+    source: recognitionApprovalSource,
+    canManage: z.boolean(),
+    policy: RecognitionScheduleApprovalPolicyValidator.nullable(),
+    revision: z.uuid().nullable(),
+    eligibleTemplates: z
+        .strictObject({
+            uri: z.string().min(1).max(512),
+            name: z.string().optional(),
+            description: z.string().optional(),
+            criteria: z.string().optional(),
+            reviewDigest: recognitionApprovalHash,
+            needsReview: z.boolean(),
+        })
+        .array(),
+    nextTemplateCursor: z.uuid().nullable(),
+    eligibleRecipients: z
+        .strictObject({
+            profileId: LCNProfileValidator.shape.profileId,
+            displayName: z.string(),
+            reviewDigest: recognitionApprovalHash.nullable(),
+            needsReview: z.boolean(),
+        })
+        .array(),
+});
+export type RecognitionScheduleApprovalSettings = z.infer<
+    typeof RecognitionScheduleApprovalSettingsValidator
+>;
+
+export const RecognitionScheduleApprovalPolicyResultValidator = z.strictObject({
+    policy: RecognitionScheduleApprovalPolicyValidator,
+    revision: z.uuid(),
+});
+export type RecognitionScheduleApprovalPolicyResult = z.infer<
+    typeof RecognitionScheduleApprovalPolicyResultValidator
+>;
 
 export const RecognitionBatchSelectionValidator = z
     .array(z.strictObject({ draftId: z.uuid(), reviewDigest: recognitionApprovalHash }))
@@ -1905,6 +2120,7 @@ export const RecognitionBatchStatusValidator = RecognitionBatchIdValidator.exten
             recipientProfileId: LCNProfileValidator.shape.profileId,
             badgeName: z.string().optional(),
             status: z.enum(['pending', 'approved']),
+            approvalSource: recognitionApprovalSource,
         })
     ),
 });
@@ -1912,6 +2128,7 @@ export type RecognitionBatchStatus = z.infer<typeof RecognitionBatchStatusValida
 
 export const RecognitionBatchCardValidator = RecognitionBatchStatusValidator.extend({
     reviewUrl: z.url({ protocol: /^https?$/ }),
+    claimUrl: z.url({ protocol: /^https?$/ }).optional(),
 });
 
 export const RecognitionTemplateValidator = z.object({

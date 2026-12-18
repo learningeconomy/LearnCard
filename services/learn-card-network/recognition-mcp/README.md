@@ -2,6 +2,8 @@
 
 Recognition MCP uses `@learncard/mcp` for Streamable HTTP and OAuth discovery. A draft grant can list eligible published templates and save nominations. When configured, it can also prepare a batch review card and check its status. A separate author grant enables previewing, saving, and publishing templates.
 
+For connecting a custom agent or SDK client, see the [Recognition MCP quickstart](./QUICKSTART.md). For designing and offering badges across learning topics, see [Offer badges during a conversation](./CONVERSATION-BADGES.md).
+
 ## Host integration
 
 Mount `createRecognitionMcpApp` at the root of a dedicated Recognition origin. Configure the exact issuer identifier published by the authorization server and the exact audience advertised by Recognition. Provide a verifier that returns the exact Recognition `grantId` bound to the access token through signed claims or trusted introspection. The live grant resolver receives the verified subject, client, and grant ID. Return that grant ID only while the binding is active. Replacing a grant requires a new authorization bound to the replacement. The MCP endpoint verifies the resource and the `recognition:draft` scope on each call. The OAuth proxy forwards authorization parameters to the upstream server. Configure that server to enforce allowed resources, scopes, and clients throughout authorization, token exchange, and refresh.
@@ -20,15 +22,19 @@ An author grant can publish Recognition templates that its LearnCard profile own
 
 Set `batchReview.siteOrigin` to the LearnCard site using the same Brain environment. The card opens a signed-in LearnCard review page for a human to confirm the selection. Brain releases recipient-bound claim links there. A card refresh only reads approval status.
 
-See [Friday nominations](./FRIDAY.md) for the scheduled workload and [ChatGPT pilot](./CHATGPT-PILOT.md) for the disposable browser demo.
+See [scheduled nominations](./FRIDAY.md) to set up a recurring run in your agent host, or the [ChatGPT pilot](./CHATGPT-PILOT.md) and [Claude pilot](./CLAUDE-PILOT.md) for the disposable browser demo.
 
 For the dedicated staging host and single organization enrollment, see the [staging pilot runbook](./STAGING.md).
+
+## Session badge pilot
+
+An operator-enrolled connection can expose `award_session_badge` when configured for a specific learner. The agent can offer an award after the learner demonstrates the provider’s criteria. LearnCard returns a claim link when the award qualifies under the provider’s standing approval policy. See the [session awards pilot](./SESSION-AWARDS.md) for setup and an example conversation.
 
 ## Verification
 
 Run `bunx nx run recognition-mcp:test` and `bunx nx run recognition-mcp:typecheck` after installing the workspace dependencies. The tests exercise the app and the Brain client over loopback HTTP with fixture credentials.
 
-With Docker running, run `bun run test:integration` from this package. The test starts disposable Neo4j and Redis containers, connects an MCP SDK client over loopback, and uses a real Brain grant for template listing, drafting, and revocation. The OAuth issuer and enrollment use a local fixture. The draft is stored in Redis and the recipient receives no badge during the test.
+With Docker running, run `bun run test:integration` from this package. The test starts disposable Neo4j and Redis containers, runs the standalone client over loopback, and uses a real Brain grant for template listing, drafting, and revocation. The OAuth issuer and enrollment use a local fixture. The organization owner opens the pending batch through Brain. The draft is stored in Redis, and the recipient receives no badge during the test.
 
 ### Try the draft skill in Codex
 

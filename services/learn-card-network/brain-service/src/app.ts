@@ -17,6 +17,10 @@ import { authGrantsRouter, AuthGrantsRouter } from '@routes/auth-grants';
 import { delegateGrantsRouter, DelegateGrantsRouter } from '@routes/delegate-grants';
 import { recognitionRouter, type RecognitionRouter } from '@routes/recognition';
 import { recognitionOAuthRouter, type RecognitionOAuthRouter } from '@routes/recognition-oauth';
+import {
+    recognitionPersonalSendRouter,
+    type RecognitionPersonalSendRouter,
+} from '@routes/recognition-personal-send';
 import { workflowsRouter, WorkflowsRouter } from '@routes/workflows';
 import { contactMethodsRouter, ContactMethodsRouter } from '@routes/contact-methods';
 import { inboxRouter, InboxRouter } from '@routes/inbox';
@@ -29,6 +33,10 @@ import { activityRouter, ActivityRouter } from '@routes/activity';
 import { federationRouter, FederationRouter } from '@routes/federation';
 import { shareLinksRouter, ShareLinksRouter } from '@routes/share-links';
 import { publicShareLinksRouter, PublicShareLinksRouter } from '@routes/public-share-links';
+import {
+    clrChildEndorsementsRouter,
+    type ClrChildEndorsementsRouter,
+} from '@routes/clr-child-endorsements';
 import {
     credentialSharePreviewsRouter,
     CredentialSharePreviewsRouter,
@@ -61,6 +69,7 @@ export const appRouter = t.router<{
     delegateGrants: DelegateGrantsRouter;
     recognition: RecognitionRouter;
     recognitionOAuth: RecognitionOAuthRouter;
+    recognitionPersonalSend: RecognitionPersonalSendRouter;
     workflows: WorkflowsRouter;
     contactMethods: ContactMethodsRouter;
     inbox: InboxRouter;
@@ -73,6 +82,7 @@ export const appRouter = t.router<{
     federation: FederationRouter;
     shareLinks: ShareLinksRouter;
     publicShareLinks: PublicShareLinksRouter;
+    clrChildEndorsements: ClrChildEndorsementsRouter;
     credentialSharePreviews: CredentialSharePreviewsRouter;
     hcp: HcpRouter;
     test?: TestRouter;
@@ -95,6 +105,7 @@ export const appRouter = t.router<{
     delegateGrants: delegateGrantsRouter,
     recognition: recognitionRouter,
     recognitionOAuth: recognitionOAuthRouter,
+    recognitionPersonalSend: recognitionPersonalSendRouter,
     workflows: workflowsRouter,
     contactMethods: contactMethodsRouter,
     inbox: inboxRouter,
@@ -107,6 +118,7 @@ export const appRouter = t.router<{
     federation: federationRouter,
     shareLinks: shareLinksRouter,
     publicShareLinks: publicShareLinksRouter,
+    clrChildEndorsements: clrChildEndorsementsRouter,
     credentialSharePreviews: credentialSharePreviewsRouter,
     hcp: hcpRouter,
     test: environment.IS_E2E_TEST ? testRouter : undefined,

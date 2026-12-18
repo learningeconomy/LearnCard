@@ -1,6 +1,6 @@
 {
     "name": "@learncard/lca-api-service",
-    "version": "1.10.2",
+    "version": "1.10.4",
     "description": "",
     "engines": {
         "node": ">=24.12 <25"
@@ -45,7 +45,7 @@
         "@types/node": "^24.0.0",
         "@types/uuid": "^9.0.0",
         "esbuild": "^0.28.2",
-        "mongodb-memory-server": "^9.2.0",
+        "mongodb-memory-server": "^12.0.0",
         "openapi-types": "^12.1.0",
         "serverless": "3.40.0",
         "serverless-certificate-creator": "^1.6.0",
@@ -97,7 +97,7 @@
         "jwt-decode": "^3.1.2",
         "libsodium-wrappers": "^0.7.11",
         "lodash": "^4.17.21",
-        "mongodb": "^6.2.0",
+        "mongodb": "^7.10.0",
         "multiformats": "^11.0.1",
         "node-forge": "^1.4.4",
         "openai": "6.47.0",

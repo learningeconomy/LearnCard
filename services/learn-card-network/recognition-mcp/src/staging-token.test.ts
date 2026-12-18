@@ -86,6 +86,31 @@ describe('staging Recognition token verification', () => {
         expect(new Headers(init?.headers).has('cookie')).toBe(false);
     });
 
+    it('maps the signed personal profile marker', async () => {
+        const verify = createStagingTokenVerifier(options);
+        const token = await issueFixture({ personal_profile_id: 'alex-rivera' });
+
+        await expect(verify(token)).resolves.toMatchObject({
+            personalProfileId: 'alex-rivera',
+            scopes: ['recognition:draft'],
+        });
+    });
+
+    it('accepts the signed in-chat permission only on a personal token', async () => {
+        const verify = createStagingTokenVerifier(options);
+        await expect(
+            verify(
+                await issueFixture({
+                    personal_profile_id: 'alex-rivera',
+                    personal_send_in_chat: true,
+                })
+            )
+        ).resolves.toMatchObject({ personalSendInChat: true, personalProfileId: 'alex-rivera' });
+        await expect(
+            verify(await issueFixture({ personal_send_in_chat: true }))
+        ).resolves.toBeNull();
+    });
+
     it.each([
         ['wrong issuer', { iss: 'https://other-issuer.example' }],
         ['wrong audience', { aud: 'https://passport.example/' }],
@@ -99,9 +124,63 @@ describe('staging Recognition token verification', () => {
         ['malformed scopes', { scope: ['recognition:draft'] }],
         ['scope with a newline', { scope: 'recognition:draft other\n' }],
         ['missing token ID', { jti: undefined }],
+        ['malformed personal profile ID', { personal_profile_id: '@alex-rivera' }],
+        ['reserved personal profile ID', { personal_profile_id: 'sample-alex' }],
     ])('rejects a signed token with %s', async (_description, claims) => {
         const verify = createStagingTokenVerifier(options);
         await expect(verify(await issueFixture(claims))).resolves.toBeNull();
+    });
+
+    it('maps personal template authority only on a signed personal chat token', async () => {
+        const verify = createStagingTokenVerifier(options);
+        const extras = { personal_profile_id: 'learner', personal_templates_enabled: true };
+
+        await expect(verify(await issueFixture(extras))).resolves.toBeNull();
+        await expect(
+            verify(await issueFixture({ ...extras, personal_send_in_chat: true }))
+        ).resolves.toMatchObject({
+            personalProfileId: 'learner',
+            personalSendInChat: true,
+            templatesEnabled: true,
+        });
+    });
+
+    describe('session design opt-in', () => {
+        const now = 1_800_000_000;
+
+        beforeEach(() => {
+            vi.useFakeTimers({ toFake: ['Date'] });
+            vi.setSystemTime(now * 1000);
+        });
+
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        it('accepts a token from an issuer clock up to 30 seconds ahead', async () => {
+            const verify = createStagingTokenVerifier(options);
+            const token = await issueFixture({
+                session_design_opt_in: true,
+                iat: now + 30,
+                exp: now + 30 + 15 * 60,
+            });
+
+            await expect(verify(token)).resolves.toMatchObject({
+                expiresAt: now + 30 + 15 * 60,
+                sessionDesignOptIn: true,
+            });
+        });
+
+        it.each([
+            ['an issuer clock more than 30 seconds ahead', now + 31, now + 31 + 15 * 60],
+            ['a lifetime above 15 minutes', now + 30, now + 30 + 15 * 60 + 1],
+            ['a token that already expired', now - 60, now],
+            ['an expiry before issuance', now + 30, now + 29],
+        ])('rejects %s', async (_description, iat, exp) => {
+            const verify = createStagingTokenVerifier(options);
+            const token = await issueFixture({ session_design_opt_in: true, iat, exp });
+            await expect(verify(token)).resolves.toBeNull();
+        });
     });
 
     it('rejects an ID token and an unexpected token signature', async () => {

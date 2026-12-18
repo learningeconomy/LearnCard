@@ -77,6 +77,7 @@ type ReservationProps = {
     baseVersion: number;
     baseContentVersion: number;
     contentHash: string | null;
+    envelopeIv: string | null;
     contentBytes: number | null;
     recoveryHash: string | null;
     recoveryBytes: number | null;
@@ -406,6 +407,7 @@ export const reserveCreate = async (input: ReserveCreateInput): Promise<ReserveS
             attachmentChunkCount: input.attachment?.chunkCount ?? null,
             baseContentVersion: 1,
             contentHash: input.content.contentHash,
+            envelopeIv: input.content.envelopeIv ?? null,
             contentBytes: input.content.contentBytes,
             recoveryHash: input.content.recoveryHash,
             recoveryBytes: input.content.recoveryBytes,
@@ -502,6 +504,7 @@ const createReservationForShare = async (
         baseVersion: input.share.version,
         baseContentVersion: input.baseContentVersion,
         contentHash: input.content ? input.content.contentHash : null,
+        envelopeIv: input.content?.envelopeIv ?? null,
         contentBytes: input.content ? input.content.contentBytes : null,
         recoveryHash: input.content ? input.content.recoveryHash : null,
         recoveryBytes: input.content ? input.content.recoveryBytes : null,

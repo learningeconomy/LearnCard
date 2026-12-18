@@ -24,6 +24,27 @@ export const DURATION_MS: Record<ConsentFlowContractHcp['duration'], number | nu
     ongoing: null,
 };
 
+/** The contract durations, shortest first (LC-2462). */
+export const CONTRACT_DURATIONS = [
+    '1h',
+    '4h',
+    '24h',
+    'ongoing',
+] as const satisfies readonly ConsentFlowContractHcp['duration'][];
+
+/** The durations a person may pick under a contract: any up to the contract's own. */
+export const durationsUpTo = (
+    max: ConsentFlowContractHcp['duration']
+): ConsentFlowContractHcp['duration'][] =>
+    CONTRACT_DURATIONS.slice(0, CONTRACT_DURATIONS.indexOf(max) + 1);
+
+/**
+ * LC-2462: how long an OAuth client's sign-in lasts when the person does not pick (the
+ * design's default). Never `ongoing`: HCP Draft 3 §6.1.4 makes a persistent grant a
+ * separate act, here picking "Until you stop sharing".
+ */
+export const OAUTH_SIGN_IN_DEFAULT_DURATION: ConsentFlowContractHcp['duration'] = '1h';
+
 export type UsableContract = HcpContract & { hcp: ConsentFlowContractHcp };
 
 /** The contract, if it offers HCP access now: present, active, unexpired, with a section. */
@@ -43,14 +64,41 @@ export const liveTerms = (terms: HcpTerms | null, now: Date): terms is HcpTerms 
 export const namesContract = (contractUri: string, contractId: string): boolean =>
     contractUri.endsWith(`:${contractId}`);
 
-/** The access a contract's HCP section grants, or null when it is not valid HCP access. */
+/**
+ * LC-2461: the id prefix the brain reserves for what it provisions for an HCP OAuth
+ * client (the client's service profile and its contract). No person can take a profile id
+ * with it (PublicProfileIdValidator).
+ */
+export const OAUTH_CLIENT_ID_PREFIX = 'hcp-oauth-';
+
+/** Whether this contract is one the brain made for an OAuth client's sign-in. */
+export const isOAuthClientContract = (contract: Pick<HcpContract, 'owner'>): boolean =>
+    contract.owner.profileId.startsWith(OAUTH_CLIENT_ID_PREFIX);
+
+/**
+ * The access a contract's HCP section grants, or null when it is not valid HCP access.
+ * Categories offered different actions (`categoryActions`) are one detail per action set.
+ */
 export const contractAccess = (hcp: ConsentFlowContractHcp): AccessDetail[] | null => {
-    const parsed = AccessDetailSchema.safeParse({
-        actions: hcp.actions,
-        categories: hcp.categories,
-        purposes: hcp.purposes,
-    });
-    return parsed.success ? [parsed.data] : null;
+    const byActions = new Map<string, { actions: string[]; categories: string[] }>();
+    for (const category of hcp.categories) {
+        const actions = [...new Set(hcp.categoryActions?.[category] ?? hcp.actions)].sort();
+        const key = actions.join(' ');
+        const group = byActions.get(key) ?? { actions, categories: [] };
+        group.categories.push(category);
+        byActions.set(key, group);
+    }
+    const details: AccessDetail[] = [];
+    for (const { actions, categories } of byActions.values()) {
+        const parsed = AccessDetailSchema.safeParse({
+            actions,
+            categories,
+            purposes: hcp.purposes,
+        });
+        if (!parsed.success) return null;
+        details.push(parsed.data);
+    }
+    return details;
 };
 
 /** The earlier of two instants; null means no bound. */
@@ -61,7 +109,7 @@ export const earlier = (a: string | null, b: string | null): string | null => {
 };
 
 /** When the contract's current duration and expiry end a grant issued at `issuedAt`. */
-const contractLimit = (contract: UsableContract, issuedAt: string): string | null => {
+export const contractLimit = (contract: UsableContract, issuedAt: string): string | null => {
     const ms = DURATION_MS[contract.hcp.duration];
     const byDuration = ms === null ? null : new Date(Date.parse(issuedAt) + ms).toISOString();
     return earlier(byDuration, contract.expiresAt);

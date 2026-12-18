@@ -926,6 +926,15 @@ export const ShareLinkPublicContentViewValidator = z
             .min(22)
             .max(128)
             .regex(/^[A-Za-z0-9_-]+$/),
+        /** Present when the committed envelope IV scopes live CLR endorsement grants. */
+        clrEndorsementsBound: z.literal(true).optional(),
+        clrEndorsementAccess: z
+            .object({
+                token: z.string().nonempty().max(2048),
+                expiresAt: z.number().int().positive().safe(),
+            })
+            .strict()
+            .optional(),
     })
     .strict();
 export type ShareLinkPublicContentView = z.infer<typeof ShareLinkPublicContentViewValidator>;

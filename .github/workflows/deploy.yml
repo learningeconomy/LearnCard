@@ -714,9 +714,11 @@ jobs:
             - name: Run tests
               if: needs.determine-affected.outputs.tests_reused != 'true'
               id: tests
-              timeout-minutes: 20
+              # Match the PR test budget: the same full affected graph can run
+              # considerably slower on some hosted runners.
+              timeout-minutes: 25
               run: |
-                  args=(--target=test --base="$NX_BASE" --head="$NX_HEAD")
+                  args=(--target=test --base="$NX_BASE" --head="$NX_HEAD" --output-style=stream)
                   if [[ -n "$REUSED_TEST_PROJECTS" ]]; then
                     echo "Reusing verified queue tests for: $REUSED_TEST_PROJECTS" >> "$GITHUB_STEP_SUMMARY"
                     args+=(--exclude="$REUSED_TEST_PROJECTS")
@@ -908,9 +910,12 @@ jobs:
                   # Optional Recognition issuer settings for LearnCard staging with no runtime bundle.
                   RECOGNITION_OAUTH_ISSUER_URL: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && vars.RECOGNITION_OAUTH_ISSUER_URL || '' }}
                   RECOGNITION_RESOURCE_URL: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && vars.RECOGNITION_RESOURCE_URL || '' }}
+                  RECOGNITION_PERSONAL_ARTWORK_ORIGIN: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && vars.RECOGNITION_PERSONAL_ARTWORK_ORIGIN || '' }}
                   RECOGNITION_SITE_URL: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && vars.RECOGNITION_SITE_URL || '' }}
                   RECOGNITION_OAUTH_BROKER_KEY: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && secrets.RECOGNITION_OAUTH_BROKER_KEY || '' }}
                   RECOGNITION_OAUTH_SIGNING_KEY: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && secrets.RECOGNITION_OAUTH_SIGNING_KEY || '' }}
+                  RECOGNITION_PERSONAL_CHAT_CLIENT_ID: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && vars.RECOGNITION_PERSONAL_CHAT_CLIENT_ID || '' }}
+                  RECOGNITION_PERSONAL_CHAT_SENDER_PROFILE_ID: ${{ matrix.brain_env == 'learn-cloud-network-api-staging' && vars.RECOGNITION_PERSONAL_CHAT_SENDER_PROFILE_ID || '' }}
                   # LC-2189: private request fingerprint key, stable across Brain deploys.
                   SHARE_LINK_REQUEST_HASH_SECRET: ${{ secrets.SHARE_LINK_REQUEST_HASH_SECRET }}
                   SEED: ${{ secrets.SEED }}

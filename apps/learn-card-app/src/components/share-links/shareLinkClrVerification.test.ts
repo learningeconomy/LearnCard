@@ -74,6 +74,24 @@ describe('share CLR verification adapter', () => {
             'unavailable',
         ],
         ['active status', { checks: ['proof', 'status'], status: [checkedStatus] }, 'verified'],
+        [
+            'future start date',
+            {
+                checks: ['proof', 'status'],
+                status: [checkedStatus],
+                errors: ['expiration error: Credential is not valid yet'],
+            },
+            'verified',
+        ],
+        [
+            'expiry',
+            {
+                checks: ['proof', 'status'],
+                status: [checkedStatus],
+                errors: ['expiration error: Credential is expired'],
+            },
+            'failed',
+        ],
     ])('reports %s on the wrapper separately from the publisher', async (_, outcome, state) => {
         const credential = clr();
         const wrapper = {
@@ -187,6 +205,26 @@ describe('share CLR verification adapter', () => {
             ).toBe('failed');
         }
     );
+
+    it('verifies a shared CLR whose records have a future start date', async () => {
+        const verify = async (value: VC) =>
+            value.name === 'second'
+                ? { ...valid, errors: ['expiration error: Credential is not valid yet'] }
+                : valid;
+        expect(await verifyCredentialTree(verify, clr(), createVerificationBudget())).toBe(
+            'verified'
+        );
+    });
+
+    it('still fails a shared CLR with an expired record', async () => {
+        const verify = async (value: VC) =>
+            value.name === 'second'
+                ? { ...valid, errors: ['expiration error: Credential is expired'] }
+                : valid;
+        expect(await verifyCredentialTree(verify, clr(), createVerificationBudget())).toBe(
+            'failed'
+        );
+    });
 
     it('retains legacy returned-error failures for ordinary credentials but not thrown outages', async () => {
         const ordinary = child('ordinary') as unknown as VC;

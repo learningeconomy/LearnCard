@@ -1,7 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import express, { type Express, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
+import {
+    RecognitionPersonalProfileIdValidator,
+    RecognitionPersonalWalletDidValidator,
+} from '@learncard/types';
 
 import {
     CimdError,
@@ -18,12 +22,18 @@ import {
     RECOGNITION_OAUTH_AUTHORIZE_PATH,
     RECOGNITION_OAUTH_JWKS_PATH,
     RECOGNITION_OAUTH_METADATA_PATH,
+    RECOGNITION_OAUTH_REVOCATION_PATH,
     RECOGNITION_OAUTH_SCOPE,
     RECOGNITION_OAUTH_TOKEN_PATH,
     validateRecognitionCimdOrigins,
     validateRecognitionOAuthUrls,
     type RecognitionOAuthUrls,
 } from './config';
+import {
+    readPersonalSendGrant,
+    revokePersonalSendGrant,
+    type RecognitionPersonalSendGrant,
+} from './personalSendGrant';
 import type { RecognitionOAuthSigner } from './signer';
 
 const REQUEST_TTL_SECONDS = 10 * 60;
@@ -36,6 +46,12 @@ const isOneTimeValue = (value: string): boolean =>
 const isPkceVerifier = (value: string): boolean =>
     value.length >= 43 && value.length <= 128 && !/[^A-Za-z0-9._~-]/.test(value);
 
+const hasUnsupportedClientAuthentication = (req: Request, body: Record<string, unknown>): boolean =>
+    req.headers.authorization !== undefined ||
+    body.client_secret !== undefined ||
+    body.client_assertion !== undefined ||
+    body.client_assertion_type !== undefined;
+
 const pendingSchema = z.object({
     clientId: z.string().min(1),
     clientName: z.string().min(1),
@@ -46,10 +62,21 @@ const pendingSchema = z.object({
     state: z.string().optional(),
 });
 
-const approvalSchema = z.object({
-    subject: z.string().min(1),
-    grantId: z.string().min(1),
-});
+const approvalSchema = z
+    .object({
+        subject: z.string().min(1),
+        grantId: z.string().min(1),
+        personalProfileId: RecognitionPersonalProfileIdValidator.optional(),
+        personalSendInChat: z.literal(true).optional(),
+        sessionDesignOptIn: z.literal(true).optional(),
+    })
+    .refine(({ grantId, personalProfileId, personalSendInChat, sessionDesignOptIn, subject }) =>
+        personalProfileId
+            ? !sessionDesignOptIn &&
+              z.uuid().safeParse(grantId).success &&
+              RecognitionPersonalWalletDidValidator.safeParse(subject).success
+            : !personalSendInChat
+    );
 
 const codeSchema = z.object({ request: pendingSchema, approval: approvalSchema });
 
@@ -58,7 +85,8 @@ export type RecognitionOAuthApproval = z.infer<typeof approvalSchema>;
 
 type RecognitionConsentDecision = {
     approve: () => Promise<RecognitionOAuthApproval>;
-    revoke: (grantId: string) => Promise<void>;
+    /** Roll back a grant created by this consent. An existing pilot grant has no rollback. */
+    revoke?: (grantId: string) => Promise<void>;
 };
 
 export class RecognitionConsentRestartError extends Error {
@@ -79,6 +107,7 @@ export type RecognitionOAuthServerOptions = RecognitionOAuthUrls & {
     kv: OAuthKv;
     cimd: CimdResolver;
     clientMetadataOrigins?: readonly string[];
+    allowPersonalSendInChat?: (clientId: string, subject: string, profileId: string) => boolean;
     now?: () => Date;
 };
 
@@ -149,19 +178,22 @@ const safeRoute =
         });
     };
 
-/** A draft-only issuer for CIMD clients with LearnCard-authenticated consent. */
+/** A scoped Recognition issuer for CIMD clients with LearnCard-authenticated consent. */
 export const createRecognitionOAuthServer = (
     options: RecognitionOAuthServerOptions
 ): RecognitionOAuthServer => {
     const { issuerUrl, resourceUrl, consentUrl } = validateRecognitionOAuthUrls(options);
-    const { signer, kv, cimd, now = () => new Date() } = options;
+    const { signer, kv, cimd, allowPersonalSendInChat, now = () => new Date() } = options;
     const issuerOrigin = new URL(issuerUrl).origin;
     const resourceOrigin = new URL(resourceUrl).origin;
     const trustedOrigins = validateRecognitionCimdOrigins(
         options.clientMetadataOrigins ?? DEFAULT_RECOGNITION_CIMD_ORIGINS
     );
-    const storeKey = (type: 'request' | 'code', value: string): string =>
-        'recognition-oauth:' + issuerUrl + ':' + type + ':' + value;
+    const storeKey = (
+        type: 'request' | 'code' | 'refresh' | 'spent-refresh',
+        value: string
+    ): string => 'recognition-oauth:' + issuerUrl + ':' + type + ':' + value;
+    const nowSeconds = (): number => Math.floor(now().getTime() / 1000);
     const metadata = {
         issuer: issuerUrl,
         authorization_endpoint: issuerOrigin + RECOGNITION_OAUTH_AUTHORIZE_PATH,
@@ -169,7 +201,13 @@ export const createRecognitionOAuthServer = (
         jwks_uri: issuerOrigin + RECOGNITION_OAUTH_JWKS_PATH,
         scopes_supported: [RECOGNITION_OAUTH_SCOPE],
         response_types_supported: ['code'],
-        grant_types_supported: ['authorization_code'],
+        grant_types_supported: allowPersonalSendInChat
+            ? ['authorization_code', 'refresh_token']
+            : ['authorization_code'],
+        ...(allowPersonalSendInChat && {
+            revocation_endpoint: issuerOrigin + RECOGNITION_OAUTH_REVOCATION_PATH,
+            revocation_endpoint_auth_methods_supported: ['none'],
+        }),
         token_endpoint_auth_methods_supported: ['none'],
         code_challenge_methods_supported: ['S256'],
         client_id_metadata_document_supported: true,
@@ -233,7 +271,24 @@ export const createRecognitionOAuthServer = (
         const codeKey = storeKey('code', code);
         let codeRecord: string | undefined;
         try {
-            codeRecord = JSON.stringify({ request, approval: approvalSchema.parse(approval) });
+            const verifiedApproval = approvalSchema.parse(approval);
+            if (verifiedApproval.personalSendInChat) {
+                const grant = await readPersonalSendGrant(
+                    kv,
+                    verifiedApproval.grantId,
+                    nowSeconds()
+                );
+                if (
+                    !grant ||
+                    grant.clientId !== request.clientId ||
+                    grant.subject !== verifiedApproval.subject ||
+                    grant.profileId !== verifiedApproval.personalProfileId ||
+                    !allowPersonalSendInChat?.(grant.clientId, grant.subject, grant.profileId)
+                ) {
+                    throw new Error('Invalid Recognition personal send consent');
+                }
+            }
+            codeRecord = JSON.stringify({ request, approval: verifiedApproval });
             if (await kv.setIfAbsent(codeKey, codeRecord, CODE_TTL_SECONDS)) {
                 return { redirectUrl };
             }
@@ -242,7 +297,7 @@ export const createRecognitionOAuthServer = (
             // Revoke the grant regardless of whether Redis can confirm or remove that code.
         }
         const cleanup = await Promise.allSettled([
-            decision.revoke(approval.grantId),
+            decision.revoke?.(approval.grantId),
             (async () => {
                 if (codeRecord && (await kv.get(codeKey)) === codeRecord) {
                     await kv.delete(codeKey);
@@ -311,16 +366,169 @@ export const createRecognitionOAuthServer = (
         return res.redirect(303, destination.href);
     };
 
-    const exchange = async (req: Request, res: Response): Promise<unknown> => {
-        const body = (req.body ?? {}) as Record<string, unknown>;
+    const personalSendGrant = async (grantId: string, clientId: string) => {
+        const grant = await readPersonalSendGrant(kv, grantId, nowSeconds());
         if (
-            req.headers.authorization !== undefined ||
-            body.client_secret !== undefined ||
-            body.client_assertion !== undefined ||
-            body.client_assertion_type !== undefined
+            grant?.clientId === clientId &&
+            allowPersonalSendInChat?.(clientId, grant.subject, grant.profileId)
         ) {
+            return grant;
+        }
+        return undefined;
+    };
+
+    // Bind the opaque refresh token to the original resource and public client without storing it.
+    const refreshFingerprint = (clientId: string, refreshToken: string): string =>
+        createHash('sha256')
+            .update(JSON.stringify([clientId, resourceUrl, refreshToken]))
+            .digest('hex');
+
+    const issueTokens = async (
+        res: Response,
+        clientId: string,
+        approval: RecognitionOAuthApproval,
+        grant?: RecognitionPersonalSendGrant,
+        rotatedFingerprint?: string
+    ): Promise<unknown> => {
+        const issuedAt = nowSeconds();
+        const expiresAt = Math.min(issuedAt + ACCESS_TTL_SECONDS, grant?.expiresAt ?? Infinity);
+        if (expiresAt <= issuedAt) return res.status(400).json({ error: 'invalid_grant' });
+
+        const accessToken = await signer.signJwt(
+            {
+                iss: issuerUrl,
+                aud: resourceUrl,
+                sub: approval.subject,
+                client_id: clientId,
+                grant_id: approval.grantId,
+                ...(approval.personalProfileId && {
+                    personal_profile_id: approval.personalProfileId,
+                }),
+                ...(approval.sessionDesignOptIn && { session_design_opt_in: true }),
+                ...(grant && { personal_send_in_chat: true }),
+                ...(grant?.templatesEnabled && { personal_templates_enabled: true }),
+                scope: RECOGNITION_OAUTH_SCOPE,
+                iat: issuedAt,
+                exp: expiresAt,
+                jti: randomUUID(),
+            },
+            'at+jwt'
+        );
+
+        let refreshToken: string | undefined;
+        if (grant) {
+            const remaining = grant.expiresAt - nowSeconds();
+            if (remaining <= 0 || !(await personalSendGrant(grant.grantId, clientId))) {
+                return res.status(400).json({ error: 'invalid_grant' });
+            }
+            refreshToken = createCodeVerifier();
+            const refreshKey = storeKey('refresh', refreshFingerprint(clientId, refreshToken));
+            if (!(await kv.setIfAbsent(refreshKey, grant.grantId, remaining))) {
+                throw new Error('Recognition OAuth refresh token already exists');
+            }
+
+            // Sign and store the replacement before committing rotation. Only the
+            // request that marks the old token spent may return a token response.
+            if (
+                rotatedFingerprint &&
+                !(await kv.setIfAbsent(
+                    storeKey('spent-refresh', rotatedFingerprint),
+                    '1',
+                    remaining
+                ))
+            ) {
+                await revokePersonalSendGrant(kv, grant.grantId);
+                return res.status(400).json({ error: 'invalid_grant' });
+            }
+        }
+
+        return res.json({
+            access_token: accessToken,
+            token_type: 'Bearer',
+            scope: RECOGNITION_OAUTH_SCOPE,
+            expires_in: expiresAt - issuedAt,
+            ...(refreshToken && { refresh_token: refreshToken }),
+        });
+    };
+
+    const refresh = async (body: Record<string, unknown>, res: Response): Promise<unknown> => {
+        if (!allowPersonalSendInChat) {
+            return res.status(400).json({ error: 'unsupported_grant_type' });
+        }
+        if (body.resource !== undefined && body.resource !== resourceUrl) {
+            return res.status(400).json({ error: 'invalid_target' });
+        }
+        if (body.scope !== undefined && body.scope !== RECOGNITION_OAUTH_SCOPE) {
+            return res.status(400).json({ error: 'invalid_scope' });
+        }
+        const { refresh_token: refreshToken, client_id: clientId } = body;
+        if (
+            typeof refreshToken !== 'string' ||
+            !isOneTimeValue(refreshToken) ||
+            typeof clientId !== 'string' ||
+            !clientId ||
+            clientId.length > 2048
+        ) {
+            return res.status(400).json({ error: 'invalid_request' });
+        }
+
+        const fingerprint = refreshFingerprint(clientId, refreshToken);
+        const grantId = await kv.get(storeKey('refresh', fingerprint));
+        const grant = grantId ? await personalSendGrant(grantId, clientId) : undefined;
+        const remaining = grant ? grant.expiresAt - nowSeconds() : 0;
+        if (!grant || remaining <= 0) return res.status(400).json({ error: 'invalid_grant' });
+
+        // Keep the original hash linked to the grant so replay closes the entire token family.
+        if (await kv.get(storeKey('spent-refresh', fingerprint))) {
+            await revokePersonalSendGrant(kv, grant.grantId);
+            return res.status(400).json({ error: 'invalid_grant' });
+        }
+        return issueTokens(
+            res,
+            clientId,
+            {
+                grantId: grant.grantId,
+                subject: grant.subject,
+                personalProfileId: grant.profileId,
+                personalSendInChat: true,
+            },
+            grant,
+            fingerprint
+        );
+    };
+
+    const revoke = async (req: Request, res: Response): Promise<unknown> => {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        if (hasUnsupportedClientAuthentication(req, body)) {
             return res.status(400).json({ error: 'invalid_client' });
         }
+        const { token, client_id: clientId } = body;
+        if (
+            typeof token !== 'string' ||
+            !token ||
+            typeof clientId !== 'string' ||
+            !clientId ||
+            clientId.length > 2048
+        ) {
+            return res.status(400).json({ error: 'invalid_request' });
+        }
+        if (isOneTimeValue(token)) {
+            const key = storeKey('refresh', refreshFingerprint(clientId, token));
+            const grantId = await kv.get(key);
+            const grant = grantId
+                ? await readPersonalSendGrant(kv, grantId, nowSeconds())
+                : undefined;
+            if (grant?.clientId === clientId) await revokePersonalSendGrant(kv, grant.grantId);
+        }
+        return res.status(200).end();
+    };
+
+    const exchange = async (req: Request, res: Response): Promise<unknown> => {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        if (hasUnsupportedClientAuthentication(req, body)) {
+            return res.status(400).json({ error: 'invalid_client' });
+        }
+        if (body.grant_type === 'refresh_token') return refresh(body, res);
         if (body.grant_type !== 'authorization_code') {
             return res.status(400).json({ error: 'unsupported_grant_type' });
         }
@@ -355,28 +563,18 @@ export const createRecognitionOAuthServer = (
             return res.status(400).json({ error: 'invalid_grant' });
         }
 
-        const issuedAt = Math.floor(now().getTime() / 1000);
-        const accessToken = await signer.signJwt(
-            {
-                iss: issuerUrl,
-                aud: request.resource,
-                sub: approval.subject,
-                client_id: request.clientId,
-                grant_id: approval.grantId,
-                scope: request.scope,
-                iat: issuedAt,
-                exp: issuedAt + ACCESS_TTL_SECONDS,
-                jti: randomUUID(),
-            },
-            'at+jwt'
-        );
-
-        return res.json({
-            access_token: accessToken,
-            token_type: 'Bearer',
-            scope: request.scope,
-            expires_in: ACCESS_TTL_SECONDS,
-        });
+        if (approval.personalSendInChat) {
+            const grant = await personalSendGrant(approval.grantId, request.clientId);
+            if (
+                !grant ||
+                grant.subject !== approval.subject ||
+                grant.profileId !== approval.personalProfileId
+            ) {
+                return res.status(400).json({ error: 'invalid_grant' });
+            }
+            return issueTokens(res, request.clientId, approval, grant);
+        }
+        return issueTokens(res, request.clientId, approval);
     };
 
     const app = express();
@@ -404,6 +602,15 @@ export const createRecognitionOAuthServer = (
         express.urlencoded({ extended: false, limit: '8kb' }),
         safeRoute(exchange)
     );
+    if (allowPersonalSendInChat) {
+        app.post(
+            RECOGNITION_OAUTH_REVOCATION_PATH,
+            noStore,
+            rateLimit,
+            express.urlencoded({ extended: false, limit: '8kb' }),
+            safeRoute(revoke)
+        );
+    }
     app.use((_error: unknown, _request: Request, res: Response, _next: express.NextFunction) => {
         res.status(400).json({ error: 'invalid_request' });
     });

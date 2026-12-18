@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => {
     const decide = vi.fn();
     const wallet = {
         invoke: {
+            getPrimaryRegisteredSigningAuthority: vi.fn(),
+            getRegisteredSigningAuthorities: vi.fn(),
             getLCNClient: vi.fn(() => ({
                 recognitionOAuth: {
                     getConsent: { query: getConsent },
@@ -29,6 +31,7 @@ const mocks = vi.hoisted(() => {
         profileTag: 'present' as 'present' | 'absent' | 'loading',
         setUpProfile: vi.fn(),
         switchToParent: vi.fn(),
+        registerSigner: vi.fn(),
     };
 });
 const { getConsent, listBadges, decide } = mocks;
@@ -64,6 +67,9 @@ vi.mock('learn-card-base/stores/NetworkStore', () => ({
         get: { networkUrl: () => 'https://network.example.test/trpc' },
     },
 }));
+vi.mock('learn-card-base/hooks/useSigningAuthority', () => ({
+    useSigningAuthority: () => ({ getRegisteredSigningAuthority: mocks.registerSigner }),
+}));
 vi.mock('../../components/network-prompts/hooks/useJoinLCNetworkModal', () => ({
     default: () => ({ handlePresentJoinNetworkModal: mocks.setUpProfile }),
 }));
@@ -74,6 +80,18 @@ const organizations = [
     { profileId: 'engineering', displayName: 'Engineering' },
     { profileId: 'design', displayName: 'Design' },
 ];
+
+const sessionAward = {
+    organizationName: 'Example Learning',
+    badgeName: 'Field Investigator',
+    enrollmentId: 'a'.repeat(64),
+};
+
+const sessionDesign = {
+    organizationName: 'Fossil Field Lab',
+    weeklyLimit: 3,
+    enrollmentId: 'b'.repeat(64),
+};
 
 const route = (url = path) => (
     <MemoryRouter initialEntries={[url]}>
@@ -112,6 +130,12 @@ describe('Recognition connection consent', () => {
             /A person still reviews and approves/
         );
         expect(screen.getByRole('button', { name: 'Allow' })).toBeDisabled();
+        expect(
+            screen.queryByRole('button', { name: 'Allow badge offers' })
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Allow badge creation and offers' })
+        ).not.toBeInTheDocument();
         expect(listBadges).not.toHaveBeenCalled();
         choose('Organization', 'engineering');
         await screen.findByRole('option', { name: 'Reliability' });
@@ -132,6 +156,104 @@ describe('Recognition connection consent', () => {
         );
     });
 
+    it('asks the learner to explicitly allow offers for the enrolled badge', async () => {
+        getConsent.mockResolvedValue({
+            clientName: 'ChatGPT',
+            actorProfileId: 'owner',
+            organizations: [],
+            sessionAward,
+        });
+        decide.mockReturnValue(new Promise(() => undefined));
+        show();
+
+        const allow = await screen.findByRole('button', { name: 'Allow badge offers' });
+        expect(screen.getByText(/ChatGPT can offer you/)).toHaveTextContent(
+            /Field Investigator.*Example Learning.*You choose whether to claim it/
+        );
+        expect(screen.queryByText(/No organizations are available/)).not.toBeInTheDocument();
+        expect(screen.queryByRole('combobox', { name: 'Organization' })).not.toBeInTheDocument();
+        expect(decide).not.toHaveBeenCalled();
+
+        fireEvent.click(allow);
+        expect(decide).toHaveBeenCalledExactlyOnceWith(
+            { request, sessionAward: sessionAward.enrollmentId },
+            expect.objectContaining({ signal: expect.any(AbortSignal) })
+        );
+        expect(screen.getByRole('button', { name: 'Don’t allow' })).toBeDisabled();
+    });
+
+    it('asks the learner to explicitly allow new badge designs and offers up to the provider limit', async () => {
+        getConsent.mockResolvedValue({
+            clientName: 'ChatGPT',
+            actorProfileId: 'owner',
+            organizations: [],
+            sessionDesign,
+        });
+        decide.mockReturnValue(new Promise(() => undefined));
+        show();
+
+        const allow = await screen.findByRole('button', {
+            name: 'Allow badge creation and offers',
+        });
+        expect(screen.getByText('Chat app').nextElementSibling).toHaveTextContent('ChatGPT');
+        expect(screen.getByText('Badge issuer').nextElementSibling).toHaveTextContent(
+            'Fossil Field Lab'
+        );
+        const description = screen.getByText(/The chat app can create badges/);
+        expect(description).toHaveTextContent(
+            'create badges from this issuer and offer them to you when you demonstrate a skill in chat'
+        );
+        expect(description).toHaveTextContent(
+            'It sends LearnCard a short summary of what you demonstrated, which LearnCard keeps with the offer.'
+        );
+        expect(description).toHaveTextContent('You choose whether to claim each badge.');
+        expect(
+            screen.getByText('Your weekly badge offer limit').nextElementSibling
+        ).toHaveTextContent('3');
+        expect(screen.queryByText(/No organizations are available/)).not.toBeInTheDocument();
+        expect(screen.queryByRole('combobox', { name: 'Organization' })).not.toBeInTheDocument();
+        expect(decide).not.toHaveBeenCalled();
+
+        fireEvent.click(allow);
+        expect(decide).toHaveBeenCalledExactlyOnceWith(
+            { request, sessionDesign: sessionDesign.enrollmentId },
+            expect.objectContaining({ signal: expect.any(AbortSignal) })
+        );
+        expect(screen.getByRole('button', { name: 'Don’t allow' })).toBeDisabled();
+    });
+
+    it('keeps new designs, existing badge offers, and organization nominations independent', async () => {
+        getConsent.mockResolvedValue({
+            clientName: 'ChatGPT',
+            actorProfileId: 'owner',
+            organizations,
+            sessionAward,
+            sessionDesign,
+        });
+        decide.mockReturnValue(new Promise(() => undefined));
+        show();
+
+        expect(await screen.findByRole('button', { name: 'Allow badge offers' })).toBeEnabled();
+        expect(
+            screen.getByRole('button', { name: 'Allow badge creation and offers' })
+        ).toBeEnabled();
+        const allowDrafts = screen.getByRole('button', { name: 'Allow draft nominations' });
+        expect(allowDrafts).toBeDisabled();
+        choose('Organization', 'engineering');
+        await screen.findByRole('option', { name: 'Reliability' });
+        choose('Badge', 'engineering-badge');
+        fireEvent.click(allowDrafts);
+
+        expect(decide).toHaveBeenCalledExactlyOnceWith(
+            { request, selection: { organizationId: 'engineering', boostId: 'engineering-badge' } },
+            expect.objectContaining({ signal: expect.any(AbortSignal) })
+        );
+        expect(screen.getByRole('button', { name: 'Allow badge offers' })).toBeDisabled();
+        expect(
+            screen.getByRole('button', { name: 'Allow badge creation and offers' })
+        ).toBeDisabled();
+    });
+
     it('clears the badge selection when the organization changes', async () => {
         show();
         await screen.findByRole('option', { name: 'Engineering (@engineering)' });
@@ -145,6 +267,111 @@ describe('Recognition connection consent', () => {
         await screen.findByText(/no published badges available/);
         expect(screen.getByRole('button', { name: 'Allow' })).toBeDisabled();
         expect(decide).not.toHaveBeenCalled();
+    });
+
+    it('connects personal badges without an organization or a badge template', async () => {
+        getConsent.mockResolvedValue({
+            clientName: 'ChatGPT',
+            actorProfileId: 'owner',
+            organizations: [],
+            personalSendAvailable: true,
+        });
+        decide.mockReturnValue(new Promise(() => undefined));
+        show();
+
+        expect(await screen.findByRole('heading', { name: 'Sends from you' })).toBeInTheDocument();
+        expect(screen.getByText(/review and confirm each send in LearnCard/)).toBeInTheDocument();
+        expect(screen.queryByRole('combobox', { name: 'Organization' })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Connect personal badges' }));
+
+        expect(decide).toHaveBeenCalledExactlyOnceWith(
+            { request, personalSend: true },
+            expect.objectContaining({ signal: expect.any(AbortSignal) })
+        );
+        expect(listBadges).not.toHaveBeenCalled();
+    });
+
+    it('sets up a signer after chat-send consent and then completes the same OAuth connection', async () => {
+        getConsent.mockResolvedValue({
+            clientName: 'ChatGPT',
+            actorProfileId: 'owner',
+            organizations: [],
+            personalSendAvailable: true,
+            personalSendInChatAvailable: true,
+        });
+        mocks.wallet.invoke.getPrimaryRegisteredSigningAuthority.mockResolvedValue(undefined);
+        mocks.wallet.invoke.getRegisteredSigningAuthorities.mockResolvedValue([]);
+        mocks.registerSigner.mockResolvedValue({});
+        decide.mockReturnValue(new Promise(() => undefined));
+        show();
+
+        const connect = await screen.findByRole('button', { name: 'Connect badge sending' });
+        expect(screen.getByText(/confirm each send in chat/)).toBeInTheDocument();
+        expect(mocks.registerSigner).not.toHaveBeenCalled();
+        fireEvent.click(connect);
+
+        await waitFor(() =>
+            expect(decide).toHaveBeenCalledExactlyOnceWith(
+                { request, personalSendInChat: true },
+                expect.objectContaining({ signal: expect.any(AbortSignal) })
+            )
+        );
+        expect(mocks.registerSigner).toHaveBeenCalledExactlyOnceWith(mocks.wallet);
+    });
+
+    it('includes template permission only when the sender opts in', async () => {
+        getConsent.mockResolvedValue({
+            clientName: 'ChatGPT',
+            actorProfileId: 'owner',
+            organizations: [],
+            personalSendAvailable: true,
+            personalSendInChatAvailable: true,
+        });
+        mocks.wallet.invoke.getPrimaryRegisteredSigningAuthority.mockResolvedValue({});
+        decide.mockReturnValue(new Promise(() => undefined));
+        show();
+
+        const option = await screen.findByRole('checkbox', { name: /my personal badge templates/ });
+        expect(option).not.toBeChecked();
+        fireEvent.click(option);
+        fireEvent.click(screen.getByRole('button', { name: 'Connect badge sending' }));
+
+        await waitFor(() =>
+            expect(decide).toHaveBeenCalledExactlyOnceWith(
+                { request, personalSendInChat: true, personalTemplates: true },
+                expect.objectContaining({ signal: expect.any(AbortSignal) })
+            )
+        );
+    });
+
+    it('uses only personal consent when organization and session choices are also available', async () => {
+        getConsent.mockResolvedValue({
+            clientName: 'ChatGPT',
+            actorProfileId: 'owner',
+            organizations,
+            sessionAward,
+            sessionDesign,
+            personalSendAvailable: true,
+        });
+        decide.mockReturnValue(new Promise(() => undefined));
+        show();
+
+        const personal = await screen.findByRole('button', { name: 'Connect personal badges' });
+        choose('Organization', 'engineering');
+        await screen.findByRole('option', { name: 'Reliability' });
+        choose('Badge', 'engineering-badge');
+        const draft = screen.getByRole('button', { name: 'Allow draft nominations' });
+        const award = screen.getByRole('button', { name: 'Allow badge offers' });
+        const design = screen.getByRole('button', { name: 'Allow badge creation and offers' });
+        const deny = screen.getByRole('button', { name: 'Don’t allow' });
+        expect(draft).toBeEnabled();
+        fireEvent.click(personal);
+
+        expect(decide).toHaveBeenCalledExactlyOnceWith(
+            { request, personalSend: true },
+            expect.objectContaining({ signal: expect.any(AbortSignal) })
+        );
+        for (const button of [draft, award, design, deny]) expect(button).toBeDisabled();
     });
 
     it('lets a user without an eligible organization decline without providing a selection', async () => {

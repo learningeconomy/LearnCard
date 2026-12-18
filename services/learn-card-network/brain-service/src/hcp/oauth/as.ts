@@ -388,19 +388,33 @@ const bindPending = async (
         return fail(400, 'access_denied', 'grant was not issued to this client');
     }
 
-    const grant = await settleGrantExpiry(deps.hcp as HcpV1Deps, stored);
+    // LC-2461: a grant from ConsentFlow terms is read as it stands (the person's category
+    // choice, the contract, live terms), and the token gets the requested scopes those
+    // terms allow (RFC 6749 §3.3). A direct grant must cover every requested scope.
+    const fromTerms = stored.source.type === 'consentflow';
+    const full = deps.hcp as HcpV1Deps;
+    const grant = await settleGrantExpiry(
+        full,
+        fromTerms ? await effectiveGrant(full, stored) : stored
+    );
     if (grant.status !== 'active' || grant.access.length === 0) {
         return fail(400, 'access_denied', 'grant is not active');
     }
 
-    const live = toGrant(grant);
+    // The token's scope is a ceiling, not the decision: every call intersects it with the
+    // live grant (resolveBearerToGrant). For a ConsentFlow grant the ceiling is everything
+    // the client asked for, so a category the person left off now and turns on later works
+    // on this token with no new sign-in; what they have on now decides each call.
+    const liveScopes = toGrant(grant).scopes;
+    const ceiling = fromTerms ? scopesForAccess(stored.access) : liveScopes;
     const requested = parseScopeString(pending.scope);
-    const grantedScopes = live.scopes;
-    if (requested.length > 0 && !requested.every(scope => grantedScopes.includes(scope))) {
-        return fail(400, 'invalid_scope', 'requested scope exceeds the selected grant');
-    }
+    const allowed = requested.filter(scope => ceiling.includes(scope));
+    const tooWide = fromTerms
+        ? requested.length > 0 && !allowed.some(scope => liveScopes.includes(scope))
+        : allowed.length < requested.length;
+    if (tooWide) return fail(400, 'invalid_scope', 'requested scope exceeds the selected grant');
 
-    const scope = (requested.length > 0 ? requested : grantedScopes).join(' ');
+    const scope = (requested.length > 0 ? allowed : ceiling).join(' ');
     const resource =
         pending.resource?.replace(/\/$/, '') || deps.tokens.resourceUrl.replace(/\/$/, '');
 
@@ -487,7 +501,7 @@ const liveGrant = async (deps: AsDeps, grantId: string): Promise<StoredGrant | n
     return grant.status === 'active' && grant.access.length > 0 ? grant : null;
 };
 
-/** Token scope never exceeds the live grant: requested ∩ live. */
+/** The part of `scope` the live grant covers: requested ∩ live. */
 const scopeWithin = (scope: string, grant: StoredGrant): string => {
     const live = new Set(toGrant(grant).scopes);
     return parseScopeString(scope)
@@ -540,15 +554,27 @@ const exchangeCode = async (deps: AsDeps, body: TokenRequest): Promise<AsResult<
         return fail(400, 'invalid_target', 'resource does not match this HCP provider');
     }
 
-    // Re-check live grant at mint time.
+    // Re-check live grant at mint time. A grant from ConsentFlow terms is read as it
+    // stands now, as when the code was issued: terms withdrawn or narrowed between the
+    // code and this exchange apply here, before a token is minted and before an
+    // earlier grant is superseded.
     const stored = await deps.store.getGrant(record.grantId);
     if (!stored) return fail(400, 'invalid_grant');
-    const grant = await settleGrantExpiry(deps.hcp as HcpV1Deps, stored);
-    if (grant.status !== 'active') return fail(400, 'invalid_grant', 'grant no longer active');
+    const fromTerms = stored.source.type === 'consentflow';
+    const grant = await settleGrantExpiry(
+        deps.hcp as HcpV1Deps,
+        fromTerms ? await effectiveGrant(deps.hcp as HcpV1Deps, stored) : stored
+    );
+    if (grant.status !== 'active' || (fromTerms && grant.access.length === 0))
+        return fail(400, 'invalid_grant', 'grant no longer active');
 
     // Token iat/exp use wall clock (jose verifies against Date.now). Grant liveness
     // still uses the injectable HCP clock via settleGrantExpiry above.
-    const scope = record.scope || scopesForAccess(grant.access).join(' ');
+    // The token carries the ceiling the code was issued with; what the live terms allow
+    // decides each call. None of it allowed now fails as above.
+    const scope = record.scope || scopesForAccess(stored.access).join(' ');
+    if (fromTerms && !scopeWithin(scope, grant))
+        return fail(400, 'invalid_grant', 'grant no longer active');
     const minted = await mintAccessToken(
         { ...deps.tokens, resourceUrl: resource },
         {
@@ -578,11 +604,15 @@ const exchangeCode = async (deps: AsDeps, body: TokenRequest): Promise<AsResult<
     }
 
     // Only a successful exchange makes the new grant the one the client uses, so only now
-    // does an earlier grant for the same client and scopes give way (an abandoned code or
-    // a failed exchange leaves it working). Each revocation is a conditional
-    // active->revoked transition of a strictly older grant, so retries are no-ops and
-    // overlapping exchanges converge on the newest grant without a lock. A failure here
-    // does not undo the token; the next exchange retries it.
+    // does an earlier grant for the same client give way (an abandoned code or a failed
+    // exchange leaves it working). Each revocation is a conditional active->revoked
+    // transition of a strictly older grant, so retries are no-ops and overlapping
+    // exchanges converge on the newest grant without a lock.
+    //
+    // The exchange fails closed: the token is returned only once earlier grants are
+    // retired, so an older, broader grant cannot outlive a failed revocation. On failure
+    // the code goes back (it was taken above), so the client can retry the same exchange,
+    // which runs the idempotent supersede again. Nothing minted here was sent.
     if (grant.client.id === deriveOAuthClientDid(deps.tokens.issuerUrl, body.client_id)) {
         try {
             const superseded = await supersedeEarlierOAuthGrants(deps.hcp, grant, grant.subjectDid);
@@ -591,6 +621,23 @@ const exchangeCode = async (deps: AsDeps, body: TokenRequest): Promise<AsResult<
                 await deps.store.revokeRefreshTokensForGrant(grantId, 'grant_superseded', at);
         } catch (error) {
             console.error('hcp-oauth supersede', error);
+            if (refreshToken)
+                await deps.store
+                    .revokeRefreshTokensForGrant(
+                        grant.grantId,
+                        'exchange_failed',
+                        nowOf(deps).toISOString()
+                    )
+                    .catch(revokeError =>
+                        console.error('hcp-oauth supersede cleanup', revokeError)
+                    );
+            if (record.expiresAt > Date.now())
+                await deps.sessions
+                    .saveCode(record)
+                    .catch(saveError =>
+                        console.error('hcp-oauth supersede restore code', saveError)
+                    );
+            return fail(500, 'server_error', 'could not retire earlier grants; retry');
         }
     }
 
@@ -622,9 +669,10 @@ const awaitGrace = async (deps: AsDeps, key: string): Promise<string | null> => 
 type RefreshRecord = NonNullable<Awaited<ReturnType<HcpV1Store['getRefreshToken']>>>;
 
 /**
- * The scope this refresh asks for, narrowed to the refresh token's scope and the live
- * grant: the scope the access token would carry. `invalid_scope` when the request names
- * a scope outside the refresh token's; `invalid_grant` when the live grant covers none.
+ * The scope this refresh asks for, within the refresh token's scope: the scope the access
+ * token would carry. `invalid_scope` when the request names a scope outside the refresh
+ * token's; `invalid_grant` when the live grant covers none of it. The live grant, not
+ * this scope, decides each call.
  */
 const effectiveRefreshScope = (
     record: RefreshRecord,
@@ -639,8 +687,9 @@ const effectiveRefreshScope = (
             return fail(400, 'invalid_scope', 'scope exceeds the original grant');
         if (requested.length > 0) scope = requested.join(' ');
     }
-    scope = scopeWithin(scope, grant);
-    if (!scope) return fail(400, 'invalid_grant', 'grant no longer covers any scope');
+    // The token keeps its ceiling; the live grant decides each call.
+    if (!scopeWithin(scope, grant))
+        return fail(400, 'invalid_grant', 'grant no longer covers any scope');
     return { ok: true, data: scope };
 };
 

@@ -2,6 +2,10 @@ import 'dotenv/config';
 
 import { z } from 'zod';
 import {
+    RecognitionFridayRunSecretValidator,
+    RecognitionPersonalArtworkOriginValidator,
+} from '@learncard/types';
+import {
     DEFAULT_SKILL_EMBEDDING_DIMENSION,
     DEFAULT_SKILL_EMBEDDING_REGION,
     DEFAULT_SKILL_EMBEDDING_TIMEOUT_MS,
@@ -76,6 +80,16 @@ export const brainServiceEnvironmentShape = {
     RECOGNITION_NOTIFICATION_LEARNER_PROFILE_ID: optionalEnvironmentString,
     /** Exact draft grant dedicated to scheduled Friday Recognition notifications. */
     RECOGNITION_FRIDAY_NOTIFICATION_GRANT_ID: optionalEnvironmentString,
+    /** Separate 32-byte secret for the private Friday runner. */
+    RECOGNITION_FRIDAY_RUN_SECRET: optionalEnvironmentString.pipe(
+        RecognitionFridayRunSecretValidator.optional()
+    ),
+    /** Exact provider draft grant eligible for owner-configured session awards. */
+    RECOGNITION_SESSION_AWARD_GRANT_ID: optionalEnvironmentString,
+    /** Separate staging grant for creating and offering a new badge during a session. */
+    RECOGNITION_SESSION_DESIGN_GRANT_ID: optionalEnvironmentString,
+    /** The learner's stored controller DID, independent of the editable profile handle. */
+    RECOGNITION_SESSION_DESIGN_RECIPIENT_DID: optionalEnvironmentString,
     APP_STORE_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_ADMIN_PROFILE_IDS: optionalEnvironmentString,
     CAMPAIGN_QUEUE_URL: optionalEnvironmentUrl,
@@ -503,9 +517,20 @@ export type BrainServiceEnvironment = z.output<typeof brainServiceEnvironmentSch
 const recognitionOAuthRuntimeEnvironmentSchema = z.object({
     RECOGNITION_OAUTH_ISSUER_URL: optionalEnvironmentUrl,
     RECOGNITION_RESOURCE_URL: optionalEnvironmentUrl,
+    RECOGNITION_PERSONAL_ARTWORK_ORIGIN: z.preprocess(
+        value => (value === '' ? undefined : value),
+        RecognitionPersonalArtworkOriginValidator.optional()
+    ),
     RECOGNITION_SITE_URL: optionalEnvironmentUrl,
     RECOGNITION_OAUTH_BROKER_KEY: optionalEnvironmentString,
     RECOGNITION_OAUTH_SIGNING_KEY: optionalEnvironmentString,
+    RECOGNITION_PILOT_SESSION_ORGANIZATION_PROFILE_ID: optionalEnvironmentString,
+    RECOGNITION_PILOT_SESSION_RECIPIENT_PROFILE_ID: optionalEnvironmentString,
+    RECOGNITION_PILOT_SESSION_RECIPIENT_DID: optionalEnvironmentString,
+    RECOGNITION_PILOT_CLIENT_ID: optionalEnvironmentString,
+    RECOGNITION_PILOT_BOOST_ID: optionalEnvironmentString,
+    RECOGNITION_PERSONAL_CHAT_CLIENT_ID: optionalEnvironmentString,
+    RECOGNITION_PERSONAL_CHAT_SENDER_PROFILE_ID: optionalEnvironmentString,
 });
 
 export const getRecognitionOAuthRuntimeEnvironment = () =>

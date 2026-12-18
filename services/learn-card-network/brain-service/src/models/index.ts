@@ -24,6 +24,8 @@ import { StatusList } from './StatusList';
 import { ContactMethod } from './ContactMethod';
 import { Campaign } from './Campaign';
 import { ensureCredentialRefreshConstraints } from './credential-refresh-constraints';
+import { ensureClrChildEndorsementConstraints } from './clr-child-endorsement-constraints';
+import { ensureRecognitionApprovalAuditConstraint } from './recognition-approval-audit-schema';
 
 // Ensure CredentialActivity model is registered by referencing it
 void CredentialActivity;
@@ -166,6 +168,7 @@ const indexQueries = [
     ...contractEventMaintenanceSchema,
     'CREATE INDEX profileId_idx IF NOT EXISTS FOR (p:Profile) ON (p.profileId)',
     'CREATE CONSTRAINT credential_share_preview_id_unique IF NOT EXISTS FOR (p:CredentialSharePreview) REQUIRE p.id IS UNIQUE',
+    'CREATE CONSTRAINT personal_recognition_template_id_unique IF NOT EXISTS FOR (t:PersonalRecognitionTemplate) REQUIRE t.id IS UNIQUE',
     'CREATE INDEX profile_did_idx IF NOT EXISTS FOR (p:Profile) ON (p.did)',
     'CREATE TEXT INDEX profileId_text_idx IF NOT EXISTS FOR (n:Profile) ON (n.profileId)',
     'CREATE TEXT INDEX profile_displayname_text_idx IF NOT EXISTS FOR (n:Profile) ON (n.displayName)',
@@ -285,10 +288,21 @@ const runIndexQuery = async (query: string): Promise<void> => {
     }
 };
 
+// Serverless writes share startup's attempt, or retry if that attempt failed.
+export const ensureClrChildEndorsementSchema = shouldCreateIndices
+    ? ensureClrChildEndorsementConstraints
+    : () => Promise.resolve();
+
 const createIndices = async (): Promise<void> => {
     // Constraints first, then indexes, one schema statement at a time. Running the two
     // lists concurrently made every cold start contend with itself for schema locks.
     // The credential refresh readiness promise is memoized for routes that need it later.
+    try {
+        await ensureClrChildEndorsementSchema();
+    } catch (err) {
+        console.error('Error creating CLR endorsement constraints:', err);
+    }
+
     try {
         await ensureCredentialRefreshConstraints();
     } catch (err) {
@@ -299,6 +313,7 @@ const createIndices = async (): Promise<void> => {
         for (const query of indexQueries) {
             await runIndexQuery(query);
         }
+        await ensureRecognitionApprovalAuditConstraint();
 
         if (environment.NODE_ENV !== 'test') console.log('Ensured indices!');
     } catch (err) {
@@ -317,6 +332,8 @@ export const waitForModelIndexes = async (): Promise<void> => {
         await neogma.queryRunner.run('CALL db.awaitIndexes(120)');
     }
 };
+
+export { ensureRecognitionApprovalAuditConstraint };
 
 export * from './AuthGrant';
 export * from './DelegateAuthGrant';

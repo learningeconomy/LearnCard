@@ -35,12 +35,28 @@ export type BatchJob = {
     completedAt?: number;
 };
 
+/** Server-owned identity and delivery mode for one confirmed personal email send. */
+export type PersonalEmailInboxBinding = {
+    senderDid: string;
+    recipientEmail: string;
+    recipient: { type: 'verifiedWallet'; did: string } | { type: 'claimEmail' };
+};
+
 export type BatchJobPayload = {
-    batch: IssueInboxCredentialBatch;
     context: Pick<Context, 'domain' | 'tenant'>;
     /** Submitting caller's permissions, retained for deferred refresh authorization. */
     scope?: string;
-};
+} & (
+    | { batch: IssueInboxCredentialBatch; personalEmail?: never }
+    | {
+          batch?: never;
+          // A worker that predates this binding must fail before attempting delivery.
+          personalEmail: {
+              batch: IssueInboxCredentialBatch;
+              binding: PersonalEmailInboxBinding;
+          };
+      }
+);
 
 export type BatchReplayStore = {
     get: (key: string) => Promise<string | null | undefined>;

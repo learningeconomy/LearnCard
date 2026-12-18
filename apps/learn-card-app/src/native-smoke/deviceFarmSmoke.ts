@@ -30,6 +30,12 @@ export const DEVICE_FARM_REGION = 'us-west-2';
 
 export const DEVICE_FARM_JOB_TIMEOUT_MINUTES = 20;
 
+// AWS may need to finish device setup and teardown after accepting StopRun.
+export const DEVICE_FARM_STOP_CONFIRM_TIMEOUT_MS = 5 * 60_000;
+
+/** A single ScheduleRun request was conclusively rejected before creating a run. */
+export class DefiniteScheduleRejection extends Error {}
+
 export const MAESTRO_FLOW_NAME = 'smoke-signin-wallet.yaml';
 
 export const MAESTRO_ARCHIVE_ENTRY = `.maestro/${MAESTRO_FLOW_NAME}`;
@@ -899,81 +905,133 @@ export const runDeviceFarmPlan = async (
     log(`created temporary device pool ${poolArn}`);
     const result: SmokeResultFile = { platform: request.platform, device: label, runs: [] };
     const { runs } = result;
+    let retryUsed = false;
+    let activeRunUncertain = false;
     try {
-        for (const session of request.sessions) {
+        sessions: for (const session of request.sessions) {
             for (let run = 1; run <= request.runs; run += 1) {
-                const started = now();
-                const context = {
-                    platform: request.platform,
-                    device: label,
-                    run,
-                    framework: session.framework,
-                };
-                try {
-                    const runArn = await client.scheduleRun({
-                        projectArn: request.projectArn,
-                        appArn: uploaded.app ?? '',
-                        devicePoolArn: poolArn,
-                        name: `lc-smoke-${session.framework}-${run}-${sha}`.slice(0, 256),
-                        test: session.test(uploaded),
-                        executionConfiguration: {
-                            jobTimeoutMinutes: DEVICE_FARM_JOB_TIMEOUT_MINUTES,
-                            videoCapture: true,
-                        },
-                    });
-                    log(`scheduled ${session.framework} ${runArn}`);
-                    let interpreted: SmokeDeviceRun | null = null;
-                    const deadline = started + runTimeoutMs;
-                    while (now() < deadline) {
-                        const current = await client.getRun(runArn);
-                        log(
-                            `${request.platform} ${session.framework} run ${run} ${current.status ?? 'unknown'} ${current.result ?? ''}`
-                        );
-                        if ((current.status ?? '').toUpperCase() !== 'COMPLETED') {
-                            await sleep(pollIntervalMs);
-                            continue;
+                for (let attempt = 1; attempt <= 2; attempt += 1) {
+                    const started = now();
+                    const context = {
+                        platform: request.platform,
+                        device: label,
+                        run,
+                        framework: session.framework,
+                    };
+                    let runArn: string | undefined;
+                    let completed = false;
+                    try {
+                        runArn = await client.scheduleRun({
+                            projectArn: request.projectArn,
+                            appArn: uploaded.app ?? '',
+                            devicePoolArn: poolArn,
+                            name: `lc-smoke-${session.framework}-${run}-attempt-${attempt}-${sha}`.slice(
+                                0,
+                                256
+                            ),
+                            test: session.test(uploaded),
+                            executionConfiguration: {
+                                jobTimeoutMinutes: DEVICE_FARM_JOB_TIMEOUT_MINUTES,
+                                videoCapture: true,
+                            },
+                        });
+                        log(`scheduled ${session.framework} ${runArn}`);
+                        let interpreted: SmokeDeviceRun | null = null;
+                        const deadline = started + runTimeoutMs;
+                        while (now() < deadline) {
+                            const current = await client.getRun(runArn);
+                            log(
+                                `${request.platform} ${session.framework} run ${run} ${current.status ?? 'unknown'} ${current.result ?? ''}`
+                            );
+                            if ((current.status ?? '').toUpperCase() !== 'COMPLETED') {
+                                await sleep(pollIntervalMs);
+                                continue;
+                            }
+                            completed = true;
+                            interpreted = await readRunEvidence(client, current, context);
+                            break;
                         }
-                        interpreted = await readRunEvidence(client, current, context);
-                        break;
-                    }
-                    if (!interpreted) {
-                        await client.stopRun(runArn).catch(() => undefined);
+                        if (!interpreted) {
+                            throw new Error('Timed out waiting for Device Farm');
+                        }
+                        runs.push(
+                            interpreted.durationSeconds === null
+                                ? {
+                                      ...interpreted,
+                                      durationSeconds: Math.max(
+                                          0,
+                                          Math.round((now() - started) / 1000)
+                                      ),
+                                  }
+                                : interpreted
+                        );
+                    } catch (error) {
+                        const detail = error instanceof Error ? error.message : String(error);
+                        const durationSeconds = runArn
+                            ? Math.max(0, Math.round((now() - started) / 1000))
+                            : null;
+                        log(`${request.platform} ${session.framework} run ${run} error: ${detail}`);
+                        // A failed schedule call can be ambiguous: AWS may have accepted it
+                        // even if the runner did not receive the ARN. Never start another run.
+                        if (!runArn) {
+                            activeRunUncertain = !(error instanceof DefiniteScheduleRejection);
+                        } else if (!completed) {
+                            try {
+                                await client.stopRun(runArn);
+                                completed = await waitUntil(
+                                    DEVICE_FARM_STOP_CONFIRM_TIMEOUT_MS,
+                                    pollIntervalMs,
+                                    now,
+                                    sleep,
+                                    async () =>
+                                        (await client.getRun(runArn!)).status?.toUpperCase() ===
+                                        'COMPLETED'
+                                );
+                            } catch (stopError) {
+                                log(
+                                    `Could not confirm Device Farm run stopped: ${stopError instanceof Error ? stopError.message : String(stopError)}`
+                                );
+                            }
+                            if (!completed) activeRunUncertain = true;
+                        }
                         runs.push({
                             ...errorRun(
                                 request.platform,
                                 `${label} (${session.framework})`,
                                 run,
-                                'Timed out waiting for Device Farm'
+                                activeRunUncertain
+                                    ? `${detail}; run termination unconfirmed`
+                                    : detail
                             ),
-                            status: 'timed_out',
-                            durationSeconds: Math.max(0, Math.round((now() - started) / 1000)),
-                            buildId: runArn,
-                            sessionUrl: deviceFarmConsoleUrl(runArn),
+                            status:
+                                detail === 'Timed out waiting for Device Farm'
+                                    ? 'timed_out'
+                                    : 'error',
+                            durationSeconds,
+                            buildId: runArn ?? null,
+                            sessionUrl: runArn ? deviceFarmConsoleUrl(runArn) : null,
                         });
-                        continue;
                     }
-                    runs.push(
-                        interpreted.durationSeconds === null
-                            ? {
-                                  ...interpreted,
-                                  durationSeconds: Math.max(
-                                      0,
-                                      Math.round((now() - started) / 1000)
-                                  ),
-                              }
-                            : interpreted
-                    );
-                } catch (error) {
-                    const detail = error instanceof Error ? error.message : String(error);
-                    log(`${request.platform} ${session.framework} run ${run} error: ${detail}`);
-                    runs.push(
-                        errorRun(request.platform, `${label} (${session.framework})`, run, detail)
+                    const sample = runs[runs.length - 1]!;
+                    sample.attempt = attempt;
+                    sample.sampleId = `${session.framework}:${run}`;
+                    if (activeRunUncertain) break sessions;
+                    if (sample.status === 'passed' || attempt === 2 || retryUsed) break;
+                    retryUsed = true;
+                    log(
+                        `${request.platform} ${session.framework} run ${run} failed; retrying once`
                     );
                 }
             }
         }
     } finally {
-        result.cleanup = await confirmPoolCleanup(client, poolArn, { now, sleep, log });
+        result.cleanup = activeRunUncertain
+            ? {
+                  status: 'failed',
+                  poolArn,
+                  detail: 'Device Farm run termination unconfirmed; pool retained for manual recovery',
+              }
+            : await confirmPoolCleanup(client, poolArn, { now, sleep, log });
     }
     return result;
 };
