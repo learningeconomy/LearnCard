@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
     arrival: vi.fn(),
     checkAgain: vi.fn(),
     isPollingExhausted: false,
+    isLinkRejected: false,
     newModal: vi.fn(),
     passportCard: vi.fn(),
     arrived: false,
@@ -125,7 +126,11 @@ vi.mock('learn-card-base/react-query/mutations/firebase', () => ({
 vi.mock('../../hooks/useTranscriptArrival', () => ({
     useTranscriptArrival: (params: unknown) => {
         mocks.arrival(params);
-        return { isPollingExhausted: mocks.isPollingExhausted, checkAgain: mocks.checkAgain };
+        return {
+            isPollingExhausted: mocks.isPollingExhausted,
+            isLinkRejected: mocks.isLinkRejected,
+            checkAgain: mocks.checkAgain,
+        };
     },
 }));
 vi.mock('../../pages/wallet/activity-feed/PassportCredentialCard', () => ({
@@ -164,6 +169,7 @@ beforeEach(() => {
     mocks.arrived = false;
     mocks.flagOn = true;
     mocks.isPollingExhausted = false;
+    mocks.isLinkRejected = false;
     mocks.issuerDid = 'did:issuer';
     mocks.issuerProfileId = 'issuer-profile';
     mocks.recordType = undefined;
@@ -387,6 +393,40 @@ describe('TranscriptOptInCard', () => {
             deliveredCredentialUri: 'lc:network:example:credential:1',
         };
         render(<TranscriptOptInCard source="wallet" />);
+        fireEvent.click(screen.getByTestId('transcript-optin-check-again'));
+        expect(mocks.checkAgain).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers a re-check for an early linked delivery even before the issuer estimate', () => {
+        mocks.isPollingExhausted = true;
+        mocks.latest = {
+            status: 'requested',
+            requestId: 'r1',
+            requestedAt: new Date().toISOString(),
+            expectedBy: new Date(Date.now() + 6 * 60 * 60_000).toISOString(),
+            deliveredAt: new Date().toISOString(),
+            deliveredCredentialUri: 'lc:network:example:credential:1',
+        };
+        render(<TranscriptOptInCard source="wallet" />);
+        expect(screen.getByTestId('transcript-optin-arrived')).toBeTruthy();
+        fireEvent.click(screen.getByTestId('transcript-optin-check-again'));
+        expect(mocks.checkAgain).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops saying it is adding a linked delivery that failed the checks', () => {
+        mocks.isLinkRejected = true;
+        mocks.latest = {
+            status: 'requested',
+            requestId: 'r1',
+            requestedAt: new Date().toISOString(),
+            deliveredAt: new Date().toISOString(),
+            deliveredCredentialUri: 'lc:network:example:credential:1',
+        };
+        render(<TranscriptOptInCard source="wallet" />);
+        expect(screen.queryByTestId('transcript-optin-arrived')).toBeNull();
+        expect(
+            screen.queryByText('Your transcript arrived. Adding it to your Passport…')
+        ).toBeNull();
         fireEvent.click(screen.getByTestId('transcript-optin-check-again'));
         expect(mocks.checkAgain).toHaveBeenCalledTimes(1);
     });

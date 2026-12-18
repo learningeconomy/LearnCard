@@ -273,6 +273,12 @@ export type UseTranscriptArrivalResult = {
      * notifications / incoming credentials), so callers should offer a manual path.
      */
     isPollingExhausted: boolean;
+    /**
+     * True when the credential the server linked to this request failed the checks, so it
+     * will not be added. The hook keeps scanning for another delivery; the UI should stop
+     * saying the transcript is being added and offer a manual path.
+     */
+    isLinkRejected: boolean;
     /** Restarts the polling window, forgets cached rejections, and re-checks now. */
     checkAgain: () => void;
 };
@@ -332,6 +338,7 @@ export const useTranscriptArrival = ({
         typeof document === 'undefined' ? true : document.visibilityState === 'visible'
     );
     const [isPollingExhausted, setIsPollingExhausted] = useState(false);
+    const [isLinkRejected, setIsLinkRejected] = useState(false);
     const [pollGeneration, setPollGeneration] = useState(0);
 
     const isActive = Boolean(
@@ -350,6 +357,7 @@ export const useTranscriptArrival = ({
         hasAcceptedRef.current = false;
         retryRef.current = { delay: INITIAL_POLL_MS, at: 0 };
         setIsPollingExhausted(false);
+        setIsLinkRejected(false);
     }, [requestId]);
 
     useEffect(() => {
@@ -445,6 +453,9 @@ export const useTranscriptArrival = ({
             if (hasAcceptedRef.current) return;
 
             const rejected = getRejectedUris(requestId);
+            setIsLinkRejected(
+                Boolean(deliveredCredentialUri && rejected.has(deliveredCredentialUri))
+            );
             /**
              * With a server link only the linked credential is a candidate. A linked credential
              * that failed the checks below is never claimed; then every credential is.
@@ -457,6 +468,7 @@ export const useTranscriptArrival = ({
                 rejected.add(uri);
                 if (uri === deliveredCredentialUri) {
                     log.warn('transcript-arrival.linked.rejected');
+                    setIsLinkRejected(true);
                 }
             };
 
@@ -744,10 +756,11 @@ export const useTranscriptArrival = ({
         rejectedUrisByRequest.delete(requestId);
         retryRef.current = { delay: INITIAL_POLL_MS, at: 0 };
         setIsPollingExhausted(false);
+        setIsLinkRejected(false);
         setPollGeneration(generation => generation + 1);
         void refetch();
         void checkCredentialsRef.current();
     }, [requestId, refetch]);
 
-    return { isPollingExhausted, checkAgain };
+    return { isPollingExhausted, isLinkRejected, checkAgain };
 };

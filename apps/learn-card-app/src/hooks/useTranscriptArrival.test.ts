@@ -884,6 +884,24 @@ describe('useTranscriptArrival', () => {
             }
         );
 
+        it('reports a rejected linked credential until Check again', async () => {
+            mocks.incomingCredentials.data = [
+                { uri: 'linked', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST },
+            ];
+            mocks.wallet.read.get.mockResolvedValue({
+                ...VALID_VC,
+                credentialSubject: { id: 'did:someone-else' },
+            });
+
+            const { result } = renderHook(() => useTranscriptArrival(linkedParams));
+            expect(result.current.isLinkRejected).toBe(false);
+            await vi.waitFor(() => expect(result.current.isLinkRejected).toBe(true));
+
+            mocks.wallet.read.get.mockResolvedValue(VALID_VC);
+            act(() => result.current.checkAgain());
+            expect(result.current.isLinkRejected).toBe(false);
+        });
+
         it('acknowledges a linked transcript already accepted by hand, never claiming it', async () => {
             mocks.incomingCredentials.data = [];
             mocks.wallet.invoke.getReceivedCredentials.mockResolvedValue([

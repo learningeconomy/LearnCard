@@ -227,7 +227,7 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
     const data = status.data;
     const latest = data?.latest ?? requestResult;
 
-    const { isPollingExhausted, checkAgain } = useTranscriptArrival({
+    const { isPollingExhausted, isLinkRejected, checkAgain } = useTranscriptArrival({
         status: latest?.status,
         issuerDid: data?.issuerDid,
         issuerProfileId: data?.issuerProfileId,
@@ -422,8 +422,10 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
             const { requestedAt, expectedBy } = latest;
             // Not stale before the issuer's own estimate, even if this session stopped polling.
             const estimatePassed = !expectedBy || now >= Date.parse(expectedBy);
+            // A rejected server-linked delivery will not be added, so offer the manual path now.
             const isStale =
                 (isPollingExhausted && estimatePassed) ||
+                isLinkRejected ||
                 now >= getStaleAt(requestedAt, expectedBy, TRANSCRIPT_STALE_AFTER_MS);
             const pace = getDeliveryPace(requestedAt, expectedBy);
             // A missed short estimate falls back to the plain waiting state, never a stuck bar.
@@ -433,7 +435,7 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                     : undefined;
             const isUntrackable = !data.issuerDid || !data.issuerProfileId;
 
-            if (latest.deliveredAt && !isUntrackable) {
+            if (latest.deliveredAt && !isUntrackable && !isLinkRejected) {
                 // The server matched the delivery to this request; the hook is adding it.
                 content = (
                     <div data-testid="transcript-optin-arrived" className="space-y-4">
@@ -456,7 +458,8 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                             />
                             {m['transcriptOptIn.addingToPassport']()}
                         </p>
-                        {isStale && (
+                        {/* It has arrived, so the issuer's estimate no longer matters. */}
+                        {(isStale || isPollingExhausted) && (
                             <PrimaryButton
                                 data-testid="transcript-optin-check-again"
                                 onClick={recheck}
