@@ -219,6 +219,10 @@ provider:
     tracing:
         apiGateway: true
         lambda: true
+    # Keep access logs free of paths, query strings, headers, bodies, and caller IPs.
+    logs:
+        httpApi:
+            format: '{"requestId":"$context.requestId","requestTimeEpoch":"$context.requestTimeEpoch","method":"$context.httpMethod","routeKey":"$context.routeKey","status":"$context.status","integrationStatus":"$context.integrationStatus","integrationLatency":"$context.integrationLatency","responseLatency":"$context.responseLatency"}'
     httpApi:
         cors:
             allowedOrigins: '*'
@@ -227,6 +231,7 @@ provider:
             exposedResponseHeaders:
                 - WWW-Authenticate
                 - ETag
+                - X-Request-Id
 
 functions:
     inboxDeadLetterWorker:
@@ -435,7 +440,44 @@ functions:
             - httpApi: OPTIONS /refresh/{refreshId}/versions/{version}
 
 resources:
+    Conditions:
+        SendDenialAlarmProduction:
+            Fn::Equals: ['${sls:stage}', 'production']
+    extensions:
+        # The Serverless v3 HTTP API plugin creates this log group when access logs are enabled.
+        HttpApiLogGroup:
+            Properties:
+                RetentionInDays: 30
+        # Console-emitted embedded metrics require text logs; Lambda JSON log wrapping
+        # would prevent CloudWatch from recognizing the metric document.
+        ApiLambdaFunction:
+            Properties:
+                LoggingConfig:
+                    LogFormat: Text
+        TrpcLambdaFunction:
+            Properties:
+                LoggingConfig:
+                    LogFormat: Text
     Resources:
+        SendDenialSurgeAlarm:
+            Type: AWS::CloudWatch::Alarm
+            Condition: SendDenialAlarmProduction
+            Properties:
+                AlarmDescription: Elevated credential send denials; review reasons in CloudWatch before configuring notifications.
+                Namespace: LearnCard/BrainApi
+                MetricName: Denials
+                Dimensions:
+                    - Name: stage
+                      Value: production
+                    - Name: operation
+                      Value: boost.send
+                Statistic: Sum
+                Period: 300
+                EvaluationPeriods: 3
+                DatapointsToAlarm: 2
+                Threshold: 20
+                ComparisonOperator: GreaterThanOrEqualToThreshold
+                TreatMissingData: notBreaching
         ReadableDeliveryKey:
             Type: AWS::KMS::Key
             DeletionPolicy: Retain

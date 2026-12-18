@@ -166,11 +166,43 @@ describe('batch production transports', () => {
                 );
                 expect(response.statusCode).toBe(413);
                 expect(response.headers?.['Access-Control-Allow-Origin']).toBe('*');
+                if (path.startsWith('/api/')) {
+                    expect(response.headers?.['X-Request-Id']).toBe('test');
+                    expect(response.headers?.['Access-Control-Expose-Headers']).toBe(
+                        'X-Request-Id'
+                    );
+                }
                 expect(createContext).not.toHaveBeenCalled();
                 expect(calls).toHaveBeenCalledTimes(1);
             }
         }
     );
+
+    it('propagates the gateway request ID without trusting a caller header', async () => {
+        const createContext = vi.fn((_options: { req: unknown }) => ({}));
+        const handler = createOpenApiAwsLambdaHandler({ router, createContext });
+        const request = event('/api/inbox/issue', bodyOfSize(100));
+        request.headers['x-request-id'] = 'untrusted-client-id';
+
+        const response = await handler(request, {} as Context);
+        expect(response.statusCode).toBe(200);
+        expect(response.headers?.['X-Request-Id']).toBe('test');
+        expect(createContext).toHaveBeenCalledOnce();
+        expect(createContext.mock.calls[0]?.[0]).toMatchObject({ req: { lcRequestId: 'test' } });
+    });
+
+    it('returns the request ID even when context creation fails', async () => {
+        const handler = createOpenApiAwsLambdaHandler({
+            router,
+            createContext: () => {
+                throw new Error('context unavailable');
+            },
+        });
+        const response = await handler(event('/api/inbox/issue', bodyOfSize(100)), {} as Context);
+        expect(response.statusCode).toBe(500);
+        expect(response.headers?.['X-Request-Id']).toBe('test');
+        expect(response.headers?.['Access-Control-Expose-Headers']).toBe('X-Request-Id');
+    });
 
     it('counts UTF-8 bytes and rejects malformed oversized JSON before parsing', async () => {
         const handler = vi.fn(async () => ({ statusCode: 200 }));

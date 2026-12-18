@@ -20,9 +20,20 @@ const pageHtml = `<!doctype html>
     document.querySelector('#launch').onclick = () => sdk.launchFeature('/wallet');
 </script>`;
 
-const bounds = async (locator: Locator) => {
+const bounds = async (
+    locator: Locator
+): Promise<NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>> => {
     await expect(locator).toBeVisible();
-    return (await locator.boundingBox())!;
+    // The HUD can re-render after it first becomes visible. Retry the measurement
+    // itself so a briefly detached element does not produce a null bounding box.
+    let box: Awaited<ReturnType<Locator['boundingBox']>> = null;
+    await expect
+        .poll(async () => {
+            box = await locator.boundingBox();
+            return box;
+        })
+        .not.toBeNull();
+    return box!;
 };
 
 test.use({ viewport: { width: 1024, height: 600 } });
