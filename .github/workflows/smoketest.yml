@@ -39,7 +39,7 @@ jobs:
                   SMOKETEST_ENV: ${{ inputs.environment }}
 
             - name: Upload report
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               if: always()
               with:
                   name: smoketest-report-${{ inputs.environment }}
