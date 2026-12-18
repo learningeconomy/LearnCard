@@ -134,6 +134,8 @@ describe('lintCredentialConformance', () => {
 
     it('flags a missing proof and a missing issuer', () => {
         expect(lint(clr({ proof: undefined }))?.codes).toEqual(['proof_missing']);
+        expect(lint(clr({ proof: null }))?.codes).toEqual(['proof_missing']);
+        expect(lint(clr({ proof: [] }))?.codes).toEqual(['proof_missing']);
         expect(lint(clr({ issuer: undefined }))?.codes).toEqual(['issuer_missing']);
         expect(lint(clr({ issuer: { name: 'No ID' } }))?.codes).toEqual(['issuer_missing']);
     });
@@ -159,12 +161,19 @@ describe('lintCredentialConformance', () => {
             clr({
                 credentialSubject: {
                     id: RECIPIENT,
-                    verifiableCredential: [unsigned, unsigned, achievement(), 'header.body.sig'],
+                    verifiableCredential: [
+                        unsigned,
+                        unsigned,
+                        { ...unsigned, proof: null },
+                        { ...unsigned, proof: [] },
+                        achievement(),
+                        'header.body.sig',
+                    ],
                 },
             })
         );
         expect(report?.codes).toEqual(['nested_proof_missing']);
-        expect(report?.counts).toEqual({ nested_proof_missing: 2 });
+        expect(report?.counts).toEqual({ nested_proof_missing: 4 });
     });
 
     it('flags a CLR or Open Badge context without the matching type', () => {

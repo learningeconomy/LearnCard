@@ -146,6 +146,10 @@ const dateMs = (value: unknown): number | undefined => {
     return Number.isNaN(ms) ? undefined : ms;
 };
 
+/** No usable proof: absent, `null`, or an empty proof set all count as unsigned. */
+const isUnsigned = (credential: JsonObject): boolean =>
+    credential.proof == null || (Array.isArray(credential.proof) && credential.proof.length === 0);
+
 const subjectsOf = (credential: JsonObject): JsonObject[] =>
     asArray(credential.credentialSubject).filter(isObject);
 
@@ -194,7 +198,7 @@ export const lintCredentialConformance = (
     if (!subjectId) add('subject_id_missing');
     else if (!recipientDids.includes(subjectId)) add('subject_id_not_recipient');
     if (!issuerIdOf(credential)) add('issuer_missing');
-    if (credential.proof === undefined) add('proof_missing');
+    if (isUnsigned(credential)) add('proof_missing');
 
     // Checks on the outer credential and every nested one, within bounds.
     let nestedCredentialCount = 0;
@@ -212,7 +216,7 @@ export const lintCredentialConformance = (
             stringContextsOf(current).filter(context => !BUNDLED_CREDENTIAL_CONTEXTS.has(context))
                 .length
         );
-        if (depth > 0 && current.proof === undefined) add('nested_proof_missing');
+        if (depth > 0 && isUnsigned(current)) add('nested_proof_missing');
         if (depth >= MAX_NESTED_DEPTH) return;
         for (const nested of nestedCredentialsOf(current)) {
             if (nestedCredentialCount >= MAX_NESTED_CREDENTIALS) return;
