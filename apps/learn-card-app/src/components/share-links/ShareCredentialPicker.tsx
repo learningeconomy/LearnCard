@@ -1,5 +1,6 @@
 import React, { useId } from 'react';
 import { AppIcon } from 'learn-card-base/ui/icon';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 import { searchOutline, closeOutline } from 'learn-card-base/icons/ionicons';
 import type { CredentialCategoryEnum } from 'learn-card-base';
 import useTheme from '../../theme/hooks/useTheme';
@@ -30,8 +31,19 @@ type ShareCredentialPickerProps = {
     categories: string[];
     indexReady: boolean;
     loading: boolean;
+    resultsPending?: boolean;
     failedReads: Set<string>;
 };
+
+export const ShareCredentialsLoading = () => (
+    <div className="flex min-h-32 items-center justify-center">
+        <AppSpinner
+            name="crescent"
+            className="text-grayscale-700"
+            aria-label={m['shareLinks.loading']()}
+        />
+    </div>
+);
 
 /** Shared selection UI only: callers own eligible credentials, limits, loading and delivery. */
 export const ShareCredentialPicker = ({
@@ -54,8 +66,10 @@ export const ShareCredentialPicker = ({
     categories,
     indexReady,
     loading,
+    resultsPending,
     failedReads,
 }: ShareCredentialPickerProps) => {
+    const initialLoading = !indexReady && Boolean(resultsPending) && !filtered.length;
     const searchId = useId();
     const { getThemedCategory } = useTheme();
     return (
@@ -163,15 +177,18 @@ export const ShareCredentialPicker = ({
                     </div>
                 )}
             </div>
-            <p role="status" className="min-h-5 text-xs text-grayscale-500">
-                {searchPending
-                    ? m['shareLinks.searchUpdating']()
-                    : !indexReady
-                      ? m['shareLinks.loading']()
-                      : null}
-            </p>
+            {!initialLoading && (
+                <p role="status" className="min-h-5 text-xs text-grayscale-500">
+                    {searchPending || (resultsPending && indexReady)
+                        ? m['shareLinks.searchUpdating']()
+                        : resultsPending === undefined && !indexReady
+                          ? m['shareLinks.loading']()
+                          : null}
+                </p>
+            )}
+            {initialLoading && <ShareCredentialsLoading />}
             <div
-                aria-busy={searchPending}
+                aria-busy={searchPending || Boolean(resultsPending)}
                 className={`space-y-v3-3 motion-safe:transition-opacity motion-safe:duration-200 ${searchPending ? 'opacity-60' : 'opacity-100'}`}
             >
                 {filtered.map(choice => (
@@ -190,7 +207,7 @@ export const ShareCredentialPicker = ({
                     />
                 ))}
             </div>
-            {!filtered.length && !loading && !searchPending && (
+            {!filtered.length && !loading && !searchPending && !resultsPending && (
                 <ShareSearchEmpty
                     searching={Boolean(settledSearch)}
                     onClear={() => {

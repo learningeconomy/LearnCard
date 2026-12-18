@@ -3,6 +3,7 @@ vi.mock('../../pages/wallet/activity-feed/activityFeed.helpers', () => ({
     isHiddenActivity: (category?: string) => category === 'Resume',
 }));
 import React from 'react';
+import { QueryClient, QueryClientProvider, useInfiniteQuery } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -56,6 +57,21 @@ const mocks = vi.hoisted(() => ({
     intersect: undefined as undefined | ((entries: { isIntersecting: boolean }[]) => void),
 }));
 vi.mock('learn-card-base', () => ({
+    // Keep real React Query behavior in the screen tests while stubbing the SDK boundary.
+    useGetCredentialList: (_category: undefined, enabled: boolean) =>
+        useInfiniteQuery({
+            queryKey: ['test-wallet-index', mocks.account.did],
+            queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
+                mocks.wallet.index.LearnCloud.getPage(undefined, {
+                    cursor: pageParam,
+                    limit: pageParam ? 100 : 12,
+                    sort: 'newestFirst',
+                }),
+            initialPageParam: undefined as string | undefined,
+            getNextPageParam: page => (page.hasMore ? page.cursor : undefined),
+            staleTime: 5 * 60 * 1000,
+            enabled,
+        }),
     redirectStore: { set: { authRedirect: mocks.redirect.authRedirect } },
     useIsLoggedIn: () => mocks.auth.loggedIn,
     useWallet: () => ({ initWallet: async () => mocks.wallet }),
@@ -145,13 +161,23 @@ vi.mock('./shareLinkFlow', async importOriginal => {
 });
 import { enterSharePrivacy } from './sharePrivacy';
 import { Clipboard } from '@capacitor/clipboard';
-import ShareLinkCreate from './ShareLinkCreate';
+import ShareLinkCreator from './ShareLinkCreate';
+
+let queryClient: QueryClient;
+const ShareLinkCreate = (props: React.ComponentProps<typeof ShareLinkCreator>) => (
+    <QueryClientProvider client={queryClient}>
+        <ShareLinkCreator {...props} />
+    </QueryClientProvider>
+);
 import ShareLinkViewer from './ShareLinkViewer';
 import ShareLinkOwnerPreview from './ShareLinkOwnerPreview';
 import { proofLabel } from './ShareLinkPreview';
 const credential = { name: 'Community leadership', issuer: { name: 'Learning Collective' } };
 beforeEach(() => {
     vi.clearAllMocks();
+    queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
     mocks.clrRenderer.mockImplementation(() => {
         throw new Error('A generic share fixture must not enter the CLR renderer');
     });
@@ -165,7 +191,7 @@ beforeEach(() => {
     mocks.account.switchedDid = undefined;
     mocks.account.walletReady = true;
     sessionStorage.clear();
-    mocks.wallet.id.did.mockReturnValue('owner');
+    mocks.wallet.id.did.mockImplementation(() => mocks.account.did);
     mocks.anonymousWallet.mockResolvedValue(mocks.wallet);
     window.history.replaceState(
         null,
@@ -185,7 +211,7 @@ beforeEach(() => {
             ...((args[5] ?? {}) as object),
         },
         key: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-        ownerDid: 'owner',
+        ownerDid: mocks.wallet.id.did(),
         payload: {
             sharer: { displayName: 'Alex', profileId: 'owner' },
             presentation: { verifiableCredential: [credential] },
@@ -213,7 +239,7 @@ beforeEach(() => {
             ...((args[6] ?? {}) as object),
         },
         key: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-        ownerDid: 'owner',
+        ownerDid: mocks.wallet.id.did(),
         payload: {
             sharer: { displayName: 'Alex', profileId: 'owner' },
             presentation: { verifiableCredential: [credential] },
@@ -293,11 +319,18 @@ beforeEach(() => {
 });
 afterEach(() => {
     cleanup();
+    queryClient.clear();
     vi.unstubAllGlobals();
 });
+const actionableCheckbox = () =>
+    waitFor(() => {
+        const checkbox = screen.getByRole('checkbox');
+        expect(checkbox).toBeEnabled();
+        return checkbox;
+    });
 const chooseAndPreview = async () => {
     render(<ShareLinkCreate onDismiss={() => {}} />);
-    fireEvent.click(await screen.findByRole('checkbox'));
+    fireEvent.click(await actionableCheckbox());
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Learning highlights' } });
     fireEvent.click(screen.getByRole('button', { name: /Preview/ }));
@@ -336,7 +369,7 @@ describe('create screen', () => {
     });
     it('preselects the credential from the detail share action', async () => {
         render(<ShareLinkCreate initialSelectedUri="private:one" onDismiss={() => {}} />);
-        expect(await screen.findByRole('checkbox')).toBeChecked();
+        expect(await actionableCheckbox()).toBeChecked();
         expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
     });
     it('keeps a hidden-category initial selection visible so it can be unselected', async () => {
@@ -398,7 +431,7 @@ describe('create screen', () => {
                 hasMore: false,
             });
             render(<ShareLinkCreate onDismiss={() => {}} />);
-            const checkbox = await screen.findByRole('checkbox');
+            const checkbox = await actionableCheckbox();
             const expectedCategory = category ?? 'Social Badge';
             expect(await screen.findByText(expectedCategory, { exact: true })).toBeVisible();
             fireEvent.click(checkbox);
@@ -433,7 +466,7 @@ describe('create screen', () => {
         ['Never', null],
     ])('prepares the selected %s expiry before publishing', async (label, days) => {
         render(<ShareLinkCreate onDismiss={() => {}} />);
-        fireEvent.click(await screen.findByRole('checkbox'));
+        fireEvent.click(await actionableCheckbox());
         fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
         fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Highlights' } });
         fireEvent.click(screen.getByRole('radio', { name: String(label) }));
@@ -464,7 +497,7 @@ describe('create screen', () => {
     });
     it('keeps passcode and view notifications off until the owner opts in on review', async () => {
         render(<ShareLinkCreate onDismiss={() => {}} />);
-        fireEvent.click(await screen.findByRole('checkbox'));
+        fireEvent.click(await actionableCheckbox());
         fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
         fireEvent.change(screen.getByLabelText('Title'), {
             target: { value: 'Learning highlights' },
@@ -587,7 +620,7 @@ describe('create screen', () => {
     it('refuses a non-https base before creating any server state', async () => {
         mocks.appBaseUrl = 'http://tenant.example';
         render(<ShareLinkCreate onDismiss={() => {}} />);
-        fireEvent.click(await screen.findByRole('checkbox'));
+        fireEvent.click(await actionableCheckbox());
         fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
         fireEvent.change(screen.getByLabelText('Title'), {
             target: { value: 'Learning highlights' },
@@ -599,7 +632,7 @@ describe('create screen', () => {
     });
     it('shows the actual prepared payload in the recipient preview', async () => {
         render(<ShareLinkCreate onDismiss={() => {}} />);
-        fireEvent.click(await screen.findByRole('checkbox'));
+        fireEvent.click(await actionableCheckbox());
         fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
         fireEvent.change(screen.getByLabelText('Title'), {
             target: { value: 'Learning highlights' },
@@ -613,7 +646,7 @@ describe('create screen', () => {
     });
     it('regenerates the draft after returning to edit before publishing', async () => {
         render(<ShareLinkCreate onDismiss={() => {}} />);
-        fireEvent.click(await screen.findByRole('checkbox'));
+        fireEvent.click(await actionableCheckbox());
         fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
         fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'First' } });
         fireEvent.click(screen.getByRole('button', { name: /Preview/ }));
@@ -625,6 +658,41 @@ describe('create screen', () => {
         expect(mocks.prepare).toHaveBeenCalledTimes(2);
         expect(mocks.wallet.invoke.createShareLink).not.toHaveBeenCalled();
     });
+    it('blocks edits until the existing selection is recovered, then preserves it', async () => {
+        mocks.recovery.mockRejectedValueOnce(new Error('Temporary recovery failure'));
+        mocks.wallet.index.LearnCloud.getPage.mockResolvedValue({
+            records: [
+                { uri: 'private:one', title: 'Previously shared credential' },
+                { uri: 'private:new', title: 'New credential' },
+            ],
+            hasMore: false,
+        });
+        render(
+            <ShareLinkCreate
+                onDismiss={() => {}}
+                editShare={
+                    { id: 'AAAAAAAAAAAAAAAAAAAAAA', title: 'Learning highlights' } as ShareLink
+                }
+            />
+        );
+
+        expect(await screen.findByRole('alert')).toBeVisible();
+        expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+        expect(mocks.prepareUpdate).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Try again', exact: true }));
+        await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(2));
+        const [original, additional] = screen.getAllByRole('checkbox');
+        expect(original).toBeChecked();
+        await waitFor(() => expect(additional).toBeEnabled());
+        fireEvent.click(additional);
+        fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+        fireEvent.click(screen.getByRole('button', { name: /Preview/ }));
+        await screen.findByTestId('share-link-preview');
+        expect(mocks.prepareUpdate.mock.calls[0]?.[3]).toEqual(['private:one', 'private:new']);
+    });
+
     it('replaces an existing link at the same URL instead of creating another one', async () => {
         const prepare = mocks.prepareUpdate.getMockImplementation()!;
         mocks.prepareUpdate.mockImplementationOnce(async (...args) => ({
@@ -661,7 +729,7 @@ describe('create screen', () => {
                 }
             />
         );
-        expect(await screen.findByRole('checkbox')).toBeChecked();
+        expect(await actionableCheckbox()).toBeChecked();
         fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
         const passcodeSwitch = screen.getByRole('switch', { name: /Require a passcode/ });
@@ -708,7 +776,7 @@ describe('managed resume publication boundary', () => {
     it('directs protected resume copies to Resume Builder without committing a generic link', async () => {
         mocks.prepare.mockRejectedValue(new Error('managed-resume'));
         render(<ShareLinkCreate onDismiss={() => {}} />);
-        fireEvent.click(await screen.findByRole('checkbox'));
+        fireEvent.click(await actionableCheckbox());
         fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
         fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Resume copy' } });
         fireEvent.click(screen.getByRole('button', { name: /Preview/ }));
@@ -757,7 +825,7 @@ describe('managed resume Shared settings', () => {
                     ...protection,
                 },
                 key: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-                ownerDid: 'owner',
+                ownerDid: mocks.wallet.id.did(),
                 payload: originalPayload,
             })
         );
@@ -1606,6 +1674,7 @@ it('searches later index pages without resolving offscreen titled credentials', 
     expect(mocks.wallet.index.LearnCloud.getPage).toHaveBeenCalledWith(undefined, {
         cursor: 'next',
         limit: 100,
+        sort: 'newestFirst',
     });
     expect(mocks.wallet.read.get).not.toHaveBeenCalledWith('private:target');
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Hidden gem' } });
@@ -1615,6 +1684,203 @@ it('searches later index pages without resolving offscreen titled credentials', 
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getAllByRole('button', { name: 'Clear search' })[0]);
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+});
+
+it('shows a centered spinner until the first wallet page is ready', async () => {
+    let resolveFirst!: (page: unknown) => void;
+    mocks.wallet.index.LearnCloud.getPage.mockReturnValueOnce(
+        new Promise(resolve => {
+            resolveFirst = resolve;
+        })
+    );
+    render(<ShareLinkCreate onDismiss={() => {}} />);
+    const spinner = screen.getByRole('progressbar', { name: 'Loading credentials…' });
+    expect(spinner.parentElement).toHaveClass('items-center', 'justify-center');
+    expect(screen.queryByText('Loading credentials…')).not.toBeInTheDocument();
+    await act(async () => {
+        resolveFirst({
+            records: [{ uri: 'private:first', title: 'First credential' }],
+            hasMore: false,
+        });
+    });
+    await actionableCheckbox();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+});
+
+it('makes the first page actionable before later pages or legacy titles resolve', async () => {
+    let resolveTail!: (page: unknown) => void;
+    const tail = new Promise(resolve => {
+        resolveTail = resolve;
+    });
+    mocks.wallet.index.LearnCloud.getPage
+        .mockResolvedValueOnce({
+            records: [{ uri: 'private:first', title: 'First credential' }],
+            hasMore: true,
+            cursor: 'later',
+        })
+        .mockReturnValueOnce(tail);
+    mocks.wallet.read.get.mockImplementation(async (uri: string) => ({
+        ...credential,
+        name: uri === 'private:legacy' ? 'Late legacy title' : 'First credential',
+    }));
+
+    render(<ShareLinkCreate onDismiss={() => {}} />);
+    fireEvent.click(await actionableCheckbox());
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+    expect(mocks.wallet.index.LearnCloud.getPage).toHaveBeenCalledWith(undefined, {
+        cursor: undefined,
+        limit: 12,
+        sort: 'newestFirst',
+    });
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Late legacy title' } });
+    await waitFor(() => expect(screen.queryByRole('checkbox')).not.toBeInTheDocument());
+    expect(screen.getByRole('status')).toHaveTextContent('Updating results…');
+    await act(async () => {
+        resolveTail({ records: [{ uri: 'private:legacy' }], hasMore: false });
+    });
+    await actionableCheckbox();
+    expect(screen.getByText('Late legacy title')).toBeVisible();
+});
+
+it('retries a failed legacy title read without clearing search', async () => {
+    mocks.wallet.index.LearnCloud.getPage.mockResolvedValue({
+        records: [{ uri: 'private:legacy' }],
+        hasMore: false,
+    });
+    mocks.wallet.read.get
+        .mockRejectedValueOnce(new Error('Temporary read failure'))
+        .mockResolvedValueOnce({ ...credential, name: 'Recovered legacy title' });
+
+    render(<ShareLinkCreate onDismiss={() => {}} />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Recovered legacy' } });
+    const retry = await screen.findByRole('button', { name: /Retry unavailable/i });
+    await waitFor(() => expect(screen.queryByRole('checkbox')).not.toBeInTheDocument());
+    expect(screen.queryByText(/no matching credentials/i)).not.toBeInTheDocument();
+
+    fireEvent.click(retry);
+    expect(await screen.findByText('Recovered legacy title')).toBeVisible();
+    expect(screen.getByRole('searchbox')).toHaveValue('Recovered legacy');
+    expect(await actionableCheckbox()).toBeEnabled();
+});
+
+it('enables a fast row while a neighboring credential is still resolving', async () => {
+    mocks.wallet.index.LearnCloud.getPage.mockResolvedValue({
+        records: [
+            { uri: 'private:fast', title: 'Fast credential' },
+            { uri: 'private:slow', title: 'Slow credential' },
+        ],
+        hasMore: false,
+    });
+    mocks.wallet.read.get.mockImplementation((uri: string) =>
+        uri === 'private:slow' ? new Promise(() => {}) : Promise.resolve(credential)
+    );
+
+    render(<ShareLinkCreate onDismiss={() => {}} />);
+    await waitFor(() => expect(screen.getAllByRole('checkbox')[0]).toBeEnabled());
+    expect(screen.getAllByRole('checkbox')[1]).toBeDisabled();
+    fireEvent.click(screen.getAllByRole('checkbox')[0]);
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+});
+
+it('reuses the wallet index on reopen without retaining selections', async () => {
+    mocks.wallet.index.LearnCloud.getPage.mockResolvedValue({
+        records: [{ uri: 'private:one', title: 'Cached credential' }],
+        hasMore: false,
+    });
+    const view = render(<ShareLinkCreate onDismiss={() => {}} />);
+    fireEvent.click(await actionableCheckbox());
+    view.unmount();
+    render(<ShareLinkCreate onDismiss={() => {}} />);
+    expect(screen.getByText('Cached credential')).toBeVisible();
+    expect(await actionableCheckbox()).not.toBeChecked();
+    expect(mocks.wallet.index.LearnCloud.getPage).toHaveBeenCalledTimes(1);
+});
+
+it('can search past record 200 without opening offscreen documents', async () => {
+    mocks.wallet.index.LearnCloud.getPage.mockImplementation((_query, { cursor, limit }) => {
+        const offset = Number(cursor ?? 0);
+        const end = Math.min(offset + limit, 240);
+        return Promise.resolve({
+            records: Array.from({ length: end - offset }, (_, i) => ({
+                uri: `private:${offset + i}`,
+                title:
+                    offset + i === 230 ? 'Record deep in the wallet' : `Credential ${offset + i}`,
+            })),
+            cursor: end === 240 ? undefined : String(end),
+            hasMore: end < 240,
+        });
+    });
+    render(<ShareLinkCreate onDismiss={() => {}} />);
+    await waitFor(() => expect(mocks.wallet.index.LearnCloud.getPage).toHaveBeenCalledTimes(4));
+    expect(mocks.wallet.read.get).not.toHaveBeenCalledWith('private:230');
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Deep in the wallet' } });
+    expect(await screen.findByText('Record deep in the wallet')).toBeVisible();
+    await actionableCheckbox();
+    expect(mocks.wallet.read.get).toHaveBeenCalledWith('private:230');
+    expect(mocks.wallet.read.get).not.toHaveBeenCalledWith('private:229');
+});
+
+it('keeps the first page usable and retries a failed next page', async () => {
+    mocks.wallet.index.LearnCloud.getPage
+        .mockResolvedValueOnce({
+            records: [{ uri: 'private:first', title: 'Available first page' }],
+            hasMore: true,
+            cursor: 'next',
+        })
+        .mockRejectedValueOnce(new Error('Network unavailable'))
+        .mockResolvedValueOnce({
+            records: [{ uri: 'private:second', title: 'Recovered second page' }],
+            hasMore: false,
+        });
+
+    render(<ShareLinkCreate onDismiss={() => {}} />);
+    await screen.findByRole('alert');
+    fireEvent.click(await actionableCheckbox());
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Recovered second page')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(mocks.wallet.index.LearnCloud.getPage).toHaveBeenCalledTimes(3);
+});
+
+it('discards visible and in-flight rows when the active wallet switches', async () => {
+    let resolveOld!: (page: unknown) => void;
+    const oldTail = new Promise(resolve => {
+        resolveOld = resolve;
+    });
+    mocks.wallet.index.LearnCloud.getPage
+        .mockResolvedValueOnce({
+            records: [{ uri: 'private:old', title: 'Previous wallet' }],
+            hasMore: true,
+            cursor: 'old-tail',
+        })
+        .mockReturnValueOnce(oldTail)
+        .mockResolvedValue({
+            records: [{ uri: 'private:new', title: 'New wallet' }],
+            hasMore: false,
+        });
+    const view = render(<ShareLinkCreate onDismiss={() => {}} />);
+    fireEvent.click(await actionableCheckbox());
+    await waitFor(() => expect(mocks.wallet.index.LearnCloud.getPage).toHaveBeenCalledTimes(2));
+
+    mocks.account.switchedDid = 'did:key:other-wallet';
+    view.rerender(<ShareLinkCreate onDismiss={() => {}} />);
+    expect(screen.queryByText('Previous wallet')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+
+    mocks.account.did = mocks.account.switchedDid;
+    view.rerender(<ShareLinkCreate onDismiss={() => {}} />);
+    await act(async () => {
+        resolveOld({
+            records: [{ uri: 'private:late', title: 'Previous wallet late page' }],
+            hasMore: false,
+        });
+    });
+    expect(await screen.findByText('New wallet')).toBeVisible();
+    expect(await actionableCheckbox()).not.toBeChecked();
+    expect(screen.queryByText('Previous wallet late page')).not.toBeInTheDocument();
 });
 
 it('combines category and title filters while preserving selections', async () => {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { useSignInAdapter } from 'learn-card-base';
 import {
     getLogger,
@@ -20,7 +20,6 @@ import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
 
 import { getAuthToken } from 'learn-card-base/helpers/authHelpers';
 
-import { AppCol, AppRow } from 'learn-card-base/ui/layout';
 import WarningIcon from '../svgs/WarningIcon';
 import confirmationStore from 'learn-card-base/stores/confirmationStore';
 import deletingAccountStore from 'learn-card-base/stores/deletingAccountStore';
@@ -34,7 +33,7 @@ const DeleteUserConfirmationPrompt: React.FC<{
     handleLogout: (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => void;
     showFixedFooter?: boolean;
     showCloseButton?: boolean;
-}> = ({ handleCloseModal, handleLogout, showCloseButton = true, showFixedFooter = false }) => {
+}> = ({ handleCloseModal, handleLogout, showCloseButton = true }) => {
     const adapter = useSignInAdapter();
     const { removeAllVCsFromWallet, initWallet } = useWallet();
     const { deleteFirebaseUser } = useFirebase();
@@ -51,13 +50,15 @@ const DeleteUserConfirmationPrompt: React.FC<{
 
     // Synthetic ClassLink placeholder emails are never shown; accounts with no real
     // email or phone confirm by typing a fixed word instead of an empty string.
-    const [phrase, setPhrase] = useState<string>(
-        () =>
-            getContactEmail(currentFirebaseUser?.email) ||
-            currentFirebaseUser?.phone ||
-            getContactEmail(currentUser?.email) ||
-            m['profile.delete.fallbackPhrase']()
-    );
+    const [{ phrase, confirmationKind }] = useState(() => {
+        const authEmail = getContactEmail(currentFirebaseUser?.email);
+        if (authEmail) return { phrase: authEmail, confirmationKind: 'email' } as const;
+        const phone = currentFirebaseUser?.phone;
+        if (phone) return { phrase: phone, confirmationKind: 'phone' } as const;
+        const profileEmail = getContactEmail(currentUser?.email);
+        if (profileEmail) return { phrase: profileEmail, confirmationKind: 'email' } as const;
+        return { phrase: m['profile.delete.fallbackPhrase'](), confirmationKind: 'word' } as const;
+    });
 
     const [confirmationPhrase, setConfirmationPhrase] = useState<string>();
     const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -78,6 +79,10 @@ const DeleteUserConfirmationPrompt: React.FC<{
         };
     }, [authToken, currentUser?.uid]);
 
+    const fieldId = useId();
+    const descriptionId = `${fieldId}-description`;
+    const errorId = `${fieldId}-error`;
+    const hasAlert = Boolean(error || cleanupPending);
     const canDelete = phrase === confirmationPhrase && !isLoading;
 
     const handleDeleteAccount = async (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
@@ -162,75 +167,75 @@ const DeleteUserConfirmationPrompt: React.FC<{
     };
 
     return (
-        <div>
-            <AppRow className="flex flex-col items-center justify-center bg-white text-black w-full pt-6">
-                <AppRow className="flex flex-col items-center justify-center bg-white text-black delete-user-icon-wrap">
-                    <span aria-hidden="true">
-                        <WarningIcon className="h-[48px] w-[48px]" />
-                    </span>
-                </AppRow>
-                <AppRow className="flex flex-col items-center justify-center bg-white text-black">
-                    <h1 className="ion-text-center mt-2 font-bold text-2xl tracking-wider bg-white">
-                        {m['profile.delete.title']()}
-                    </h1>
-                </AppRow>
-            </AppRow>
-            <AppRow className="flex flex-col items-center justify-center bg-white text-black">
-                <p className="ion-text-center mt-2 font-normal text-sm tracking-wider bg-white px-2 delete-user-prompt-text max-w-[400px]">
+        <div className="mx-auto w-full max-w-lg space-y-6 p-5 text-start font-poppins sm:p-8">
+            <div>
+                <span
+                    aria-hidden="true"
+                    className="mb-3 inline-flex size-14 items-center justify-center rounded-full bg-red-50 text-red-700"
+                >
+                    <WarningIcon className="size-8" />
+                </span>
+                <h2 className="text-[26px] leading-tight font-bold text-grayscale-900">
+                    {m['profile.delete.title']()}
+                </h2>
+                <p className="mt-2 text-base leading-relaxed text-grayscale-900">
                     <TransP
                         m={m['profile.delete.warning']}
                         values={{ brand: brandingConfig?.name }}
-                        components={[<b key="w" />]}
                     />
                 </p>
-                <h2
-                    id="delete-account-confirmation-label"
-                    className="ion-text-center text-lg font-semibold text-2x mt-4"
+            </div>
+            <div>
+                <label
+                    htmlFor={fieldId}
+                    className="block text-base font-semibold text-grayscale-900"
                 >
-                    {m['profile.delete.confirmByTyping']()}
-                </h2>
+                    {confirmationKind === 'email'
+                        ? m['profile.delete.confirmEmail']()
+                        : confirmationKind === 'phone'
+                          ? m['profile.delete.confirmPhone']()
+                          : m['profile.delete.confirmWord']()}
+                </label>
                 <p
-                    id="delete-account-confirmation-description"
-                    className="ion-text-center text-base font-bold"
+                    id={descriptionId}
+                    className="mt-1 mb-3 text-sm leading-relaxed text-grayscale-700 wrap-anywhere"
                 >
-                    <span className="text-red-700">{phrase} </span>
-                    <br />
-                    {m['profile.delete.below']()}
+                    <TransP
+                        m={m['profile.delete.typeToConfirm']}
+                        values={{ phrase }}
+                        components={[<bdi key="phrase" />]}
+                    />
                 </p>
-            </AppRow>
-            <AppRow className="flex flex-col items-center justify-center w-full ion-padding mt-3">
                 <input
-                    id="delete-account-confirmation"
+                    id={fieldId}
                     autoCapitalize="on"
-                    className={`w-full bg-grayscale-100 text-grayscale-900 placeholder:text-grayscale-400 rounded-[15px] px-4 py-3 font-medium tracking-widest text-base max-w-[400px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:border-transparent ${
-                        error ? 'login-input-email-error' : ''
-                    }`}
-                    placeholder={phrase}
+                    className="w-full min-w-0 min-h-12 rounded-xl border border-grayscale-200 bg-white px-4 py-3 text-base text-grayscale-900 ring-1 ring-grayscale-200 ring-inset placeholder:text-grayscale-500 placeholder-shown:bg-grayscale-100 focus-visible:outline-2 focus-visible:outline-emerald-701"
+                    placeholder={
+                        confirmationKind === 'email'
+                            ? m['profile.emailAddress']()
+                            : confirmationKind === 'phone'
+                              ? m['profile.phoneNumber']()
+                              : m['profile.delete.confirmationWord']()
+                    }
                     onChange={event => setConfirmationPhrase(event.target.value)}
                     value={confirmationPhrase ?? ''}
                     type="text"
                     autoComplete="off"
-                    aria-invalid={Boolean(error)}
-                    aria-labelledby="delete-account-confirmation-label"
-                    aria-describedby={
-                        error
-                            ? 'delete-account-confirmation-description delete-account-error'
-                            : 'delete-account-confirmation-description'
-                    }
+                    aria-describedby={hasAlert ? `${descriptionId} ${errorId}` : descriptionId}
                 />
-                {(error || cleanupPending) && (
-                    <p
-                        id="delete-account-error"
+                {hasAlert && (
+                    <div
+                        id={errorId}
                         role="alert"
-                        className="text-center login-input-error-msg"
+                        className="mt-3 rounded-xl bg-red-50 p-3 text-sm leading-relaxed text-red-700"
                     >
                         {error === 'recent-login' ? (
                             <>
-                                {m['profile.delete.recentLoginRequired']()}{' '}
+                                <p>{m['profile.delete.recentLoginRequired']()}</p>
                                 <button
                                     type="button"
                                     onClick={handleReAuthenticateRedirect}
-                                    className="text-mv_blue-700 font-bold mt-2"
+                                    className="min-h-11 rounded-sm text-start font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-red-700"
                                 >
                                     {m['profile.delete.reauthenticateHere']()}
                                 </button>
@@ -240,31 +245,42 @@ const DeleteUserConfirmationPrompt: React.FC<{
                         ) : (
                             m['error.generic']()
                         )}
-                    </p>
+                    </div>
                 )}
-            </AppRow>
-            <AppRow className="w-full bg-white">
-                <AppCol
-                    size="12"
-                    className="w-full flex items-center justify-center flex-col pt-2 pb-4"
-                >
+            </div>
+            <div className="grid auto-cols-fr grid-flow-col gap-2.5">
+                {showCloseButton && (
                     <button
                         type="button"
-                        disabled={!canDelete}
-                        onClick={handleDeleteAccount}
-                        aria-busy={isLoading}
-                        className={`text-white w-[90%] font-bold text-lg mb-4 rounded-full max-w-[400px] p-3 ${
-                            canDelete ? 'bg-red-700' : 'bg-grayscale-400'
-                        }`}
+                        onClick={handleCloseModal}
+                        className="min-h-12 min-w-0 rounded-full border border-grayscale-300 px-3 py-3 text-sm font-bold text-grayscale-900 ring-1 ring-grayscale-200 ring-inset wrap-anywhere transition-colors sm:text-base hover:bg-grayscale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-grayscale-900"
                     >
-                        {isLoading
-                            ? m['profile.delete.loading']()
-                            : cleanupPending
-                              ? m['common.tryAgain']()
-                              : m['profile.delete.deleteForever']()}
+                        {m['common.cancel']()}
                     </button>
-                </AppCol>
-            </AppRow>
+                )}
+                <button
+                    type="button"
+                    disabled={!canDelete}
+                    onClick={handleDeleteAccount}
+                    aria-busy={isLoading}
+                    className="inline-flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-full bg-red-700 px-3 py-3 text-sm font-bold text-white wrap-anywhere transition-colors sm:text-base enabled:hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 disabled:cursor-not-allowed disabled:bg-grayscale-300 disabled:text-grayscale-800"
+                >
+                    {isLoading && (
+                        <span
+                            aria-hidden="true"
+                            className="size-4 shrink-0 rounded-full border-2 border-grayscale-300 border-t-grayscale-700 motion-safe:animate-spin"
+                        />
+                    )}
+                    {isLoading
+                        ? m['profile.delete.deleting']()
+                        : cleanupPending
+                          ? m['common.tryAgain']()
+                          : m['profile.delete.action']()}
+                </button>
+                <span role="status" className="sr-only">
+                    {isLoading ? m['profile.delete.deleting']() : null}
+                </span>
+            </div>
         </div>
     );
 };

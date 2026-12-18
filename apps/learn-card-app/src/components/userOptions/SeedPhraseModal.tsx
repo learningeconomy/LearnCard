@@ -1,19 +1,14 @@
 import React, { useState } from 'react';
-import { AppCol, AppRow } from 'learn-card-base/ui/layout';
 import KeyIcon from 'learn-card-base/svgs/KeyIcon';
 import { useModal, useCurrentUser } from 'learn-card-base';
 import CopyStack from '../svgs/CopyStack';
 import { Clipboard } from '@capacitor/clipboard';
 import { ToastTypeEnum, useToast } from 'learn-card-base/hooks/useToast';
 
-import useTheme from '../../theme/hooks/useTheme';
 import * as m from '../../paraglide/messages.js';
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- existing empty props type; replacing it changes the accepted props type
 const SeedPhraseModal: React.FC<{}> = () => {
-    const { colors } = useTheme();
-    const primaryColor = colors?.defaults?.primaryColor;
-
     const [revealed, setRevealed] = useState(false);
     const { newModal, closeModal } = useModal();
     const currentUser = useCurrentUser();
@@ -36,24 +31,24 @@ const SeedPhraseModal: React.FC<{}> = () => {
 
     const handleCopySeedPhrase = () => {
         newModal(
-            <div className="p-[20px]">
-                <h2 className="text-[16px] font-poppins font-medium mb-[10px] text-grayscale-900">
+            <div className="p-5 text-start font-poppins sm:p-6">
+                <h2 className="text-lg font-semibold text-grayscale-900">
                     {m['profile.seed.copyConfirm']()}
                 </h2>
-                <div className="flex justify-end items-end">
+                <div className="mt-5 flex flex-wrap gap-2">
                     <button
                         type="button"
-                        className="text-[#0054E9] font-medium font-poppins leading-[150%] mr-[10px]"
-                        onClick={copySeedPhrase}
-                    >
-                        {m['profile.export.confirm']()}
-                    </button>
-                    <button
-                        type="button"
-                        className="text-[#0054E9] font-medium font-poppins leading-[150%] mr-[10px]"
+                        className="min-h-11 flex-1 rounded-[20px] border border-grayscale-300 px-3 py-2 text-sm font-medium text-grayscale-700 hover:bg-grayscale-50 focus-visible:ring-2 focus-visible:ring-emerald-500"
                         onClick={closeModal}
                     >
                         {m['profile.export.cancel']()}
+                    </button>
+                    <button
+                        type="button"
+                        className="min-h-11 flex-1 rounded-[20px] bg-grayscale-900 px-3 py-2 text-sm font-semibold text-white hover:opacity-90 focus-visible:ring-2 focus-visible:ring-emerald-500"
+                        onClick={copySeedPhrase}
+                    >
+                        {m['profile.export.confirm']()}
                     </button>
                 </div>
             </div>,
@@ -63,13 +58,13 @@ const SeedPhraseModal: React.FC<{}> = () => {
 
     return (
         <section className="h-full pb-[100px]">
-            <div className="flex flex-col p-6 w-full bg-white rounded-[30px]">
-                <h1 id="seed-phrase-label" className="flex text-[16px] font-semibold">
+            <div className="flex w-full flex-col rounded-[20px] bg-white p-5 text-start font-poppins sm:p-6">
+                <h1 id="seed-phrase-label" className="text-xl font-semibold text-grayscale-900">
                     {m['profile.seed.yourSeedPhrase']()}
                 </h1>
-                <AppRow className="flex items-center justify-center w-full bg-grayscale-100 mt-4 mb-4 rounded-[15px]">
-                    <AppCol className="w-full flex items-center justify-between px-4 py-3 rounded-2xl">
-                        <div className="w-[90%] flex justify-start items-center text-left">
+                <div className="flex items-center justify-center w-full bg-grayscale-100 mt-4 mb-4 rounded-[15px]">
+                    <div className="w-full flex items-center justify-between px-4 py-3 rounded-2xl">
+                        <div className="flex min-w-0 flex-1 items-center text-start">
                             <textarea
                                 className="flex items-center w-full resize-none bg-grayscale-100 rounded-[10px] px-[10px] text-[15px] text-grayscale-900 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500"
                                 value={
@@ -85,16 +80,16 @@ const SeedPhraseModal: React.FC<{}> = () => {
                             type="button"
                             onClick={handleCopySeedPhrase}
                             aria-label={m['recovery.copyToClipboard']()}
-                            className="w-[10%] flex items-center justify-end"
+                            className="ms-2 flex size-11 shrink-0 items-center justify-center rounded-[20px] focus-visible:ring-2 focus-visible:ring-emerald-500"
                         >
                             <span aria-hidden="true">
                                 <CopyStack className="w-[32px] h-[32px] text-grayscale-900" />
                             </span>
                         </button>
-                    </AppCol>
-                </AppRow>
+                    </div>
+                </div>
                 <a
-                    className={`text-center mt-[5px] line-clamp-1 text-${primaryColor} text-[14px] font-semibold`}
+                    className="mt-1 self-start text-sm font-semibold text-grayscale-900 underline underline-offset-2"
                     target="_blank"
                     rel="noreferrer"
                     href="https://docs.learncard.com/core-concepts/identities-and-keys/seed-phrases#the-critical-importance-of-securing-your-seed"
@@ -107,7 +102,7 @@ const SeedPhraseModal: React.FC<{}> = () => {
                 <button
                     type="button"
                     onClick={() => setRevealed(prev => !prev)}
-                    className="flex items-center justify-center bg-indigo-500 text-white text-lg font-notoSans py-2 rounded-[20px] font-semibold w-full h-full disabled:opacity-50"
+                    className="flex items-center justify-center min-h-11 w-full rounded-[20px] bg-grayscale-900 py-2 text-sm font-semibold text-white focus-visible:ring-2 focus-visible:ring-emerald-500"
                 >
                     <span aria-hidden="true">
                         <KeyIcon className="w-[20px] mr-[5px]" />
@@ -117,7 +112,7 @@ const SeedPhraseModal: React.FC<{}> = () => {
                 <button
                     type="button"
                     onClick={closeModal}
-                    className="bg-white text-grayscale-900 text-lg font-notoSans py-2 rounded-[20px] w-full h-full shadow-bottom mt-[10px]"
+                    className="mt-2 min-h-11 w-full rounded-[20px] bg-white py-2 text-sm font-semibold text-grayscale-900 shadow-bottom focus-visible:ring-2 focus-visible:ring-emerald-500"
                 >
                     {m['profile.close']()}
                 </button>
