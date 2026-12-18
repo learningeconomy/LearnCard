@@ -13,6 +13,7 @@ import type {
     GrantSource,
     GrantStatus,
     AuditEventType,
+    ContractGrantDuration,
     DisclosedEntry,
     InitiatorRole,
     Provenance,
@@ -64,6 +65,11 @@ export type StoredGrant = {
     source: GrantSource;
     /** LC-2423: writes become active entries only when true. Grants stored before it read as false. */
     canWrite: boolean;
+    /**
+     * LC-2462: the contract grant's picked duration, carried by re-issues. Null or absent:
+     * a direct grant, or one stored before the pick was kept (nothing backfills it).
+     */
+    duration?: ContractGrantDuration | null;
 };
 
 export type StoredEvent = {
@@ -260,4 +266,26 @@ export interface HcpV1Store {
     revokeRefreshFamily(familyId: string, reason: string, at: string): Promise<number>;
     /** Revokes every non-revoked token bound to a grant. Returns how many changed. */
     revokeRefreshTokensForGrant(grantId: string, reason: string, at: string): Promise<number>;
+
+    /**
+     * LC-2462: changes how long an active grant lasts, in place (same grantId, so an OAuth
+     * host's tokens keep working): sets `change` and records `event`, then gives each
+     * active refresh token bound to the grant the limits `limits(token)` returns. One
+     * transaction. Returns false, changing nothing, when the grant is not active.
+     */
+    setGrantDuration(
+        grantId: string,
+        change: Pick<StoredGrant, 'grantType' | 'expiresAt' | 'duration'>,
+        event: StoredEvent,
+        limits: (
+            token: StoredRefreshToken
+        ) => Pick<StoredRefreshToken, 'idleExpiresAt' | 'absoluteExpiresAt'>,
+        /**
+         * When the grant's access ends as it stands (its own end, pulled in by the
+         * contract's duration or expiry, or the linked consent's end), or null if it
+         * has none. The write reads now once it holds the grant, so a deadline that
+         * passes while the write waits still refuses it.
+         */
+        deadline: { notAfter: string | null; now: () => Date }
+    ): Promise<boolean>;
 }

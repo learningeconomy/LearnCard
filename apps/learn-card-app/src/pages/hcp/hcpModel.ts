@@ -162,6 +162,13 @@ export const READ_DENIED_EVENT = 'https://learncard.com/hcp/v1/events/read-denie
 /** LC-2423: the person accepted an app's suggestion (hcp/v1/schemas.ts SUGGESTION_ACCEPTED_EVENT). */
 export const SUGGESTION_ACCEPTED_EVENT = 'https://learncard.com/hcp/v1/events/suggestion-accepted';
 
+/** LC-2462: the person changed how long an OAuth app's grant lasts (hcp/v1/schemas.ts). */
+export const GRANT_DURATION_CHANGED_EVENT =
+    'https://learncard.com/hcp/v1/events/grant-duration-changed';
+
+/** LC-2464: a refresh token was reused, so the sign-in it belonged to was stopped (hcp/v1/schemas.ts). */
+export const REFRESH_REUSE_EVENT = 'https://learncard.com/hcp/v1/events/refresh-token-reuse';
+
 const stringList = (value: unknown): string[] =>
     Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
@@ -218,6 +225,10 @@ export const activitySentence = (event: HcpEvent, names: ReadonlyMap<string, str
                 : m['hcp.activity.youStopped']({ app });
         case 'grant.expired':
             return m['hcp.activity.ended']({ app });
+        case GRANT_DURATION_CHANGED_EVENT:
+            return m['hcp.activity.durationChanged']({ app });
+        case REFRESH_REUSE_EVENT:
+            return m['hcp.activity.refreshReused']({ app });
         default: {
             const _exhaustive: never = event.eventType;
             return _exhaustive;

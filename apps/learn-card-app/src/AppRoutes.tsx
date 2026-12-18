@@ -46,6 +46,7 @@ const LearningHistoryPage = lazyWithRetry(
 const WorkHistoryPage = lazyWithRetry(() => import('./pages/workhistory/WorkHistoryPage'));
 import DelayedFallback from './components/generic/DelayedFallback';
 import RouteTransitionLoader from './components/generic/RouteTransitionLoader';
+import { APP_DETAIL_ROUTE } from './pages/privacy-settings/app-detail/appDetailRoute';
 
 const CurrenciesPage = lazyWithRetry(() => import('./pages/currencies/CurrenciesPage'));
 const CredentialStorage = lazyWithRetry(
@@ -65,6 +66,9 @@ const HcpPage = lazyWithRetry(() => import('./pages/hcp/HcpPage'));
 const YourInfoPage = lazyWithRetry(() => import('./pages/hcp/your-info/YourInfoPage'));
 const HcpConnectPage = lazyWithRetry(() => import('./pages/hcp/HcpConnectPage'));
 const ConnectAppPage = lazyWithRetry(() => import('./pages/hcp/ConnectAppPage'));
+const AppDetailPage = lazyWithRetry(
+    () => import('./pages/privacy-settings/app-detail/AppDetailPage')
+);
 const PrivacySettingsPage = lazyWithRetry(
     () => import('./pages/privacy-settings/PrivacySettingsPage')
 );
@@ -241,6 +245,7 @@ const PrivateRoute = ({
                           ? '/login?redirectTo=%2Faccount%2Fsecure'
                           : path === '/hcp' ||
                               path === '/hcp/connect' ||
+                              path === APP_DETAIL_ROUTE ||
                               path === '/privacy-and-data/my-info' ||
                               path === '/connect-app' ||
                               path === '/recognition/connect'
@@ -535,6 +540,13 @@ export const Routes: React.FC = () => {
                                     path="/privacy-and-data"
                                     component={PrivacySettingsPage}
                                 />
+                            }
+                        />
+                        {/* LC-2462: one connected app's detail page (replaces the modal). */}
+                        <Route
+                            path={APP_DETAIL_ROUTE}
+                            element={
+                                <PrivateRoute path={APP_DETAIL_ROUTE} component={AppDetailPage} />
                             }
                         />
                         {hcpEnabled && (

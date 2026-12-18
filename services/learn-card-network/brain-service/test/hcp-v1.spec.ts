@@ -954,6 +954,7 @@ describe('HCP v1 router (hcp.v1.*)', () => {
             '/hcp/v1/export',
             '/hcp/v1/grants',
             '/hcp/v1/grants/{grantId}',
+            '/hcp/v1/grants/{grantId}/duration',
             '/hcp/v1/meta',
             '/hcp/v1/oauth/approve',
             '/hcp/v1/oauth/approve-from-terms',

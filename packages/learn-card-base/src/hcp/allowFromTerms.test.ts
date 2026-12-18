@@ -82,6 +82,24 @@ describe('allowHcpFromTerms', () => {
         );
     });
 
+    it('names the grant a pick replaces, so the brain can refuse a stopped one (LC-2462)', async () => {
+        const { wallet: w, hcp } = wallet([live({ categories: ['health_context'] })]);
+        await allowHcpFromTerms(w, {
+            contractUri: CONTRACT,
+            client: AGENT_A,
+            duration: '24h',
+            replaces: 'g1',
+        });
+        expect(hcp.grants.create.mutate).toHaveBeenCalledOnce();
+        expect(hcp.grants.create.mutate).toHaveBeenCalledWith(
+            expect.objectContaining({ client: { id: AGENT_A }, duration: '24h', replaces: 'g1' })
+        );
+        await expect(
+            allowHcpFromTerms(w, { contractUri: CONTRACT, duration: '24h', replaces: 'g1' })
+        ).rejects.toThrow(/needs the app/);
+        expect(hcp.grants.create.mutate).toHaveBeenCalledOnce();
+    });
+
     it('grants only the agent a link picked', async () => {
         const { wallet: w, hcp } = wallet([live({ categories: ['health_context'] })]);
         expect(await allowHcpFromTerms(w, { contractUri: CONTRACT, client: AGENT_B })).toEqual({
