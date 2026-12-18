@@ -53,16 +53,19 @@ describe('transcript delivery reconciler', () => {
         mocks.count.mockResolvedValue({
             count: 3,
             oldestDeliveredAt: new Date(now.getTime() - 42 * 60_000 - 5_000),
+            newestDeliveredAt: new Date(now.getTime() - 20 * 60_000),
         });
 
         await expect(runTranscriptDeliveryReconciler(now)).resolves.toEqual({
             unclaimed: 3,
+            newlyUnclaimed: true,
             oldestAgeMinutes: 42,
         });
 
         expect(warn).toHaveBeenCalledExactlyOnceWith('transcripts.delivery.unclaimed', {
             count: 3,
             oldestAgeMinutes: 42,
+            newlyUnclaimed: true,
         });
         expect(mocks.setExtras).toHaveBeenCalledExactlyOnceWith({ count: 3, oldestAgeMinutes: 42 });
         expect(mocks.captureMessage).toHaveBeenCalledExactlyOnceWith(
@@ -70,5 +73,27 @@ describe('transcript delivery reconciler', () => {
             'warning'
         );
         expect(mocks.clearBreadcrumbs).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps logging but does not re-alert when no delivery is newly unclaimed', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        mocks.count.mockResolvedValue({
+            count: 1,
+            oldestDeliveredAt: new Date(now.getTime() - 3 * 60 * 60_000),
+            newestDeliveredAt: new Date(now.getTime() - 3 * 60 * 60_000),
+        });
+
+        await expect(runTranscriptDeliveryReconciler(now)).resolves.toEqual({
+            unclaimed: 1,
+            newlyUnclaimed: false,
+            oldestAgeMinutes: 180,
+        });
+
+        expect(warn).toHaveBeenCalledExactlyOnceWith('transcripts.delivery.unclaimed', {
+            count: 1,
+            oldestAgeMinutes: 180,
+            newlyUnclaimed: false,
+        });
+        expect(mocks.captureMessage).not.toHaveBeenCalled();
     });
 });

@@ -180,26 +180,33 @@ export const linkTranscriptRequestDelivery = async (
 
 /**
  * How many linked deliveries were not acknowledged as received by `deliveredBefore`, and
- * when the oldest of them was delivered. Reads no student data.
+ * when the oldest and newest of them were delivered. Reads no student data.
  */
 export const countUnclaimedTranscriptDeliveries = async (
     deliveredBefore: Date
-): Promise<{ count: number; oldestDeliveredAt?: Date }> => {
+): Promise<{ count: number; oldestDeliveredAt?: Date; newestDeliveredAt?: Date }> => {
     const filter: Filter<MongoTranscriptRequestType> = {
         deliveredAt: { $lte: deliveredBefore },
         receivedAt: { $exists: false },
         status: 'requested',
     };
     const collection = getTranscriptRequestsCollection();
-    const [count, oldest] = await Promise.all([
-        collection.countDocuments(filter),
+    const edge = (direction: 1 | -1) =>
         collection
             .find(filter, { projection: { _id: 0, deliveredAt: 1 } })
-            .sort({ deliveredAt: 1 })
+            .sort({ deliveredAt: direction })
             .limit(1)
-            .next(),
+            .next();
+    const [count, oldest, newest] = await Promise.all([
+        collection.countDocuments(filter),
+        edge(1),
+        edge(-1),
     ]);
-    return { count, ...(oldest?.deliveredAt ? { oldestDeliveredAt: oldest.deliveredAt } : {}) };
+    return {
+        count,
+        ...(oldest?.deliveredAt ? { oldestDeliveredAt: oldest.deliveredAt } : {}),
+        ...(newest?.deliveredAt ? { newestDeliveredAt: newest.deliveredAt } : {}),
+    };
 };
 
 export const updateTranscriptRequest = async (

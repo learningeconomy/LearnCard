@@ -35,9 +35,9 @@ const issuer = {
 const requestedAt = new Date('2026-06-01T12:00:00.000Z');
 const credentialUri = `lc:network:${network}/trpc:credential:transcript-1`;
 
-const caller = (did = networkDid, authorizedDid = true) =>
+const caller = (did = networkDid, authorizedDid = true, isHolderVerified = true) =>
     notificationsRouter.createCaller({
-        user: { did, isChallengeValid: true, authorizedDid, isHolderVerified: true },
+        user: { did, isChallengeValid: true, authorizedDid, isHolderVerified },
         domain: network,
         tenant: { id: 'learncard', emailBranding: {}, resolvedVia: 'default' },
     } as never);
@@ -211,6 +211,20 @@ describe('linking a transcript delivery to its request on ingest', () => {
         expect((await stored())?.deliveredAt).toBeUndefined();
     });
 
+    it('ignores a caller that did not sign as the network root', async () => {
+        await insertRequest();
+        await expect(caller(networkDid, true, false).sendNotification(delivery())).resolves.toBe(
+            true
+        );
+        expect((await stored())?.deliveredCredentialUri).toBeUndefined();
+    });
+
+    it('ignores a delivery without the network sent time', async () => {
+        await insertRequest();
+        await caller().sendNotification(delivery({ sent: undefined }));
+        expect((await stored())?.deliveredCredentialUri).toBeUndefined();
+    });
+
     it('ignores a delivery that names more than one credential', async () => {
         await insertRequest();
         await caller().sendNotification(
@@ -263,6 +277,7 @@ describe('unclaimed delivery count', () => {
         expect(await countUnclaimedTranscriptDeliveries(cutoff)).toEqual({
             count: 2,
             oldestDeliveredAt: new Date(requestedAt.getTime() + 30_000),
+            newestDeliveredAt: new Date(requestedAt.getTime() + 60_000),
         });
         expect(await countUnclaimedTranscriptDeliveries(requestedAt)).toEqual({ count: 0 });
     });
