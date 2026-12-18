@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TRPCError } from '@trpc/server';
 import { IssueInboxCredentialBatchValidator, InboxBatchStatusValidator } from '@learncard/types';
+import { bindReplayContext, REPLAY_HASH_SCOPE } from '@accesslayer/inbox-batch/operation';
 import type { Context } from '@routes';
 import type { ProfileType } from 'types/profile';
 
@@ -10,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     finish: vi.fn(),
     checkpoint: vi.fn(),
     read: vi.fn(),
+    readBatchReplay: vi.fn(),
     profile: vi.fn(),
     resolve: vi.fn(),
     issue: vi.fn(),
@@ -30,6 +32,8 @@ vi.mock('@accesslayer/inbox-batch/store', () => ({
     // These jobs are batch jobs: no newer job of a keyed single request exists.
     hasNewerBatchJob: async () => false,
     closeBatchRequest: async () => true,
+    readBatchReplay: mocks.readBatchReplay,
+    readOutstandingBatchItems: async () => [],
 }));
 vi.mock('@accesslayer/profile/read', () => ({ getProfileByProfileId: mocks.profile }));
 vi.mock('./inbox.helpers', () => ({
@@ -47,7 +51,56 @@ vi.mock('./inbox-encryption.helpers', () => ({
     encryptInboxCredential: async (value: string) => value,
     decryptInboxCredential: async (value: string) => value,
 }));
-import { submitInboxBatch, processInboxQueueMessage, getInboxBatch } from './inbox-queue.helpers';
+import { inboxItemRequestHash } from './inbox-batch.helpers';
+import {
+    submitInboxBatch,
+    processInboxQueueMessage,
+    getInboxBatch,
+    issueKeyedInboxCredential,
+} from './inbox-queue.helpers';
+
+describe('keyed inbox admission', () => {
+    const profile = { profileId: 'issuer', did: 'did:example:issuer' } as ProfileType;
+    const ctx = { domain: 'example.test' } as Context;
+    const input = {
+        recipient: { type: 'email' as const, value: 'recipient@example.test' },
+        idempotencyKey: 'recognition-proposal',
+        templateUri: 'template',
+    };
+
+    beforeEach(() => vi.resetAllMocks());
+
+    it('returns an existing durable receipt without charging the limit or submitting a job', async () => {
+        const receipt = { issuanceId: 'original', status: 'PENDING', recipient: input.recipient };
+        mocks.readBatchReplay.mockResolvedValue(
+            JSON.stringify({
+                ...receipt,
+                success: true,
+                index: 0,
+                requestHash: bindReplayContext(inboxItemRequestHash(input), ctx),
+                hashScope: REPLAY_HASH_SCOPE,
+            })
+        );
+        const takeQuota = vi.fn().mockRejectedValue(new TRPCError({ code: 'TOO_MANY_REQUESTS' }));
+
+        await expect(
+            issueKeyedInboxCredential(profile, input, ctx, undefined, takeQuota)
+        ).resolves.toEqual(receipt);
+        expect(takeQuota).not.toHaveBeenCalled();
+        expect(mocks.create).not.toHaveBeenCalled();
+    });
+
+    it('requires quota before admitting a new job', async () => {
+        mocks.readBatchReplay.mockResolvedValue(null);
+        const takeQuota = vi.fn().mockRejectedValue(new TRPCError({ code: 'TOO_MANY_REQUESTS' }));
+
+        await expect(
+            issueKeyedInboxCredential(profile, input, ctx, undefined, takeQuota)
+        ).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
+        expect(takeQuota).toHaveBeenCalledOnce();
+        expect(mocks.create).not.toHaveBeenCalled();
+    });
+});
 
 describe('refresh through submission, queue processing and polling', () => {
     const profile = { profileId: 'issuer', did: 'did:example:issuer' } as ProfileType;
@@ -223,6 +276,39 @@ describe('batch request identity', () => {
         const payload = JSON.parse(mocks.create.mock.lastCall![0].payload);
         expect(payload.scope).toBe('inbox:write credentials:write');
         expect(payload.batch.configuration.refresh).toBe(true);
+    });
+
+    it('stores guarded jobs in a worker-specific payload and rejects a replaced issuer', async () => {
+        const profile = { profileId: 'issuer', did: 'did:example:issuer' } as ProfileType;
+        const ctx = { domain: 'example.test' } as Context;
+        const batch = IssueInboxCredentialBatchValidator.parse({
+            items: [
+                { recipient: { type: 'email', value: 'a@example.test' }, templateUri: 'template' },
+            ],
+        });
+        const binding = {
+            senderDid: profile.did,
+            recipientEmail: 'a@example.test',
+            recipient: { type: 'claimEmail' as const },
+        };
+        await submitInboxBatch(profile, batch, ctx, undefined, undefined, binding);
+        const payload = mocks.create.mock.lastCall![0].payload;
+        expect(JSON.parse(payload)).toMatchObject({ personalEmail: { batch, binding } });
+        expect(JSON.parse(payload)).not.toHaveProperty('batch');
+        const job = { id: 'batch-id', issuer: profile.profileId, createdAt: Date.now(), payload };
+        const item = { id: 'queued-item', index: 0, replayKey: 'personal-email', duplicate: false };
+        mocks.claim.mockResolvedValue({ job, item });
+        mocks.profile.mockResolvedValue({ ...profile, did: 'did:example:replacement' });
+        mocks.finish.mockClear();
+        mocks.issue.mockClear();
+
+        await processInboxQueueMessage(JSON.stringify({ itemId: 'queued-item' }));
+
+        expect(mocks.finish.mock.lastCall?.[2]).toMatchObject({
+            success: false,
+            error: { code: 'FORBIDDEN' },
+        });
+        expect(mocks.issue).not.toHaveBeenCalled();
     });
 
     it('ignores tenant resolution and branding changes, but keeps tenant ID and domain in the hash', async () => {

@@ -69,7 +69,7 @@ const designGrant = {
     scope: 'recognition:session:design:learner:2',
     challenge: RECOGNITION_SESSION_DESIGN_GRANT_PREFIX + designGrantId,
 };
-const learner = { profileId: 'learner', did: 'did:key:learner' };
+const learner = { profileId: 'learner', did: 'did:key:z6MkAbc123' };
 const unrelatedLearner = { profileId: 'another-learner', did: 'did:key:another-learner' };
 const organization = {
     profileId: 'organization',
@@ -142,6 +142,7 @@ describe('pilot session badge consent', () => {
         expect(consent).toEqual({
             clientName: 'ChatGPT',
             actorProfileId: learner.profileId,
+            personalSendAvailable: true,
             organizations: [],
             sessionAward: {
                 enrollmentId: expect.stringMatching(/^[a-f0-9]{64}$/u),

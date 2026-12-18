@@ -19,6 +19,8 @@ on:
             - 'scripts/verify-web-sqlite-build.mjs'
             - 'scripts/verify-web-sqlite-build.test.mjs'
             - 'scripts/summarize-verification*.mjs'
+            - 'scripts/verification-build-failure*.mjs'
+            - 'scripts/unknown-message-diagnostics*.mjs'
             - 'scripts/verification-runner-storage.sh'
             - '.github/tests/test-verification-runner-storage.test.sh'
             - 'scripts/report-verification-preflight*.mjs'
@@ -30,6 +32,11 @@ on:
             - '.nvmrc'
     workflow_dispatch:
         inputs:
+            message_navigation_runs:
+                description: 'Serial navigation attempts for intermittent-failure investigation'
+                type: choice
+                options: ['1', '3', '5']
+                default: '1'
             use_docker_cache:
                 description: 'Experiment with Docker dependency caching (no measured speedup yet)'
                 type: boolean
@@ -126,7 +133,7 @@ jobs:
             - name: Check sanitized timing summaries
               run: |
                   bash .github/tests/test-verification-runner-storage.test.sh
-                  node --test scripts/summarize-verification.test.mjs scripts/verification-shards.test.mjs scripts/report-verification-preflight.test.mjs
+                  node --test scripts/summarize-verification.test.mjs scripts/verification-build-failure.test.mjs scripts/unknown-message-diagnostics.test.mjs scripts/verification-shards.test.mjs scripts/report-verification-preflight.test.mjs
                   node scripts/verification-shards.mjs check
                   python3 -B -m unittest discover -s scripts -p test_profile_verification_traces.py
 
@@ -298,8 +305,16 @@ jobs:
             - name: Verify message navigation on the owned stack
               id: navigation
               if: ${{ matrix.shard == '1' }}
+              env:
+                  MESSAGE_NAVIGATION_RUNS: ${{ inputs.message_navigation_runs || '1' }}
               run: |
-                  bun run --cwd apps/learn-card-app lc verify script "$GITHUB_WORKSPACE/packages/learn-card-base/src/in-app-messages/examples/verify-navigation.mjs" --dir "$STACK_DIR" --video > "$PRIVATE_LOG_DIR/message-navigation.log" 2>&1
+                  case "$MESSAGE_NAVIGATION_RUNS" in
+                    1|3|5) ;;
+                    *) echo 'Invalid navigation attempt count'; exit 1 ;;
+                  esac
+                  for ((attempt = 1; attempt <= MESSAGE_NAVIGATION_RUNS; attempt++)); do
+                    bun run --cwd apps/learn-card-app lc verify script "$GITHUB_WORKSPACE/packages/learn-card-base/src/in-app-messages/examples/verify-navigation.mjs" --dir "$STACK_DIR" --video > "$PRIVATE_LOG_DIR/message-navigation-$attempt.log" 2>&1
+                  done
 
             - name: Run assigned serial catalog on the owned stack
               id: catalog

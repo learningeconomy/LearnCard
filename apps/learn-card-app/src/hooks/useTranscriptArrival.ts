@@ -16,6 +16,7 @@ import {
 import type { BespokeLearnCard } from 'learn-card-base/types/learn-card';
 import { useAnalytics, AnalyticsEvents } from '@analytics';
 import { storeTranscriptReceipt } from './transcriptReceipt';
+import { completeCredentialNotification } from './completeCredentialNotification';
 
 import {
     claimTranscriptOnce,
@@ -35,12 +36,15 @@ export const MAX_POLL_MS = 60_000;
  */
 export const POLL_WINDOW_MS = 30 * 60_000;
 /**
- * Clock-skew allowance for the issuance-time check. `requestedAt` is the lca-api
- * server's millisecond timestamp, while issuers often sign `validFrom` at whole-second
- * precision on their own clock (and the device clock drives the "not valid yet"
- * verification check), so the comparison tolerates this much disagreement.
+ * Clock-skew allowance for the delivery-time check. `requestedAt` comes from the lca-api
+ * server and a credential's `sent` time from the network server; both run on synced
+ * server clocks, so a few minutes covers any disagreement between them.
  */
-export const ISSUANCE_SKEW_MS = 5 * 60_000;
+export const DELIVERY_SKEW_MS = 5 * 60_000;
+/**
+ * The verifier's error for a credential whose `validFrom` (or `issuanceDate`) is still in
+ * the future. On its own it does not stop a requested transcript from matching.
+ */
 const NOT_VALID_YET_ERROR = 'expiration error: Credential is not valid yet';
 
 /** Restoring an accepted transcript's wallet entry failed; retried with backoff. */
@@ -56,9 +60,8 @@ export type TranscriptRequestStatus = 'requested' | 'none_yet' | 'failed' | unde
 /**
  * `match` — the credential is the requested transcript.
  * `reject` — it definitively is not (safe to never re-read it for this request).
- * `retry` — the decision depends on a transient condition (verification threw, or the
- * credential only fails as "not valid yet" within `ISSUANCE_SKEW_MS`), so it must be
- * evaluated again later.
+ * `retry` — the decision depends on a transient condition (verification threw), so it
+ * must be evaluated again later.
  */
 export type TranscriptCandidateResult = 'match' | 'reject' | 'retry';
 
@@ -154,9 +157,30 @@ export type EvaluateTranscriptCandidateParams = {
     expectedIssuerDid: string;
     userDid: string;
     requestedAt: string;
+    /**
+     * When the network recorded the delivery: `sent` on the incoming/received credential
+     * record, or on the notification. Set by the network server, never by the issuer.
+     */
+    sentAt: string | undefined;
     /** The active request; when the issuer echoed a request ID it must equal this. */
     expectedRequestId?: string;
     wallet: BespokeLearnCard;
+};
+
+/**
+ * Whether the network delivered the credential after the request (allowing
+ * `DELIVERY_SKEW_MS` of server clock disagreement). The credential's own dates are not
+ * used: `validFrom` only says when it becomes valid, and an issuer may re-send a CLR it
+ * signed earlier when the record has not changed, so neither says it answers this request.
+ */
+export const isDeliveredAfterRequest = (
+    sentAt: string | undefined,
+    requestedAt: string
+): boolean => {
+    const sentMs = sentAt ? new Date(sentAt).getTime() : NaN;
+    const requestedMs = new Date(requestedAt).getTime();
+    if (Number.isNaN(sentMs) || Number.isNaN(requestedMs)) return false;
+    return sentMs >= requestedMs - DELIVERY_SKEW_MS;
 };
 
 /**
@@ -164,8 +188,10 @@ export type EvaluateTranscriptCandidateParams = {
  * transcript a student asked for. The sender profile check is mandatory (network sends
  * are authenticated, so it cannot be spoofed); the credential's own `issuer` must
  * also be the expected issuer — in addition to, never instead of, the sender check.
+ * It must have been delivered after the request (by the network's own `sent` time).
  * Verification runs last; failing it is a non-match and the credential is left for
- * manual review, never shown or saved as if it were valid.
+ * manual review. The one exception is a start date that is still in the future, which
+ * does not stop a match.
  */
 export const evaluateTranscriptCandidate = async ({
     vc,
@@ -174,6 +200,7 @@ export const evaluateTranscriptCandidate = async ({
     expectedIssuerDid,
     userDid,
     requestedAt,
+    sentAt,
     expectedRequestId,
     wallet,
 }: EvaluateTranscriptCandidateParams): Promise<TranscriptCandidateResult> => {
@@ -187,14 +214,7 @@ export const evaluateTranscriptCandidate = async ({
         : vc.credentialSubject;
     if (subject?.id !== userDid) return 'reject';
 
-    const issuedAt = vc.validFrom ?? vc.issuanceDate;
-    const issuedAtMs = issuedAt ? new Date(issuedAt).getTime() : NaN;
-    if (
-        Number.isNaN(issuedAtMs) ||
-        issuedAtMs < new Date(requestedAt).getTime() - ISSUANCE_SKEW_MS
-    ) {
-        return 'reject';
-    }
+    if (!isDeliveredAfterRequest(sentAt, requestedAt)) return 'reject';
 
     const echoedRequestIds = getEchoedRequestIds(vc);
     if (
@@ -208,17 +228,11 @@ export const evaluateTranscriptCandidate = async ({
     try {
         const verification = await wallet.invoke.verifyCredential(vc);
         const problems = [...(verification?.warnings ?? []), ...(verification?.errors ?? [])];
-        if (problems.length > 0) {
-            // The device clock is slightly behind the issuer's: the credential becomes
-            // valid shortly, so decide again later instead of rejecting it for good.
-            const becomesValidSoon =
-                vc.validFrom !== undefined &&
-                new Date(vc.validFrom).getTime() - Date.now() <= ISSUANCE_SKEW_MS;
-            if (becomesValidSoon && problems.every(problem => problem === NOT_VALID_YET_ERROR)) {
-                return 'retry';
-            }
-            return 'reject';
-        }
+        // A start date in the future is still the transcript the student asked for: some
+        // issuers set `validFrom` from term or course dates, and a device clock can run a
+        // little behind. Every other check above still applies, and any other verification
+        // problem (proof, status, schema, expiry) is still a non-match.
+        if (problems.some(problem => problem !== NOT_VALID_YET_ERROR)) return 'reject';
     } catch (error) {
         log.warn('transcript-arrival.verify.failed', error);
         return 'retry';
@@ -442,6 +456,7 @@ export const useTranscriptArrival = ({
                         expectedIssuerDid: issuerDid,
                         userDid,
                         requestedAt,
+                        sentAt: credInfo.sent,
                         expectedRequestId: requestId,
                         wallet,
                     });
@@ -475,6 +490,13 @@ export const useTranscriptArrival = ({
                     pendingMarkRef.current = requestId;
                     persistPending(true);
                     await markReceived();
+                    // The claim's own notification update misses a notification that is
+                    // not stored yet (auto-accept often wins that race); retry it here.
+                    void completeCredentialNotification({
+                        wallet,
+                        uri: credInfo.uri,
+                        queryClient,
+                    });
                     break;
                 } catch (error) {
                     log.error('transcript-arrival.check.failed', error);
@@ -490,13 +512,12 @@ export const useTranscriptArrival = ({
             if (hasAcceptedRef.current || isTranscriptClaimStarted(requestId)) return;
             try {
                 const received = await wallet.invoke.getReceivedCredentials(issuerProfileId);
-                const earliestSentAt = new Date(requestedAt).getTime() - ISSUANCE_SKEW_MS;
                 for (const credInfo of received ?? []) {
                     if (hasAcceptedRef.current || isTranscriptClaimStarted(requestId)) break;
                     if (rejected.has(credInfo.uri)) continue;
                     if (
                         credInfo.from !== issuerProfileId ||
-                        new Date(credInfo.sent).getTime() < earliestSentAt
+                        !isDeliveredAfterRequest(credInfo.sent, requestedAt)
                     ) {
                         rejected.add(credInfo.uri);
                         continue;
@@ -512,6 +533,7 @@ export const useTranscriptArrival = ({
                         expectedIssuerDid: issuerDid,
                         userDid,
                         requestedAt,
+                        sentAt: credInfo.sent,
                         expectedRequestId: requestId,
                         wallet,
                     });
@@ -541,6 +563,11 @@ export const useTranscriptArrival = ({
                     pendingMarkRef.current = requestId;
                     persistPending(true);
                     await markReceived();
+                    void completeCredentialNotification({
+                        wallet,
+                        uri: credInfo.uri,
+                        queryClient,
+                    });
                     break;
                 }
             } catch (error) {

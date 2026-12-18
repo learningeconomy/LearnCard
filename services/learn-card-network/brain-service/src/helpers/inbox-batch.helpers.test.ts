@@ -538,6 +538,38 @@ describe('inbox batch worker processing', () => {
         }
     );
 
+    it.each([false, true])(
+        'omits bound personal email claim links even when the delivery checkpoint failed: %s',
+        async missingCheckpoint => {
+            mocks.skipCheckpoint = missingCheckpoint;
+            const request = item();
+            const result = await issueInboxBatch(
+                profile,
+                { items: [{ ...request, idempotencyKey: 'bound-badge' }] },
+                ctx,
+                {
+                    cache: mocks,
+                    beforeIssue: mocks.beforeIssue,
+                    personalEmailBinding: {
+                        senderDid: credential.issuer,
+                        recipientEmail: request.recipient.value,
+                        recipient: { type: 'claimEmail' },
+                    },
+                }
+            );
+
+            expect(result.results[0]).toMatchObject({
+                success: !missingCheckpoint,
+                issuanceId: request.recipient.value,
+            });
+            expect(JSON.stringify(result)).not.toContain('claimUrl');
+            if (!missingCheckpoint) {
+                expect(mocks.compareAndSet).toHaveBeenCalledOnce();
+                expect(mocks.compareAndSet.mock.calls[0]?.[2]).not.toContain('claimUrl');
+            }
+        }
+    );
+
     it('preserves preparation errors when releasing a reservation throws', async () => {
         mocks.resolve.mockRejectedValueOnce(
             new TRPCError({ code: 'NOT_FOUND', message: 'Missing template' })

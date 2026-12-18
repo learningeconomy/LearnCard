@@ -14,7 +14,7 @@ import {
 } from '@learncard/types';
 import type { Context } from '@routes';
 import type { ProfileType } from 'types/profile';
-import type { BatchReplayStore } from 'types/inbox-batch';
+import type { BatchReplayStore, PersonalEmailInboxBinding } from 'types/inbox-batch';
 import { issueToInbox, resolveInboxCredentialInput } from './inbox.helpers';
 import { assertInboxRefreshEnabled, inboxRefreshRequestDigest } from './inbox-refresh.helpers';
 import {
@@ -114,7 +114,10 @@ export const inboxItemReplayKey = (issuer: string, key: string): string =>
 
 /** The item's body fingerprint, from the same parsed effective input for worker and read-only
  * replay checks. Replay identity binds it to the tenant and domain (bindReplayContext). */
-export const inboxItemRequestHash = (input: IssueInboxCredentialType): string => {
+export const inboxItemRequestHash = (
+    input: IssueInboxCredentialType,
+    personalEmailBinding?: PersonalEmailInboxBinding
+): string => {
     const { idempotencyKey: _key, ...withoutKey } = input;
     // Batch merging always materializes an empty configuration, even when the
     // single request omitted it. Preserve that existing fingerprint representation.
@@ -126,7 +129,7 @@ export const inboxItemRequestHash = (input: IssueInboxCredentialType): string =>
         parsed.configuration.signingAuthority.name =
             parsed.configuration.signingAuthority.name.toLowerCase();
     }
-    return fingerprint(parsed);
+    return fingerprint(personalEmailBinding ? { parsed, personalEmailBinding } : parsed);
 };
 
 /**
@@ -142,6 +145,7 @@ export const issueInboxBatch = async (
     execution: {
         /** Queue admission already charged quota; replay records live in durable storage. */
         cache: BatchReplayStore;
+        personalEmailBinding?: PersonalEmailInboxBinding;
         beforeIssue: () => Promise<void>;
     }
 ): Promise<IssueInboxCredentialBatchResponse> => {
@@ -221,7 +225,9 @@ export const issueInboxBatch = async (
                 }
                 // The key's replay identity is the item's body in the tenant and domain it is
                 // issued in: the same body from another context is a different issuance.
-                const bodyHash = key ? inboxItemRequestHash(input) : '';
+                const bodyHash = key
+                    ? inboxItemRequestHash(input, execution.personalEmailBinding)
+                    : '';
                 const requestHash = key ? bindReplayContext(bodyHash, ctx) : '';
                 if (key) {
                     const stored = await replayCache.get(key);
@@ -290,7 +296,8 @@ export const issueInboxBatch = async (
                         // retries can leave unused status allocations, but must not block delivery.
                         await execution.beforeIssue();
                         issuanceStarted = true;
-                    }
+                    },
+                    execution.personalEmailBinding
                 );
                 const success: Extract<IssueInboxCredentialBatchItemResult, { success: true }> = {
                     success: true,
@@ -299,7 +306,7 @@ export const issueInboxBatch = async (
                     status: result.status,
                     recipient: input.recipient,
                     idempotencyKey: item.idempotencyKey,
-                    claimUrl: result.claimUrl,
+                    claimUrl: execution.personalEmailBinding ? undefined : result.claimUrl,
                     recipientDid: result.recipientDid,
                     guardianStatus: result.guardianStatus,
                     refresh: result.refresh,
@@ -395,7 +402,10 @@ export const issueInboxBatch = async (
                     error: itemError,
                     idempotencyKey: item.idempotencyKey,
                     recipient: item.recipient,
-                    ...(issued ? { issuanceId: issued.issuanceId, claimUrl: issued.claimUrl } : {}),
+                    ...(issued && {
+                        issuanceId: issued.issuanceId,
+                        ...(!execution.personalEmailBinding && { claimUrl: issued.claimUrl }),
+                    }),
                 };
             }
         }
