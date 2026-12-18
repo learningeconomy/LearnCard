@@ -435,10 +435,10 @@ describe('CLR occurrence verification', () => {
 });
 
 describe('classifyVerificationProblems', () => {
-    it.each([
+    it.each<[{ warnings: string[]; errors: string[] }, string]>([
         [{ warnings: [], errors: [] }, 'clear'],
         [{ warnings: [], errors: ['expiration error: Credential is not valid yet'] }, 'clear'],
-    ] as const)('reads %j as %s', (result, verdict) => {
+    ])('reads %j as %s', (result, verdict) => {
         expect(classifyVerificationProblems(result).verdict).toBe(verdict);
     });
 

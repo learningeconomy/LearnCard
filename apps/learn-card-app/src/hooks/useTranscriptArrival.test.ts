@@ -1138,7 +1138,9 @@ describe('useTranscriptArrival', () => {
             await vi.waitFor(() => expect(result.current.isLinkRejected).toBe(true));
 
             mocks.wallet.read.get.mockResolvedValue(VALID_VC);
-            act(() => result.current.checkAgain());
+            await act(async () => {
+                await result.current.checkAgain();
+            });
             expect(result.current.isLinkRejected).toBe(false);
         });
 
