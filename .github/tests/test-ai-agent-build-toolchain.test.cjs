@@ -36,7 +36,7 @@ const checkToolchain = source => {
     }
     assert.match(setup, /rm -rf \/var\/lib\/apt\/lists\/\*/);
     if (busyboxBuild) assert.match(busyboxBuild, /^oven\/bun:\S+-alpine AS busybox-build\s/i);
-    assert.match(runtime, /^oven\/bun:\S+-alpine\s/);
+    assert.match(runtime, /^oven\/bun:\S+-alpine\s/, 'Use Alpine Bun for the final runtime stage');
     assert.doesNotMatch(
         runtime,
         /apt-get|apk add[^\n]*(?:python3|make|g\+\+|alpine-sdk|build-base)/
@@ -69,7 +69,12 @@ test('rejects installing the build toolchain in the runtime image', () => {
 });
 
 test('rejects a final stage that is not the runtime', () => {
-    assert.throws(() => checkToolchain(`${dockerfile}\nFROM oven/bun:1.4.5-alpine AS extra\n`));
+    const wrongRuntime = dockerfile.replace(
+        /\nFROM oven\/bun:\S+-alpine\n/,
+        '\nFROM alpine:3.24\n'
+    );
+    assert.notEqual(wrongRuntime, dockerfile);
+    assert.throws(() => checkToolchain(wrongRuntime), /Use Alpine Bun for the final runtime stage/);
 });
 
 test('accepts removal of the temporary BusyBox build stage', () => {
