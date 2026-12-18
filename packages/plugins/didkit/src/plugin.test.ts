@@ -14,11 +14,12 @@ describe('DIDKit plugin issuance with a separate key document', () => {
     const verificationMethod = `${keyDocumentUri}#k`;
 
     const originalFetch = globalThis.fetch;
+    const mockFetch = vi.fn(async (input: unknown) => {
+        throw new Error(`Unexpected network request: ${String(input)}`);
+    });
 
     beforeAll(() => {
-        globalThis.fetch = vi.fn(async (input: unknown) => {
-            throw new Error(`Unexpected network request: ${String(input)}`);
-        }) as typeof fetch;
+        globalThis.fetch = mockFetch as typeof fetch;
     });
 
     afterAll(() => {
@@ -88,6 +89,6 @@ describe('DIDKit plugin issuance with a separate key document', () => {
 
         expect(result.errors).toEqual([]);
         expect(result.checks).toEqual(expect.arrayContaining(['proof', 'issuerAuthorization']));
-        expect(globalThis.fetch).not.toHaveBeenCalled();
+        expect(mockFetch).not.toHaveBeenCalled();
     }, 30_000);
 });
