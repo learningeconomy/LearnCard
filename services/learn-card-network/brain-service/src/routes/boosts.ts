@@ -1,3 +1,4 @@
+import { logSendDenial } from '@helpers/send-denial-diagnostics';
 import {
     assertInboxRefreshEnabled,
     inboxRefreshRequestDigest,
@@ -421,6 +422,7 @@ const managedRefreshServiceFor = (refreshId: string, domain: string) => ({
  * retried call reuses the same boost/allocation, or returns the completed result.
  */
 const prepareManagedRefreshSend = async (params: {
+    diagnostics?: { requestId?: string; profileId?: string };
     statusBinding?: 'server';
     /** Internal signing already owns allocation; preserve its existing request digest. */
     serverSigning?: boolean;
@@ -512,6 +514,8 @@ const prepareManagedRefreshSend = async (params: {
     }
 
     if (template?.status === 'DRAFT') {
+        if (params.diagnostics)
+            logSendDenial({ reason: 'template_draft', status: 403, ...params.diagnostics });
         throw new TRPCError({
             code: 'FORBIDDEN',
             message: 'Draft Boosts can not be sent. Only Published Boosts can be sent.',
@@ -545,6 +549,12 @@ const prepareManagedRefreshSend = async (params: {
             canProfileIssueBoost(profile, boost!)
         ))
     ) {
+        if (params.diagnostics)
+            logSendDenial({
+                reason: 'template_permission_denied',
+                status: 401,
+                ...params.diagnostics,
+            });
         throw new TRPCError({
             code: 'UNAUTHORIZED',
             message: 'Profile does not have permissions to issue boost',
@@ -552,6 +562,8 @@ const prepareManagedRefreshSend = async (params: {
     }
 
     if (isDraftBoost(boost)) {
+        if (params.diagnostics)
+            logSendDenial({ reason: 'template_draft', status: 403, ...params.diagnostics });
         throw new TRPCError({
             code: 'FORBIDDEN',
             message: 'Draft Boosts can not be sent. Only Published Boosts can be sent.',
@@ -1172,6 +1184,10 @@ export const boostsRouter = t.router({
                 'send',
                 async () => {
                     const { profile } = ctx.user;
+                    const sendDiagnostics = {
+                        requestId: ctx.requestId,
+                        profileId: ctx.user.isHolderVerified ? profile.profileId : undefined,
+                    };
                     const { contractUri } = input;
                     const { domain } = ctx;
 
@@ -1303,6 +1319,11 @@ export const boostsRouter = t.router({
                     // allocation) goes through the idempotency intent instead of the generic
                     // boost creation below.
                     if (input.template?.status === 'DRAFT') {
+                        logSendDenial({
+                            reason: 'template_draft',
+                            status: 403,
+                            ...sendDiagnostics,
+                        });
                         throw new TRPCError({
                             code: 'FORBIDDEN',
                             message:
@@ -1313,6 +1334,7 @@ export const boostsRouter = t.router({
                         refreshRequested && input.idempotencyKey && !input.signedCredential
                             ? await prepareManagedRefreshSend({
                                   serverSigning: true,
+                                  diagnostics: sendDiagnostics,
                                   profile,
                                   targetProfile: refreshTargetProfile!,
                                   domain,
@@ -1456,6 +1478,11 @@ export const boostsRouter = t.router({
                             canProfileIssueBoost(profile, boost!)
                         ))
                     ) {
+                        logSendDenial({
+                            reason: 'template_permission_denied',
+                            status: 401,
+                            ...sendDiagnostics,
+                        });
                         throw new TRPCError({
                             code: 'UNAUTHORIZED',
                             message: 'Profile does not have permissions to issue boost',
@@ -1463,6 +1490,11 @@ export const boostsRouter = t.router({
                     }
 
                     if (isDraftBoost(boost)) {
+                        logSendDenial({
+                            reason: 'template_draft',
+                            status: 403,
+                            ...sendDiagnostics,
+                        });
                         throw new TRPCError({
                             code: 'FORBIDDEN',
                             message:

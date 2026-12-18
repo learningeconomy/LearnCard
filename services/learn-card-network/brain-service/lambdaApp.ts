@@ -23,7 +23,7 @@ import { processCampaignDispatchJob } from './src/helpers/campaign-queue.helpers
 import { startSkillEmbeddingBackfill } from './src/helpers/skill-embedding.helpers';
 import { createOpenApiAwsLambdaHandler } from './src/helpers/shim';
 import {
-    handleTrpcError,
+    createTrpcErrorHandler,
     sentryBeforeSend,
     getTracesSampleRate,
 } from './src/helpers/sentry.helpers';
@@ -53,6 +53,8 @@ Sentry.AWSLambda.init({
 startSkillEmbeddingBackfill().catch(err =>
     console.error('Skill embedding backfill startup error:', err)
 );
+
+const handleTrpcError = createTrpcErrorHandler(Object.keys(appRouter._def.procedures));
 
 export const swaggerUiHandler = serverlessHttp(toServerlessApplication(app), {
     basePath: '/docs',
@@ -109,6 +111,7 @@ export const _openApiHandler = createOpenApiAwsLambdaHandler({
                 'Access-Control-Allow-Origin': '*',
                 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
                 'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+                'Access-Control-Expose-Headers': 'X-Request-Id',
                 ...publicShareLinkCacheControlHeaders(meta.paths),
             },
         };
@@ -129,6 +132,7 @@ export const _trpcHandler = withInboxBatchBodyLimit(
                     'Access-Control-Allow-Origin': '*',
                     'Access-Control-Allow-Methods': '*',
                     'Access-Control-Allow-Headers': 'authorization',
+                    'Access-Control-Expose-Headers': 'X-Request-Id',
                     ...publicShareLinkCacheControlHeaders(paths),
                 },
             };
@@ -146,6 +150,8 @@ export const openApiHandler = Sentry.AWSLambda.wrapHandler(
                     'Access-Control-Allow-Origin': '*',
                     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
                     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+                    'Access-Control-Expose-Headers': 'X-Request-Id',
+                    'X-Request-Id': event.requestContext.requestId,
                 },
             };
         }
@@ -163,11 +169,21 @@ export const trpcHandler = Sentry.AWSLambda.wrapHandler(
                     'Access-Control-Allow-Origin': '*',
                     'Access-Control-Allow-Headers': '*',
                     'Access-Control-Allow-Methods': '*',
+                    'Access-Control-Expose-Headers': 'X-Request-Id',
+                    'X-Request-Id': event.requestContext.requestId,
                 },
             };
         }
 
-        return _trpcHandler(event, context);
+        const result = await _trpcHandler(event, context);
+        return {
+            ...result,
+            headers: {
+                ...result.headers,
+                'Access-Control-Expose-Headers': 'X-Request-Id',
+                'X-Request-Id': event.requestContext.requestId,
+            },
+        };
     }
 );
 
