@@ -11,8 +11,10 @@ const dockerfile = readFileSync(
 // This is a Dockerfile contract, not a substitute for the real ARM64 image build.
 const checkToolchain = source => {
     const stages = source.replace(/\\\r?\n/g, ' ').split(/^FROM /m).slice(1);
-    assert.equal(stages.length, 2, 'Keep separate build and runtime stages');
-    const [build, runtime] = stages;
+    assert.ok(stages.length === 2 || stages.length === 3, 'Keep build and runtime stages separate');
+    const build = stages[0];
+    const runtime = stages[stages.length - 1];
+    const busyboxBuild = stages.length === 3 ? stages[1] : undefined;
     assert.match(
         build,
         /^--platform=\$BUILDPLATFORM \S+ AS build\s/i,
@@ -27,8 +29,9 @@ const checkToolchain = source => {
         assert.ok(packages.includes(name), `Build stage needs ${name} for node-gyp`);
     }
     assert.match(setup, /rm -rf \/var\/lib\/apt\/lists\/\*/);
+    if (busyboxBuild) assert.match(busyboxBuild, /^oven\/bun:\S+-alpine AS busybox-build\s/i);
     assert.match(runtime, /^oven\/bun:\S+-alpine\s/);
-    assert.doesNotMatch(runtime, /apt-get|apk add[^\n]*(?:python3|make|g\+\+)/);
+    assert.doesNotMatch(runtime, /apt-get|apk add[^\n]*(?:python3|make|g\+\+|alpine-sdk|build-base)/);
     assert.match(runtime, /^USER bun$/m, 'Keep the runtime unprivileged');
 };
 
@@ -52,4 +55,16 @@ test('rejects toolchain installation after the frozen install', () => {
 
 test('rejects installing the build toolchain in the runtime image', () => {
     assert.throws(() => checkToolchain(`${dockerfile}\nRUN apk add python3 make g++\n`));
+    assert.throws(() => checkToolchain(`${dockerfile}\nRUN apk add alpine-sdk\n`));
+    assert.throws(() => checkToolchain(`${dockerfile}\nRUN apk add build-base\n`));
+});
+
+test('rejects a final stage that is not the runtime', () => {
+    assert.throws(() => checkToolchain(`${dockerfile}\nFROM oven/bun:1.4.5-alpine AS extra\n`));
+});
+
+test('accepts removal of the temporary BusyBox build stage', () => {
+    const withoutBusyboxBuild = dockerfile.replace(/\nFROM oven\/bun:\S+-alpine AS busybox-build\n[\s\S]*?(?=\nFROM oven\/bun:\S+-alpine\n)/, '');
+    assert.notEqual(withoutBusyboxBuild, dockerfile);
+    assert.doesNotThrow(() => checkToolchain(withoutBusyboxBuild));
 });
