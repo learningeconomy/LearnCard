@@ -4,6 +4,7 @@ import type { Transaction } from 'neo4j-driver';
 import { neogma } from '@instance';
 import { lockClaimLinkRequestForStorage } from '@accesslayer/claim-link-request-fence';
 import type { ReferralSelfTestIssuanceClaim } from '@accesslayer/consentflowcontract/referral-self-test-issuance';
+import type { ContractWriteKeyClaim } from '@accesslayer/consentflowcontract/contract-write-key';
 import {
     CredentialFieldError,
     isDisplayOnlyAnchorTemplate,
@@ -168,6 +169,7 @@ export const sendBoost = async ({
     onStorageStart,
     forceSuggest = false,
     referralSelfTestClaim,
+    contractWriteKeyClaim,
 }: {
     from: CredentialIssuer;
     to: ProfileType;
@@ -191,6 +193,7 @@ export const sendBoost = async ({
     /** Contract writes: land as a suggestion even where the app could write (LC-2423). */
     forceSuggest?: boolean;
     referralSelfTestClaim?: ReferralSelfTestIssuanceClaim;
+    contractWriteKeyClaim?: ContractWriteKeyClaim;
 }): Promise<string> => {
     return trace(
         'boost',
@@ -313,6 +316,7 @@ export const sendBoost = async ({
                             allowConsumedOneTime,
                             forceSuggest,
                             ...(referralSelfTestClaim && { referralSelfTestClaim }),
+                            ...(contractWriteKeyClaim && { contractWriteKeyClaim }),
                         })
                     );
                 }
