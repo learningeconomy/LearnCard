@@ -2,6 +2,7 @@ import { environment } from '@environment';
 import * as Sentry from '@sentry/serverless';
 import { TRPC_ERROR_CODE_HTTP_STATUS } from 'trpc-to-openapi';
 import type { TRPCError } from '@trpc/server';
+import { safeProfileId, safeRequestId } from './safe-diagnostic-identifiers';
 
 /**
  * Error codes that are expected/non-critical and should not be sent to Sentry.
@@ -31,19 +32,14 @@ const getSafeDiagnosticContext = (
 
     // requestId is populated by our adapter from API Gateway context, never a
     // caller-controlled header. Reject malformed values as a second boundary.
-    if (
-        typeof context.requestId === 'string' &&
-        /^[A-Za-z0-9_=-]{8,128}$/.test(context.requestId)
-    ) {
-        result.requestId = context.requestId;
-    }
+    const requestId = safeRequestId(context.requestId);
+    if (requestId) result.requestId = requestId;
 
-    const profileId = context.user?.profile?.profileId;
+    const profileId = safeProfileId(context.user?.profile?.profileId);
     if (
         context.user?.isChallengeValid === true &&
         context.user?.isHolderVerified === true &&
-        typeof profileId === 'string' &&
-        /^[A-Za-z0-9_-]{1,100}$/.test(profileId)
+        profileId
     ) {
         result.profileId = profileId;
     }

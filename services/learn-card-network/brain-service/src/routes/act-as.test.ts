@@ -411,6 +411,13 @@ describe('send denial diagnostics', () => {
         }),
     });
 
+    it('accepts Map headers with a get key when creating context', async () => {
+        const ctx = await createContext({
+            req: { headers: new Map([['get', 'ordinary-header-value']]) },
+        });
+        expect(ctx.user).toBeUndefined();
+    });
+
     it('records a scope denial with correlation and verified profile, without credentials', async () => {
         const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
         try {
@@ -583,16 +590,65 @@ describe('send denial through OpenAPI Lambda adapter', () => {
             templateUri: 'https://example.test/boost/one',
         }),
     });
-    const token = () => {
+    const token = (issuer = manager.did) => {
         const payload = Buffer.from(
             JSON.stringify({
-                iss: manager.did,
+                iss: issuer,
                 vp: { holder: manager.did },
                 nonce: `${AUTH_GRANT_AUDIENCE_DOMAIN_PREFIX}test`,
             })
         ).toString('base64url');
         return `Bearer e30.${payload}.signature`;
     };
+
+    it.each([
+        [false, 'missing_bearer'],
+        [true, 'template_permission_denied'],
+    ])('handles an HTTP get header with authenticated=%s', async (authenticated, reason) => {
+        const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+        try {
+            mocks.grant.mockResolvedValue({ isChallengeValid: true, scope: '*:*' });
+            mocks.getBoostByUri.mockResolvedValue({ id: 'one' });
+            mocks.canProfileIssueBoost.mockResolvedValue(false);
+            const event = makeEvent(authenticated ? token() : undefined);
+            event.headers.get = 'ordinary-header-value';
+            const response = await handler(event, {} as never);
+            expect(response.statusCode).toBe(401);
+            expect(info).toHaveBeenCalledTimes(1);
+            expect(JSON.parse(info.mock.calls[0]![0] as string)).toMatchObject({
+                reason,
+                requestId: 'gateway-123',
+            });
+        } finally {
+            info.mockRestore();
+        }
+    });
+
+    it.each([true, false])(
+        'logs a template denial with profile ID only when holder verification is %s',
+        async holderVerified => {
+            const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+            try {
+                mocks.grant.mockResolvedValue({ isChallengeValid: true, scope: '*:*' });
+                mocks.getBoostByUri.mockResolvedValue({ id: 'one' });
+                mocks.canProfileIssueBoost.mockResolvedValue(false);
+                const issuer = holderVerified ? manager.did : 'did:key:another-issuer';
+                const response = await handler(makeEvent(token(issuer)), {} as AWSContext);
+                expect(response.statusCode, response.body).toBe(401);
+                const event = info.mock.calls
+                    .map(call => JSON.parse(String(call[0])))
+                    .find(entry => entry.event === 'send_denied');
+                expect(event).toMatchObject({
+                    reason: 'template_permission_denied',
+                    requestId: 'gateway-123',
+                });
+                if (holderVerified) expect(event.profileId).toBe(manager.profileId);
+                else expect(event).not.toHaveProperty('profileId');
+            } finally {
+                info.mockRestore();
+            }
+        }
+    );
     it.each([
         ['missing bearer', undefined, 'missing_bearer'],
         ['invalid bearer', 'invalid', 'invalid_presentation'],

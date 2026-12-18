@@ -1,4 +1,5 @@
 import { environment } from '@environment';
+import { safeProfileId, safeRequestId } from './safe-diagnostic-identifiers';
 
 /** Low-cardinality, allowlisted diagnostics for failed send authorization. */
 export type SendDenialReason =
@@ -14,9 +15,6 @@ export type SendDenialReason =
     | 'template_draft'
     | 'context_error';
 
-const safeIdentifier = (value: unknown): string | undefined =>
-    typeof value === 'string' && /^[a-zA-Z0-9_.=-]{1,128}$/.test(value) ? value : undefined;
-
 /** Never accepts a request, credential, raw error, or arbitrary metadata. */
 export const logSendDenial = (params: {
     reason: SendDenialReason;
@@ -24,8 +22,8 @@ export const logSendDenial = (params: {
     requestId?: string;
     profileId?: string;
 }): void => {
-    const requestId = safeIdentifier(params.requestId);
-    const profileId = safeIdentifier(params.profileId);
+    const requestId = safeRequestId(params.requestId);
+    const profileId = safeProfileId(params.profileId);
     const stage = ['production', 'staging', 'dev'].includes(environment.LAMBDA_STAGE ?? '')
         ? environment.LAMBDA_STAGE!
         : 'other';

@@ -1184,6 +1184,10 @@ export const boostsRouter = t.router({
                 'send',
                 async () => {
                     const { profile } = ctx.user;
+                    const sendDiagnostics = {
+                        requestId: ctx.requestId,
+                        profileId: ctx.user.isHolderVerified ? profile.profileId : undefined,
+                    };
                     const { contractUri } = input;
                     const { domain } = ctx;
 
@@ -1318,8 +1322,7 @@ export const boostsRouter = t.router({
                         logSendDenial({
                             reason: 'template_draft',
                             status: 403,
-                            requestId: ctx.requestId,
-                            profileId: ctx.user.isHolderVerified ? profile.profileId : undefined,
+                            ...sendDiagnostics,
                         });
                         throw new TRPCError({
                             code: 'FORBIDDEN',
@@ -1331,12 +1334,7 @@ export const boostsRouter = t.router({
                         refreshRequested && input.idempotencyKey && !input.signedCredential
                             ? await prepareManagedRefreshSend({
                                   serverSigning: true,
-                                  diagnostics: {
-                                      requestId: ctx.requestId,
-                                      profileId: ctx.user.isHolderVerified
-                                          ? profile.profileId
-                                          : undefined,
-                                  },
+                                  diagnostics: sendDiagnostics,
                                   profile,
                                   targetProfile: refreshTargetProfile!,
                                   domain,
@@ -1483,8 +1481,7 @@ export const boostsRouter = t.router({
                         logSendDenial({
                             reason: 'template_permission_denied',
                             status: 401,
-                            requestId: ctx.requestId,
-                            profileId: ctx.user.isHolderVerified ? profile.profileId : undefined,
+                            ...sendDiagnostics,
                         });
                         throw new TRPCError({
                             code: 'UNAUTHORIZED',
@@ -1496,8 +1493,7 @@ export const boostsRouter = t.router({
                         logSendDenial({
                             reason: 'template_draft',
                             status: 403,
-                            requestId: ctx.requestId,
-                            profileId: ctx.user.isHolderVerified ? profile.profileId : undefined,
+                            ...sendDiagnostics,
                         });
                         throw new TRPCError({
                             code: 'FORBIDDEN',

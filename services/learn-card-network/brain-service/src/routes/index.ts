@@ -191,7 +191,7 @@ const createContextInternal = async (
 ): Promise<Context> => {
     const event = 'event' in options ? options.event : options.req;
     const headerEntries =
-        'get' in event.headers
+        event.headers instanceof Map
             ? Array.from(event.headers as Map<string, string>)
             : Object.entries(event.headers);
     const rawActAs = headerEntries.find(
@@ -199,11 +199,11 @@ const createContextInternal = async (
     )?.[1];
     const actAs = Array.isArray(rawActAs) ? rawActAs.join(',') : rawActAs;
     const authHeader =
-        'get' in event.headers
+        event.headers instanceof Map
             ? (event.headers as Map<string, string>).get('authorization')
             : event.headers.authorization;
     const _guardianApprovalToken =
-        'get' in event.headers
+        event.headers instanceof Map
             ? (event.headers as Map<string, string>).get('x-guardian-approval')
             : (event.headers as Record<string, string | undefined>)['x-guardian-approval'];
     const domainName = 'requestContext' in event ? event.requestContext.domainName : '';
@@ -226,7 +226,7 @@ const createContextInternal = async (
     const rawHeaders =
         'event' in options
             ? (options.event.headers as Record<string, string | undefined>)
-            : 'get' in event.headers
+            : event.headers instanceof Map
               ? Object.fromEntries(event.headers as Map<string, string>)
               : (event.headers as Record<string, string | string[] | undefined>);
 
@@ -498,7 +498,7 @@ export const createContext = async (
         const context = await createContextInternal(options);
         const headers = event.headers;
         const authorization =
-            'get' in headers
+            headers instanceof Map
                 ? (headers as Map<string, string>).get('authorization')
                 : (headers as Record<string, string | undefined>).authorization;
         return {
