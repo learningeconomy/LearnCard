@@ -1,5 +1,5 @@
 import { enterSharePrivacy, isShareViewerPath } from './components/share-links/sharePrivacy';
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
@@ -11,7 +11,7 @@ import AppSideMenu from './components/sidemenu/AppSideMenu';
 import NewMyData from './components/new-my-data/NewMyData';
 import ViewSharedBoost from './components/creds-bundle/ViewSharedBoost';
 import MobileNavBar from './components/mobile-nav-bar/MobileNavBar';
-import { prefetchRoutes, ROUTE_PRELOAD } from './routing/routePreload';
+import { prefetchRoutes, warmRoute } from './routing/routePreload';
 import { afterFirstScreen } from 'learn-card-base/helpers/firstScreen';
 import { ClassLinkRouteGate } from './pages/auth/ClassLinkHandoff';
 import { ClassLinkAwareModals } from './pages/auth/ClassLinkAwareModals';
@@ -21,6 +21,8 @@ import { ShareInsightsWithUserWrapper } from './pages/ai-insights/share-insights
 import AiSessionAssessmentPreviewContainer from './components/ai-assessment/AiSessionAssessmentPreviewContainer';
 import { RequestInsightsFromUserModalWrapper } from './pages/ai-insights/request-insights/RequestInsightsFromUserModal';
 import useAutoConsentLearnCardAi from './hooks/useAutoConsentLearnCardAi';
+import { usePendingHcpForgetRetry } from 'learn-card-base/hcp/usePendingHcpForget';
+import { useSyncHcpHeldCredentialsGate } from './pages/hcp/useHcpHeldCredentialsEnabled';
 
 import {
     useIsLoggedIn,
@@ -84,6 +86,12 @@ import { useTranscriptPrompt } from './hooks/useTranscriptPrompt';
 import useConsentFlow from './pages/consentFlow/useConsentFlow';
 import { runCredentialIndexBackfills } from 'learn-card-base/helpers/credentialVisibilityBackfill';
 import { observeDashboardLongTasks, useDashboardPathMark } from './helpers/dashboardPathMarks';
+import { useDashboardAsHome } from './pages/dashboard/hooks/useDashboardAsHome';
+import { isDashboardBootLanding } from './pages/dashboard/hooks/isDashboardBootLanding';
+import {
+    DASHBOARD_BOOT_PRELOAD_TIMEOUT_MS,
+    primeDashboardPageBounded,
+} from './pages/dashboard/hooks/primeDashboardPage';
 
 const log = getLogger('app-router');
 
@@ -146,9 +154,43 @@ const AppRouter: React.FC = () => {
         (authStatus.tag === 'unauthenticated' || authStatus.tag === 'resolving');
 
     const authSettled = isAuthSettled(coordinatorState.status, walletReady);
+    // Captured once: boot landing destination doesn't follow in-app navigations.
+    const initialPathRef = useRef(window.location.pathname);
+
+    // Authenticated `/` (dashboard-as-home) and a direct `/dashboard` visit both
+    // mount DashboardPageRoute without ROUTE_PRELOAD. Keep fetch-only boot warm,
+    // then import while LoginLoadingPage is still up so the first mount can
+    // page_direct (LC-2415) without a speculative boot import().
+    const dashboardAsHome = useDashboardAsHome();
+    const landsOnDashboard = isDashboardBootLanding(initialPathRef.current, dashboardAsHome);
+    const [dashboardImportReady, setDashboardImportReady] = useState(() => !landsOnDashboard);
+
+    useEffect(() => {
+        if (!landsOnDashboard) {
+            setDashboardImportReady(true);
+            return;
+        }
+        if (!walletReady) return;
+        let cancelled = false;
+        // Same wait-then-import as ROUTE_PRELOAD['/dashboard'], but started under
+        // the boot loader so `/` redirects and direct `/dashboard` still page_direct.
+        // Bound the whole wait+import (not just waitForPrefetch) so a hung import()
+        // cannot leave LoginLoadingPage up forever — see DASHBOARD_BOOT_PRELOAD_TIMEOUT_MS.
+        void primeDashboardPageBounded(DASHBOARD_BOOT_PRELOAD_TIMEOUT_MS).finally(() => {
+            if (!cancelled) setDashboardImportReady(true);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [walletReady, landsOnDashboard]);
+
     // Share viewers and the public pages in rendersBeforeAuth don't depend on who is signed in
     // (or wait for useAuthSettled where they do), so they skip the gate.
-    const initLoading = !isShareViewer && !rendersBeforeAuth(location.pathname) && !authSettled;
+    const authBlockingLoader =
+        !isShareViewer && !rendersBeforeAuth(location.pathname) && !authSettled;
+    const dashboardBlockingLoader =
+        Boolean(walletReady) && landsOnDashboard && !dashboardImportReady;
+    const initLoading = authBlockingLoader || dashboardBlockingLoader;
     useDashboardPathMark(
         'shell_commit',
         !showOfflineBootGate && !initLoading && !showDestinationProgress
@@ -458,6 +500,8 @@ const AppRouter: React.FC = () => {
     usePrefetchBoosts(enablePrefetch);
     useSyncConsentFlow(enablePrefetch);
     usePendingContractSync(enablePrefetch);
+    useSyncHcpHeldCredentialsGate();
+    usePendingHcpForgetRetry(enablePrefetch);
 
     // Idle-prefetch route chunks once logged in so navigation from any page
     // (side menu, mobile nav, wallet squares, deep link) lands on a warm cache
@@ -488,18 +532,19 @@ const AppRouter: React.FC = () => {
     }, [enablePrefetch]);
 
     // Warm the landing chunks immediately — while the boot loader or login
-    // form is still up, before auth resolves. The post-login redirect
-    // (→ /dashboard) and the post-boot mount of the refreshed route would
-    // otherwise only START downloading their chunk after navigation, leaving
-    // a white Suspense gap between the loader and the app on a cold cache.
-    // The full prefetch above stays gated on login; this is just the entry
+    // form is still up, before auth resolves. fetch()-only (warmRoute) so a 503
+    // can't poison the module map. Dashboard import() is not done here: `/` and
+    // `/dashboard` bypass ROUTE_PRELOAD, so AppRouter primes the import above once
+    // auth + destination are confirmed, still under LoginLoadingPage (LC-2415).
+    // The full idle prefetch above stays gated on login; this is just the entry
     // routes: the default landing pages plus wherever the URL already points.
-    const initialPathRef = useRef(window.location.pathname);
     useEffect(() => {
         observeDashboardLongTasks();
-        void ROUTE_PRELOAD['/dashboard']?.();
-        void ROUTE_PRELOAD['/wallet']?.();
-        void ROUTE_PRELOAD[initialPathRef.current]?.();
+        // Speculative warm is fetch-only (LC-2437). Dashboard import() waits
+        // until auth + destination are confirmed (see dashboard boot prime effect).
+        warmRoute('/dashboard');
+        warmRoute('/wallet');
+        warmRoute(initialPathRef.current);
     }, []);
 
     const showScanner = QRCodeScannerStore.useTracked.showScanner();

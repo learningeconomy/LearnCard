@@ -9012,7 +9012,7 @@
                     "contractSelectedTitle": "Contrato Seleccionado",
                     "copyUriButton": "Copiar URI",
                     "copiedButton": "¡Copiado!",
-                    "saveContractWarning": "Importante: Guarda esta URI del Contrato — la necesitarás para enviar credenciales más tarde.",
+                    "saveContractWarning": "Guarda esta URI del contrato para solicitar el consentimiento de tus usuarios.",
                     "continueButton": "Continuar"
                 },
                 "redirectHandlerStep": {
@@ -9045,7 +9045,7 @@
                     "statusWarning": "No se encontraron tokens de API",
                     "statusReadyHint": "Listo para usar",
                     "statusSelectHint": "Selecciona un token para usar en tu código",
-                    "statusWarningHint": "Crea uno para continuar",
+                    "statusWarningHint": "Puedes crear un token más tarde.",
                     "tokenNameLabel": "Nombre del Token",
                     "tokenNamePlaceholder": "ej., Servidor de Producción",
                     "permissionsLabel": "Permisos",
@@ -9074,8 +9074,8 @@
                     "createdFromGuide": "Creado desde la guía del sitio web de Connect"
                 },
                 "sendCredentialsStep": {
-                    "title": "Crear plantillas de credenciales",
-                    "description": "Crea plantillas de credenciales que emitirás a los usuarios que se conecten con tu aplicación. Las plantillas se guardan y son reutilizables en múltiples emisiones.",
+                    "title": "Plantillas de credenciales (opcional)",
+                    "description": "No necesitas una plantilla para solicitar credenciales existentes. Si quieres emitir credenciales, crea una plantilla reutilizable ahora o más tarde en la pestaña Plantillas del panel.",
                     "step2Title": "Enviar Credenciales mediante API",
                     "step2Desc": "Usa el método <0>send</0> para emitir credenciales a usuarios que se han conectado con tu aplicación:",
                     "step2Info": "Lo que hace: Emite la credencial de tu plantilla al usuario y la escribe en tu contrato de flujo de consentimiento — todo en una sola llamada.",
@@ -9104,20 +9104,20 @@
                     "didDesc": "El identificador descentralizado (DID) del usuario. Úsalo para enviarles credenciales.",
                     "vpDesc": "Un VP JWT que contiene una credencial delegada. Esto demuestra que el usuario autorizó a tu aplicación a actuar en su nombre para este contrato.",
                     "exampleCallback": "Ejemplo de URL de devolución que recibirá tu servidor:",
-                    "step3Title": "Probar Entrega de Credenciales",
-                    "step3Desc": "Después de recibir la devolución, ejecuta el comando send desde tu backend para emitir una credencial:",
+                    "step3Title": "Probar la entrega de credenciales (opcional)",
+                    "step3Desc": "Si tu contrato permite la emisión, usa una plantilla guardada y el DID del destinatario recibido en la devolución para probar la entrega:",
                     "step3Verify": "Verificar: El destinatario debería ver la credencial en su billetera de LearnCard. Revisa la pestaña Conexiones del panel para confirmar la entrega.",
                     "backButton": "Atrás",
                     "continueButton": "Continuar para Publicar"
                 },
                 "goLive": {
                     "title": "¡Listo para Conectar!",
-                    "description": "Has configurado todo lo necesario para el intercambio de datos basado en consentimiento. Activa tu integración para comenzar a conectar con usuarios.",
-                    "completedItems0": "Contrato de flujo de consentimiento creado",
-                    "completedItems1": "Manejador de redirección configurado",
-                    "completedItems2": "Acceso a API configurado",
-                    "completedItems3": "Plantillas de credenciales creadas",
-                    "completedItems4": "Integración de flujo de consentimiento probada"
+                    "description": "Activa tu integración para abrir el panel. Allí puedes añadir plantillas de credenciales en cualquier momento.",
+                    "completedItems0": "Contrato de consentimiento seleccionado",
+                    "completedItems1": "Configuración de la redirección revisada",
+                    "completedItems2": "Configuración de la API revisada",
+                    "completedItems3": "Plantillas de credenciales guardadas",
+                    "completedItems4": "Instrucciones de prueba revisadas"
                 },
                 "noIntegration": "Por favor, selecciona una integración del menú desplegable en el encabezado para continuar."
             },
@@ -11463,7 +11463,10 @@
             "emptyTitle": "Aún no hay actividad",
             "emptyBody": "Cuando tú o una app usen tu información, lo verás aquí.",
             "appSuggested": "{{app}} sugirió información para tu {{categories}}",
-            "youAccepted": "Aceptaste una sugerencia para tu {{categories}}"
+            "youAccepted": "Aceptaste una sugerencia para tu {{categories}}",
+            "youAddedFromCredential": "Agregaste información de una credencial a {{categories}}",
+            "credentialRevoked": "Se quitó información de una credencial revocada de tu {{categories}}",
+            "credentialDeleted": "Eliminaste una credencial, así que se quitó su información de tu {{categories}}"
         },
         "access": {
             "title": "Tu información",
@@ -11510,6 +11513,25 @@
             "title": "Primero configura tu perfil",
             "body": "Tu información está vinculada a tu perfil de LearnCard. Configúralo y luego vuelve aquí.",
             "setUp": "Configurar perfil"
+        },
+        "credentials": {
+            "addToMyInfo": "Agregar a Mi información",
+            "added": "Agregada a Mi información",
+            "alreadyAdded": "Ya está en Mi información",
+            "cantAdd": "Esta credencial no se puede agregar a Mi información",
+            "addFailed": "No se pudo agregar esta credencial. Inténtalo de nuevo.",
+            "confirmHealth": "Esta credencial tiene información de salud. ¿Agregarla a Mi información? Las apps a las que permitas ver tu información de salud podrían verla.",
+            "suggestionsTitle": "Sugerencias de tus credenciales",
+            "suggestionsBody": "No se agrega nada hasta que elijas Agregar.",
+            "backfillOne": "Una de tus credenciales podría ir en Mi información.",
+            "backfill": "{{count}} de tus credenciales podrían ir en Mi información.",
+            "review": "Revisar",
+            "notNow": "Ahora no",
+            "add": "Agregar",
+            "fromCredential": "De una credencial",
+            "fromNamedCredential": "De tu credencial: {{name}}",
+            "suspended": "La credencial de la que viene está suspendida. Las apps todavía pueden verla hasta que la quites.",
+            "forgetPending": "Eliminaste una credencial, pero Mi información aún no pudo quitar la información que salió de ella. Seguimos intentándolo. Mientras tanto, las apps con las que compartes Mi información todavía pueden verla. Para quitarla ahora, usa Quitar en las entradas de abajo marcadas como provenientes de una credencial."
         }
     }
 }

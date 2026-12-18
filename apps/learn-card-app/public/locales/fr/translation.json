@@ -9012,7 +9012,7 @@
                     "contractSelectedTitle": "Contrat Sélectionné",
                     "copyUriButton": "Copier l'URI",
                     "copiedButton": "Copié !",
-                    "saveContractWarning": "Important : Enregistrez cette URI de Contrat — vous en aurez besoin pour envoyer des certificats plus tard.",
+                    "saveContractWarning": "Enregistrez cette URI de contrat pour demander le consentement de vos utilisateurs.",
                     "continueButton": "Continuer"
                 },
                 "redirectHandlerStep": {
@@ -9045,7 +9045,7 @@
                     "statusWarning": "Aucun jeton API trouvé",
                     "statusReadyHint": "Prêt à l'emploi",
                     "statusSelectHint": "Sélectionnez un jeton à utiliser dans votre code",
-                    "statusWarningHint": "Créez-en un pour continuer",
+                    "statusWarningHint": "Vous pouvez créer un jeton plus tard.",
                     "tokenNameLabel": "Nom du Jeton",
                     "tokenNamePlaceholder": "ex., Serveur de Production",
                     "permissionsLabel": "Autorisations",
@@ -9074,8 +9074,8 @@
                     "createdFromGuide": "Créé à partir du guide de connexion de site Web"
                 },
                 "sendCredentialsStep": {
-                    "title": "Créer des modèles de credentials",
-                    "description": "Créez des modèles de credentials que vous émettrez aux utilisateurs qui se connectent à votre application. Les modèles sont enregistrés et réutilisables pour plusieurs émissions.",
+                    "title": "Modèles de certificats (facultatif)",
+                    "description": "Aucun modèle n’est nécessaire pour demander des certificats existants. Pour en émettre, créez un modèle réutilisable maintenant ou plus tard dans l’onglet Modèles du tableau de bord.",
                     "step2Title": "Envoyer les Certificats par API",
                     "step2Desc": "Utilisez la méthode <0>send</0> pour émettre des certificats aux utilisateurs connectés à votre application :",
                     "step2Info": "Ce que cela fait : Émet le certificat de votre modèle vers l'utilisateur et l'écrit dans votre contrat de flux de consentement — tout en un seul appel.",
@@ -9104,20 +9104,20 @@
                     "didDesc": "L'identifiant décentralisé (DID) de l'utilisateur. Utilisez-le pour lui envoyer des certificats.",
                     "vpDesc": "Un VP JWT contenant un certificat délégué. Cela prouve que l'utilisateur a autorisé votre application à agir en son nom pour ce contrat.",
                     "exampleCallback": "Exemple d'URL de rappel que votre serveur recevra :",
-                    "step3Title": "Tester la Livraison de Certificats",
-                    "step3Desc": "Après avoir reçu le rappel, exécutez la commande send depuis votre backend pour émettre un certificat :",
+                    "step3Title": "Tester la livraison de certificats (facultatif)",
+                    "step3Desc": "Si votre contrat autorise l’émission, utilisez un modèle enregistré et le DID du destinataire reçu lors du rappel pour tester la livraison :",
                     "step3Verify": "Vérifier : Le destinataire devrait voir le certificat dans son portefeuille LearnCard. Vérifiez l'onglet Connexions du tableau de bord pour confirmer la livraison.",
                     "backButton": "Retour",
                     "continueButton": "Continuer vers la Mise en Ligne"
                 },
                 "goLive": {
                     "title": "Prêt à Connecter !",
-                    "description": "Vous avez configuré tout le nécessaire pour le partage de données basé sur le consentement. Activez votre intégration pour commencer à connecter avec les utilisateurs.",
-                    "completedItems0": "Contrat de flux de consentement créé",
-                    "completedItems1": "Gestionnaire de redirection configuré",
-                    "completedItems2": "Accès API configuré",
-                    "completedItems3": "Modèles de certificats créés",
-                    "completedItems4": "Intégration du flux de consentement testée"
+                    "description": "Activez votre intégration pour ouvrir le tableau de bord. Vous pourrez y ajouter des modèles de certificats à tout moment.",
+                    "completedItems0": "Contrat de consentement sélectionné",
+                    "completedItems1": "Instructions de redirection consultées",
+                    "completedItems2": "Instructions de configuration de l’API consultées",
+                    "completedItems3": "Modèles de certificats enregistrés",
+                    "completedItems4": "Instructions de test consultées"
                 },
                 "noIntegration": "Veuillez sélectionner une intégration dans le menu déroulant de l'en-tête pour continuer."
             },
@@ -11463,7 +11463,10 @@
             "emptyTitle": "Aucune activité",
             "emptyBody": "Quand vous ou une appli utilisez vos infos, cela apparaît ici.",
             "appSuggested": "{{app}} a suggéré une info pour {{categories}}",
-            "youAccepted": "Vous avez accepté une suggestion pour {{categories}}"
+            "youAccepted": "Vous avez accepté une suggestion pour {{categories}}",
+            "youAddedFromCredential": "Vous avez ajouté une info d'un justificatif à {{categories}}",
+            "credentialRevoked": "Une info d'un justificatif révoqué a été retirée de vos {{categories}}",
+            "credentialDeleted": "Vous avez supprimé un justificatif, son info a donc été retirée de vos {{categories}}"
         },
         "access": {
             "title": "Vos informations",
@@ -11510,6 +11513,25 @@
             "title": "Configurez d'abord votre profil",
             "body": "Vos informations sont liées à votre profil LearnCard. Configurez-le, puis revenez ici.",
             "setUp": "Configurer le profil"
+        },
+        "credentials": {
+            "addToMyInfo": "Ajouter à Mes infos",
+            "added": "Ajouté à Mes infos",
+            "alreadyAdded": "Déjà dans Mes infos",
+            "cantAdd": "Ce justificatif ne peut pas être ajouté à Mes infos",
+            "addFailed": "Impossible d'ajouter ce justificatif. Réessayez.",
+            "confirmHealth": "Ce justificatif contient des infos de santé. Ajouter à Mes infos ? Les apps autorisées à voir vos infos de santé pourraient le voir.",
+            "suggestionsTitle": "Suggestions issues de vos justificatifs",
+            "suggestionsBody": "Rien n'est ajouté tant que vous ne choisissez pas Ajouter.",
+            "backfillOne": "Un de vos justificatifs pourrait aller dans Mes infos.",
+            "backfill": "{{count}} de vos justificatifs pourraient aller dans Mes infos.",
+            "review": "Voir",
+            "notNow": "Plus tard",
+            "add": "Ajouter",
+            "fromCredential": "Issu d'un justificatif",
+            "fromNamedCredential": "Issu de votre justificatif : {{name}}",
+            "suspended": "Le justificatif d'origine est suspendu. Les apps peuvent encore voir cette info jusqu'à ce que vous la retiriez.",
+            "forgetPending": "Vous avez supprimé un justificatif, mais Mes infos n'a pas encore pu retirer les infos qui en proviennent. Nous continuons d'essayer. En attendant, les apps avec lesquelles vous partagez Mes infos peuvent encore les voir. Pour les retirer maintenant, utilisez Retirer sur les entrées ci-dessous marquées comme provenant d'un justificatif."
         }
     }
 }

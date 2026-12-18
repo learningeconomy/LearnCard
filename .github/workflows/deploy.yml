@@ -2560,7 +2560,7 @@ jobs:
                   bun run --cwd services/learn-card-network/ai-agent smoke:staging
 
             - name: Verify readable CloudWatch application logs
-              if: always() && env.TARGET_ENVIRONMENT == 'staging'
+              if: always() && env.TARGET_ENVIRONMENT == 'staging' && (steps.staging-smoke.outcome == 'success' || steps.staging-smoke.outcome == 'failure')
               uses: nick-fields/retry@v2
               with:
                   timeout_seconds: 20
@@ -2583,7 +2583,7 @@ jobs:
                       printf '%s\n' "$MESSAGES"
 
             - name: Require staging smoke success
-              if: always() && env.TARGET_ENVIRONMENT == 'staging'
+              if: always() && env.TARGET_ENVIRONMENT == 'staging' && (steps.staging-smoke.outcome == 'success' || steps.staging-smoke.outcome == 'failure')
               env:
                   SMOKE_OUTCOME: ${{ steps.staging-smoke.outcome }}
               run: |
