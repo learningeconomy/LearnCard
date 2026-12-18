@@ -198,6 +198,9 @@ jobs:
               if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
               run: node packages/plugins/didkit/scripts/check-wasm-numeric-status.mjs
 
+            - name: Verify URL issuer authorization behavior
+              if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+              run: node packages/plugins/didkit/scripts/check-wasm-issuer-authorization.mjs
             - name: Verify checked-in WASM matches the default init() URL
               if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
               run: node packages/plugins/didkit/scripts/check-wasm-url.mjs
