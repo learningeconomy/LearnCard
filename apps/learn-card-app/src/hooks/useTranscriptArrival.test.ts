@@ -36,6 +36,14 @@ const mocks = vi.hoisted(() => ({
     pushHandler: undefined as ((payload: unknown) => void) | undefined,
 }));
 
+// Like react-query's refetch: resolves with the query result (here, the current list).
+beforeEach(() => {
+    mocks.incomingCredentials.refetch.mockImplementation(async () => ({
+        data: mocks.incomingCredentials.data,
+        isError: false,
+    }));
+});
+
 /**
  * In-memory Storage: Node 25 ships an experimental global `localStorage` that
  * shadows jsdom's and lacks `clear()`, so the hook's persistence is exercised
@@ -907,6 +915,79 @@ describe('useTranscriptArrival', () => {
         mocks.incomingCredentials.refetch.mockClear();
         mocks.appStateHandler?.({ isActive: false });
         expect(mocks.incomingCredentials.refetch).not.toHaveBeenCalled();
+    });
+
+    it('refreshes the request status on resume', async () => {
+        renderHook(() => useTranscriptArrival(activeParams));
+        await vi.waitFor(() => expect(mocks.appStateHandler).toBeDefined());
+
+        mocks.invalidateQueries.mockClear();
+        mocks.appStateHandler?.({ isActive: true });
+        expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+            queryKey: ['transcriptStatus'],
+        });
+    });
+
+    it('checkAgain examines the freshly fetched list, not the one it started with', async () => {
+        mocks.incomingCredentials.data = [];
+        const { result } = renderHook(() => useTranscriptArrival(activeParams));
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        mocks.wallet.read.get.mockResolvedValue(VALID_VC);
+
+        // The transcript is only in the result the refetch returns.
+        mocks.incomingCredentials.refetch.mockResolvedValueOnce({
+            data: [{ uri: 'u-fresh', from: ISSUER_PROFILE_ID, sent: SENT_AFTER_REQUEST }],
+            isError: false,
+        });
+        let outcome: string | undefined;
+        await act(async () => {
+            outcome = await result.current.checkAgain();
+        });
+
+        expect(mocks.wallet.read.get).toHaveBeenCalledWith('u-fresh');
+        expect(mocks.claimIncomingCredential).toHaveBeenCalledTimes(1);
+        expect(outcome).toBe('found');
+    });
+
+    it('checkAgain reports not_found when the fresh list has nothing', async () => {
+        mocks.incomingCredentials.data = [];
+        const { result } = renderHook(() => useTranscriptArrival(activeParams));
+        await act(() => vi.advanceTimersByTimeAsync(0));
+
+        let outcome: string | undefined;
+        await act(async () => {
+            outcome = await result.current.checkAgain();
+        });
+        expect(outcome).toBe('not_found');
+    });
+
+    it.each([
+        ['returns an error', () => ({ data: undefined, isError: true })],
+        ['returns nothing', () => undefined],
+    ])('checkAgain reports failed when the refetch %s', async (_label, result) => {
+        mocks.incomingCredentials.data = [];
+        const hook = renderHook(() => useTranscriptArrival(activeParams));
+        await act(() => vi.advanceTimersByTimeAsync(0));
+
+        mocks.incomingCredentials.refetch.mockResolvedValueOnce(result());
+        let outcome: string | undefined;
+        await act(async () => {
+            outcome = await hook.result.current.checkAgain();
+        });
+        expect(outcome).toBe('failed');
+    });
+
+    it('checkAgain reports failed when the refetch rejects', async () => {
+        mocks.incomingCredentials.data = [];
+        const hook = renderHook(() => useTranscriptArrival(activeParams));
+        await act(() => vi.advanceTimersByTimeAsync(0));
+
+        mocks.incomingCredentials.refetch.mockRejectedValueOnce(new Error('offline'));
+        let outcome: string | undefined;
+        await act(async () => {
+            outcome = await hook.result.current.checkAgain();
+        });
+        expect(outcome).toBe('failed');
     });
 
     it('refetches on a foreground CREDENTIAL_RECEIVED push, ignoring other push types', async () => {

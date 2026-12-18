@@ -345,6 +345,15 @@ export type UseTranscriptArrivalParams = {
     deliveredCredentialUri?: string;
 };
 
+/**
+ * Result of a manual check: `found` when this check added the transcript or found a record
+ * it could not confirm, `not_found` when the fresh incoming list held nothing for this
+ * request, `failed` when the list could not be fetched or the check itself failed.
+ */
+type IncomingCredentialList = ReturnType<typeof useGetIncomingCredentials>['data'];
+
+export type TranscriptCheckOutcome = 'found' | 'not_found' | 'failed';
+
 export type UseTranscriptArrivalResult = {
     /**
      * True once this request was polled for the whole `POLL_WINDOW_MS` this session
@@ -366,10 +375,11 @@ export type UseTranscriptArrivalResult = {
      */
     hasUnconfirmedRecord: boolean;
     /**
-     * Restarts the polling window, forgets cached rejections, and re-checks now. Resolves
-     * once that check has run, so callers can show it was checked.
+     * Restarts the polling window, forgets cached rejections, fetches the incoming list
+     * again, and checks that fresh list (after any check already running). Resolves with the
+     * outcome only once the fresh results were examined; never rejects.
      */
-    checkAgain: () => Promise<void>;
+    checkAgain: () => Promise<TranscriptCheckOutcome>;
 };
 
 /**
@@ -422,7 +432,15 @@ export const useTranscriptArrival = ({
     const busyRef = useRef(false);
     /** A check was requested while one was running; run it again with the latest inputs. */
     const rerunRef = useRef(false);
-    const checkCredentialsRef = useRef<() => Promise<void>>(async () => undefined);
+    /**
+     * Runs the check, optionally over a freshly fetched incoming list. Resolves `false` only
+     * when the check itself failed (it is then retried with backoff).
+     */
+    const checkCredentialsRef = useRef<(incoming?: IncomingCredentialList) => Promise<boolean>>(
+        async () => true
+    );
+    /** Settles when the running check (if any) finishes. */
+    const inFlightRef = useRef<Promise<void>>(undefined);
     const retryRef = useRef({ delay: INITIAL_POLL_MS, at: 0 });
     /**
      * When an accepted transcript's wallet entry was first seen missing, by URI. A hand
@@ -472,343 +490,358 @@ export const useTranscriptArrival = ({
         return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
     }, []);
 
-    const checkCredentials = useCallback(async (): Promise<void> => {
-        if (!isActive) return;
-        // Never drop a request made mid-check (e.g. a refetch delivering a new incoming
-        // list while a foreground re-check runs): queue one rerun of the latest closure.
-        if (busyRef.current) {
-            rerunRef.current = true;
-            return;
-        }
-        if (Date.now() < retryRef.current.at) return;
-        if (!issuerDid || !issuerProfileId || !requestId || !requestedAt) return;
+    const checkCredentials = useCallback(
+        async (freshIncoming?: IncomingCredentialList): Promise<boolean> => {
+            if (!isActive) return true;
+            // Never drop a request made mid-check (e.g. a refetch delivering a new incoming
+            // list while a foreground re-check runs): queue one rerun of the latest closure.
+            if (busyRef.current) {
+                rerunRef.current = true;
+                return true;
+            }
+            if (Date.now() < retryRef.current.at) return true;
+            if (!issuerDid || !issuerProfileId || !requestId || !requestedAt) return true;
 
-        busyRef.current = true;
-        try {
-            const {
-                initWallet: loadWallet,
-                addVCtoWallet: addToWallet,
-                track: trackEvent,
-            } = depsRef.current;
-            const wallet = await loadWallet();
-            const userDid = wallet.id.did();
-            const storageKey = getTranscriptPendingReceivedKey(userDid, requestId);
-            const persistPending = (pending: boolean): void => {
+            busyRef.current = true;
+            let finishInFlight: () => void = () => undefined;
+            inFlightRef.current = new Promise<void>(resolve => {
+                finishInFlight = resolve;
+            });
+            let ok = true;
+            try {
+                const {
+                    initWallet: loadWallet,
+                    addVCtoWallet: addToWallet,
+                    track: trackEvent,
+                } = depsRef.current;
+                const wallet = await loadWallet();
+                const userDid = wallet.id.did();
+                const storageKey = getTranscriptPendingReceivedKey(userDid, requestId);
+                const persistPending = (pending: boolean): void => {
+                    try {
+                        if (pending) localStorage.setItem(storageKey, 'true');
+                        else localStorage.removeItem(storageKey);
+                    } catch (error) {
+                        log.warn('transcript-arrival.pending-storage.failed', error);
+                    }
+                };
                 try {
-                    if (pending) localStorage.setItem(storageKey, 'true');
-                    else localStorage.removeItem(storageKey);
+                    if (localStorage.getItem(storageKey)) pendingMarkRef.current = requestId;
                 } catch (error) {
                     log.warn('transcript-arrival.pending-storage.failed', error);
                 }
-            };
-            try {
-                if (localStorage.getItem(storageKey)) pendingMarkRef.current = requestId;
-            } catch (error) {
-                log.warn('transcript-arrival.pending-storage.failed', error);
-            }
-            /**
-             * Makes sure the transcript is in the wallet index, re-adding it (which re-runs
-             * managed verification) when a network accept outlived a failed wallet write.
-             *
-             * With `confirmMiss`, a missing entry is only re-added once it is still missing
-             * at least `INITIAL_POLL_MS` after it was first seen missing; until then this
-             * throws so the check is retried with backoff. That keeps a hand claim whose
-             * network accept finished before its wallet write from being saved twice.
-             */
-            const ensureInWallet = async (
-                uri: string,
-                { confirmMiss = false }: { confirmMiss?: boolean } = {}
-            ): Promise<void> => {
-                const records = await wallet.index.LearnCloud.get({ uri }, { cache: 'skip-cache' });
-                if (records && records.length > 0) {
-                    walletMissAtRef.current.delete(uri);
-                    return;
-                }
-                if (confirmMiss) {
-                    const firstMissAt = walletMissAtRef.current.get(uri);
-                    if (firstMissAt === undefined) {
-                        walletMissAtRef.current.set(uri, Date.now());
-                        throw new Error('The transcript is not in the wallet yet');
+                /**
+                 * Makes sure the transcript is in the wallet index, re-adding it (which re-runs
+                 * managed verification) when a network accept outlived a failed wallet write.
+                 *
+                 * With `confirmMiss`, a missing entry is only re-added once it is still missing
+                 * at least `INITIAL_POLL_MS` after it was first seen missing; until then this
+                 * throws so the check is retried with backoff. That keeps a hand claim whose
+                 * network accept finished before its wallet write from being saved twice.
+                 */
+                const ensureInWallet = async (
+                    uri: string,
+                    { confirmMiss = false }: { confirmMiss?: boolean } = {}
+                ): Promise<void> => {
+                    const records = await wallet.index.LearnCloud.get(
+                        { uri },
+                        { cache: 'skip-cache' }
+                    );
+                    if (records && records.length > 0) {
+                        walletMissAtRef.current.delete(uri);
+                        return;
                     }
-                    if (Date.now() - firstMissAt < INITIAL_POLL_MS) {
-                        throw new Error('The transcript is not in the wallet yet');
+                    if (confirmMiss) {
+                        const firstMissAt = walletMissAtRef.current.get(uri);
+                        if (firstMissAt === undefined) {
+                            walletMissAtRef.current.set(uri, Date.now());
+                            throw new Error('The transcript is not in the wallet yet');
+                        }
+                        if (Date.now() - firstMissAt < INITIAL_POLL_MS) {
+                            throw new Error('The transcript is not in the wallet yet');
+                        }
                     }
+                    log.warn('transcript-arrival.wallet-entry.missing');
+                    const added = await addToWallet({ uri });
+                    if (!added) throw new Error('The transcript could not be added to the wallet');
+                };
+                const markReceived = async (): Promise<void> => {
+                    await wallet.invoke.transcriptsMarkReceived({ requestId });
+                    pendingMarkRef.current = undefined;
+                    persistPending(false);
+                    await Promise.all([
+                        queryClient.invalidateQueries({ queryKey: ['incomingCredentials'] }),
+                        queryClient.invalidateQueries({ queryKey: ['transcriptStatus'] }),
+                        queryClient.invalidateQueries({ queryKey: ['useGetCredentials'] }),
+                    ]);
+                    void trackEvent(AnalyticsEvents.TRANSCRIPT_ARRIVED, {});
+                };
+                if (pendingMarkRef.current === requestId) {
+                    hasAcceptedRef.current = true;
+                    await markReceived();
+                    return true;
                 }
-                log.warn('transcript-arrival.wallet-entry.missing');
-                const added = await addToWallet({ uri });
-                if (!added) throw new Error('The transcript could not be added to the wallet');
-            };
-            const markReceived = async (): Promise<void> => {
-                await wallet.invoke.transcriptsMarkReceived({ requestId });
-                pendingMarkRef.current = undefined;
-                persistPending(false);
-                await Promise.all([
-                    queryClient.invalidateQueries({ queryKey: ['incomingCredentials'] }),
-                    queryClient.invalidateQueries({ queryKey: ['transcriptStatus'] }),
-                    queryClient.invalidateQueries({ queryKey: ['useGetCredentials'] }),
-                ]);
-                void trackEvent(AnalyticsEvents.TRANSCRIPT_ARRIVED, {});
-            };
-            if (pendingMarkRef.current === requestId) {
-                hasAcceptedRef.current = true;
-                await markReceived();
-                return;
-            }
-            if (hasAcceptedRef.current) return;
+                if (hasAcceptedRef.current) return true;
 
-            const rejected = getRejectedUris(requestId);
-            setIsLinkRejected(
-                Boolean(deliveredCredentialUri && rejected.has(deliveredCredentialUri))
-            );
-            // Shared across instances: another card or the notification path may have found it.
-            if (invalidUrisByRequest.get(requestId)?.size) setUnconfirmedRequestId(requestId);
-            const getReceived = () => wallet.invoke.getReceivedCredentials(issuerProfileId);
-            let incoming = incomingCredentials;
-            let received: Awaited<ReturnType<typeof getReceived>> | undefined;
-            let linkedMissing = false;
-            if (deliveredCredentialUri && !rejected.has(deliveredCredentialUri) && incoming) {
-                const uri = deliveredCredentialUri;
-                const previousMiss = linkedMissAtRef.current;
-                const sameLink = previousMiss?.requestId === requestId && previousMiss.uri === uri;
-                if (incoming.some(credential => credential.uri === uri)) {
-                    linkedMissAtRef.current = undefined;
-                } else if (!sameLink) {
-                    // One cached miss can be a delivery or hand-accept still settling.
-                    received = await getReceived();
-                    if (received && !received.some(credential => credential.uri === uri)) {
-                        linkedMissAtRef.current = { requestId, uri, at: Date.now() };
-                    }
-                } else if (Date.now() - previousMiss.at >= INITIAL_POLL_MS) {
-                    // Confirm with successful fresh reads, incoming first so a claim
-                    // moving between lists can still be seen in the received list.
-                    const refreshed = await refetch({ cancelRefetch: false });
-                    if (refreshed.isSuccess && refreshed.data) {
-                        incoming = refreshed.data;
-                        if (incoming.some(credential => credential.uri === uri)) {
-                            linkedMissAtRef.current = undefined;
-                        } else {
-                            received = await getReceived();
-                            if (received?.some(credential => credential.uri === uri)) {
+                const rejected = getRejectedUris(requestId);
+                setIsLinkRejected(
+                    Boolean(deliveredCredentialUri && rejected.has(deliveredCredentialUri))
+                );
+                // Shared across instances: another card or the notification path may have found it.
+                if (invalidUrisByRequest.get(requestId)?.size) setUnconfirmedRequestId(requestId);
+                const getReceived = () => wallet.invoke.getReceivedCredentials(issuerProfileId);
+                let incoming = freshIncoming ?? incomingCredentials;
+                let received: Awaited<ReturnType<typeof getReceived>> | undefined;
+                let linkedMissing = false;
+                if (deliveredCredentialUri && !rejected.has(deliveredCredentialUri) && incoming) {
+                    const uri = deliveredCredentialUri;
+                    const previousMiss = linkedMissAtRef.current;
+                    const sameLink =
+                        previousMiss?.requestId === requestId && previousMiss.uri === uri;
+                    if (incoming.some(credential => credential.uri === uri)) {
+                        linkedMissAtRef.current = undefined;
+                    } else if (!sameLink) {
+                        // One cached miss can be a delivery or hand-accept still settling.
+                        received = await getReceived();
+                        if (received && !received.some(credential => credential.uri === uri)) {
+                            linkedMissAtRef.current = { requestId, uri, at: Date.now() };
+                        }
+                    } else if (Date.now() - previousMiss.at >= INITIAL_POLL_MS) {
+                        // Confirm with successful fresh reads, incoming first so a claim
+                        // moving between lists can still be seen in the received list.
+                        const refreshed = await refetch({ cancelRefetch: false });
+                        if (refreshed.isSuccess && refreshed.data) {
+                            incoming = refreshed.data;
+                            if (incoming.some(credential => credential.uri === uri)) {
                                 linkedMissAtRef.current = undefined;
                             } else {
-                                linkedMissing = Boolean(received);
+                                received = await getReceived();
+                                if (received?.some(credential => credential.uri === uri)) {
+                                    linkedMissAtRef.current = undefined;
+                                } else {
+                                    linkedMissing = Boolean(received);
+                                }
                             }
                         }
                     }
                 }
-            }
-            // Prefer the linked credential again if it reappears. A miss is not a
-            // rejection, and the fallback uses all the normal verification checks.
-            const isCandidate = (uri: string): boolean =>
-                !deliveredCredentialUri ||
-                rejected.has(deliveredCredentialUri) ||
-                linkedMissing ||
-                uri === deliveredCredentialUri;
-            const noteRejected = (uri: string): void => {
-                rejected.add(uri);
-                if (uri === deliveredCredentialUri) {
-                    log.warn('transcript-arrival.linked.rejected');
-                    setIsLinkRejected(true);
-                }
-            };
-            /**
-             * Applies a candidate result: caches a rejection, records an invalid record for
-             * the student to see, and turns an inconclusive candidate into a match once it
-             * has been inconclusive long enough. Returns whether to claim it now.
-             */
-            const settle = (uri: string, result: TranscriptCandidateResult): boolean => {
-                if (result === 'match') return true;
-                if (result === 'retry') {
-                    if (!noteInconclusive(requestId, uri)) return false;
-                    log.warn('transcript-arrival.match.unconfirmed');
-                    return true;
-                }
-                noteRejected(uri);
-                if (result === 'invalid') {
-                    getInvalidUris(requestId).add(uri);
-                    setUnconfirmedRequestId(requestId);
-                }
-                return false;
-            };
-
-            for (const credInfo of incoming ?? []) {
-                // Another instance (or the notification deep link) is claiming or has
-                // claimed it; if that claim fails it is forgotten and this loop retries.
-                if (hasAcceptedRef.current || isTranscriptClaimStarted(requestId)) break;
-                if (rejected.has(credInfo.uri) || !isCandidate(credInfo.uri)) continue;
-                // `from` is the sender's network profileId (or an app listing ID). Only the
-                // issuer's configured profile qualifies; no lookup, no credential read.
-                if (credInfo.from !== issuerProfileId) {
-                    rejected.add(credInfo.uri);
-                    continue;
-                }
-
-                try {
-                    const vc = await wallet.read.get(credInfo.uri);
-                    if (!vc) continue;
-
-                    const result = await evaluateTranscriptCandidate({
-                        vc: vc as VC,
-                        senderProfileId: credInfo.from,
-                        expectedSenderProfileId: issuerProfileId,
-                        expectedIssuerDid: issuerDid,
-                        userDid,
-                        requestedAt,
-                        sentAt: credInfo.sent,
-                        expectedRequestId: requestId,
-                        wallet,
-                    });
-                    if (!settle(credInfo.uri, result)) continue;
-
-                    hasAcceptedRef.current = true;
-                    log.info(
-                        credInfo.uri === deliveredCredentialUri
-                            ? 'transcript-arrival.linked.match'
-                            : 'transcript-arrival.match.found'
-                    );
-
-                    let claimedHere: boolean;
-                    try {
-                        claimedHere = await claimTranscriptOnce(requestId, async () => {
-                            const { added } = await claimIncomingCredential({
-                                uri: credInfo.uri,
-                                wallet,
-                                addVCtoWallet: addToWallet,
-                                queryClient,
-                            });
-                            // The write reported nothing added without throwing: confirm
-                            // the entry exists (or add it) before acknowledging.
-                            if (!added) await ensureInWallet(credInfo.uri);
-                            storeTranscriptReceipt(userDid, requestId, credInfo.uri);
-                        });
-                    } catch (error) {
-                        hasAcceptedRef.current = false;
-                        throw error;
+                // Prefer the linked credential again if it reappears. A miss is not a
+                // rejection, and the fallback uses all the normal verification checks.
+                const isCandidate = (uri: string): boolean =>
+                    !deliveredCredentialUri ||
+                    rejected.has(deliveredCredentialUri) ||
+                    linkedMissing ||
+                    uri === deliveredCredentialUri;
+                const noteRejected = (uri: string): void => {
+                    rejected.add(uri);
+                    if (uri === deliveredCredentialUri) {
+                        log.warn('transcript-arrival.linked.rejected');
+                        setIsLinkRejected(true);
                     }
-                    // Claimed elsewhere: that caller acknowledges it (or leaves the
-                    // pending flag, which this hook retries).
-                    if (!claimedHere) break;
-                    pendingMarkRef.current = requestId;
-                    persistPending(true);
-                    await markReceived();
-                    // The claim's own notification update misses a notification that is
-                    // not stored yet (auto-accept often wins that race); retry it here.
-                    void completeCredentialNotification({
-                        wallet,
-                        uri: credInfo.uri,
-                        queryClient,
-                    });
-                    break;
-                } catch (error) {
-                    log.error('transcript-arrival.check.failed', error);
-                    if (pendingMarkRef.current === requestId) throw error;
-                }
-            }
+                };
+                /**
+                 * Applies a candidate result: caches a rejection, records an invalid record for
+                 * the student to see, and turns an inconclusive candidate into a match once it
+                 * has been inconclusive long enough. Returns whether to claim it now.
+                 */
+                const settle = (uri: string, result: TranscriptCandidateResult): boolean => {
+                    if (result === 'match') return true;
+                    if (result === 'retry') {
+                        if (!noteInconclusive(requestId, uri)) return false;
+                        log.warn('transcript-arrival.match.unconfirmed');
+                        return true;
+                    }
+                    noteRejected(uri);
+                    if (result === 'invalid') {
+                        getInvalidUris(requestId).add(uri);
+                        setUnconfirmedRequestId(requestId);
+                    }
+                    return false;
+                };
 
-            // A transcript claimed by hand (notifications list, generic claim modal) is
-            // accepted on the network and leaves the incoming list without anyone
-            // acknowledging the request. Look for it among the credentials already
-            // accepted from the issuer and acknowledge it here, whichever path claimed
-            // it. Skipped while (or after) a claim this session owns the acknowledgement.
-            if (hasAcceptedRef.current || isTranscriptClaimStarted(requestId)) return;
-            try {
-                const receivedCredentials = received ?? (await getReceived()) ?? [];
-                if (
-                    deliveredCredentialUri &&
-                    receivedCredentials.some(
-                        credential => credential.uri === deliveredCredentialUri
-                    )
-                ) {
-                    linkedMissAtRef.current = undefined;
-                }
-                for (const credInfo of receivedCredentials) {
+                for (const credInfo of incoming ?? []) {
+                    // Another instance (or the notification deep link) is claiming or has
+                    // claimed it; if that claim fails it is forgotten and this loop retries.
                     if (hasAcceptedRef.current || isTranscriptClaimStarted(requestId)) break;
                     if (rejected.has(credInfo.uri) || !isCandidate(credInfo.uri)) continue;
-                    if (
-                        credInfo.from !== issuerProfileId ||
-                        !isDeliveredAfterRequest(credInfo.sent, requestedAt)
-                    ) {
+                    // `from` is the sender's network profileId (or an app listing ID). Only the
+                    // issuer's configured profile qualifies; no lookup, no credential read.
+                    if (credInfo.from !== issuerProfileId) {
                         rejected.add(credInfo.uri);
                         continue;
                     }
 
-                    const vc = await wallet.read.get(credInfo.uri);
-                    if (!vc) continue;
-
-                    const result = await evaluateTranscriptCandidate({
-                        vc: vc as VC,
-                        senderProfileId: credInfo.from,
-                        expectedSenderProfileId: issuerProfileId,
-                        expectedIssuerDid: issuerDid,
-                        userDid,
-                        requestedAt,
-                        sentAt: credInfo.sent,
-                        expectedRequestId: requestId,
-                        wallet,
-                    });
-                    if (!settle(credInfo.uri, result)) continue;
-
-                    log.info('transcript-arrival.accepted-elsewhere.found');
-                    hasAcceptedRef.current = true;
-                    // Accepted on the network is not the same as saved: a claim whose
-                    // network accept succeeded but whose wallet write failed lands here
-                    // too, and the received card only reads the wallet index. Restore the
-                    // entry first (single-flight, like a claim) and acknowledge only once
-                    // it is in the wallet; a failed restore is retried with backoff. A
-                    // first miss only schedules a re-check: a hand claim still writing
-                    // its entry must not be raced into a duplicate wallet record.
-                    let restoredHere: boolean;
                     try {
-                        restoredHere = await claimTranscriptOnce(requestId, async () => {
-                            await ensureInWallet(credInfo.uri, { confirmMiss: true });
-                            storeTranscriptReceipt(userDid, requestId, credInfo.uri);
+                        const vc = await wallet.read.get(credInfo.uri);
+                        if (!vc) continue;
+
+                        const result = await evaluateTranscriptCandidate({
+                            vc: vc as VC,
+                            senderProfileId: credInfo.from,
+                            expectedSenderProfileId: issuerProfileId,
+                            expectedIssuerDid: issuerDid,
+                            userDid,
+                            requestedAt,
+                            sentAt: credInfo.sent,
+                            expectedRequestId: requestId,
+                            wallet,
                         });
+                        if (!settle(credInfo.uri, result)) continue;
+
+                        hasAcceptedRef.current = true;
+                        log.info(
+                            credInfo.uri === deliveredCredentialUri
+                                ? 'transcript-arrival.linked.match'
+                                : 'transcript-arrival.match.found'
+                        );
+
+                        let claimedHere: boolean;
+                        try {
+                            claimedHere = await claimTranscriptOnce(requestId, async () => {
+                                const { added } = await claimIncomingCredential({
+                                    uri: credInfo.uri,
+                                    wallet,
+                                    addVCtoWallet: addToWallet,
+                                    queryClient,
+                                });
+                                // The write reported nothing added without throwing: confirm
+                                // the entry exists (or add it) before acknowledging.
+                                if (!added) await ensureInWallet(credInfo.uri);
+                                storeTranscriptReceipt(userDid, requestId, credInfo.uri);
+                            });
+                        } catch (error) {
+                            hasAcceptedRef.current = false;
+                            throw error;
+                        }
+                        // Claimed elsewhere: that caller acknowledges it (or leaves the
+                        // pending flag, which this hook retries).
+                        if (!claimedHere) break;
+                        pendingMarkRef.current = requestId;
+                        persistPending(true);
+                        await markReceived();
+                        // The claim's own notification update misses a notification that is
+                        // not stored yet (auto-accept often wins that race); retry it here.
+                        void completeCredentialNotification({
+                            wallet,
+                            uri: credInfo.uri,
+                            queryClient,
+                        });
+                        break;
                     } catch (error) {
-                        hasAcceptedRef.current = false;
-                        throw new TranscriptWalletRestoreError(error);
+                        log.error('transcript-arrival.check.failed', error);
+                        if (pendingMarkRef.current === requestId) throw error;
                     }
-                    if (!restoredHere) break;
-                    pendingMarkRef.current = requestId;
-                    persistPending(true);
-                    await markReceived();
-                    void completeCredentialNotification({
-                        wallet,
-                        uri: credInfo.uri,
-                        queryClient,
-                    });
-                    break;
+                }
+
+                // A transcript claimed by hand (notifications list, generic claim modal) is
+                // accepted on the network and leaves the incoming list without anyone
+                // acknowledging the request. Look for it among the credentials already
+                // accepted from the issuer and acknowledge it here, whichever path claimed
+                // it. Skipped while (or after) a claim this session owns the acknowledgement.
+                if (hasAcceptedRef.current || isTranscriptClaimStarted(requestId)) return true;
+                try {
+                    const receivedCredentials = received ?? (await getReceived()) ?? [];
+                    if (
+                        deliveredCredentialUri &&
+                        receivedCredentials.some(
+                            credential => credential.uri === deliveredCredentialUri
+                        )
+                    ) {
+                        linkedMissAtRef.current = undefined;
+                    }
+                    for (const credInfo of receivedCredentials) {
+                        if (hasAcceptedRef.current || isTranscriptClaimStarted(requestId)) break;
+                        if (rejected.has(credInfo.uri) || !isCandidate(credInfo.uri)) continue;
+                        if (
+                            credInfo.from !== issuerProfileId ||
+                            !isDeliveredAfterRequest(credInfo.sent, requestedAt)
+                        ) {
+                            rejected.add(credInfo.uri);
+                            continue;
+                        }
+
+                        const vc = await wallet.read.get(credInfo.uri);
+                        if (!vc) continue;
+
+                        const result = await evaluateTranscriptCandidate({
+                            vc: vc as VC,
+                            senderProfileId: credInfo.from,
+                            expectedSenderProfileId: issuerProfileId,
+                            expectedIssuerDid: issuerDid,
+                            userDid,
+                            requestedAt,
+                            sentAt: credInfo.sent,
+                            expectedRequestId: requestId,
+                            wallet,
+                        });
+                        if (!settle(credInfo.uri, result)) continue;
+
+                        log.info('transcript-arrival.accepted-elsewhere.found');
+                        hasAcceptedRef.current = true;
+                        // Accepted on the network is not the same as saved: a claim whose
+                        // network accept succeeded but whose wallet write failed lands here
+                        // too, and the received card only reads the wallet index. Restore the
+                        // entry first (single-flight, like a claim) and acknowledge only once
+                        // it is in the wallet; a failed restore is retried with backoff. A
+                        // first miss only schedules a re-check: a hand claim still writing
+                        // its entry must not be raced into a duplicate wallet record.
+                        let restoredHere: boolean;
+                        try {
+                            restoredHere = await claimTranscriptOnce(requestId, async () => {
+                                await ensureInWallet(credInfo.uri, { confirmMiss: true });
+                                storeTranscriptReceipt(userDid, requestId, credInfo.uri);
+                            });
+                        } catch (error) {
+                            hasAcceptedRef.current = false;
+                            throw new TranscriptWalletRestoreError(error);
+                        }
+                        if (!restoredHere) break;
+                        pendingMarkRef.current = requestId;
+                        persistPending(true);
+                        await markReceived();
+                        void completeCredentialNotification({
+                            wallet,
+                            uri: credInfo.uri,
+                            queryClient,
+                        });
+                        break;
+                    }
+                } catch (error) {
+                    if (
+                        pendingMarkRef.current === requestId ||
+                        error instanceof TranscriptWalletRestoreError
+                    ) {
+                        throw error;
+                    }
+                    log.warn('transcript-arrival.received-check.failed', error);
                 }
             } catch (error) {
-                if (
-                    pendingMarkRef.current === requestId ||
-                    error instanceof TranscriptWalletRestoreError
-                ) {
-                    throw error;
+                ok = false;
+                retryRef.current.at = Date.now() + retryRef.current.delay;
+                retryRef.current.delay = Math.min(retryRef.current.delay * 2, MAX_POLL_MS);
+                log.error('transcript-arrival.retry.pending', error);
+            } finally {
+                busyRef.current = false;
+                finishInFlight();
+                if (rerunRef.current) {
+                    rerunRef.current = false;
+                    void checkCredentialsRef.current();
                 }
-                log.warn('transcript-arrival.received-check.failed', error);
             }
-        } catch (error) {
-            retryRef.current.at = Date.now() + retryRef.current.delay;
-            retryRef.current.delay = Math.min(retryRef.current.delay * 2, MAX_POLL_MS);
-            log.error('transcript-arrival.retry.pending', error);
-        } finally {
-            busyRef.current = false;
-            if (rerunRef.current) {
-                rerunRef.current = false;
-                void checkCredentialsRef.current();
-            }
-        }
-    }, [
-        isActive,
-        incomingCredentials,
-        issuerDid,
-        issuerProfileId,
-        requestId,
-        requestedAt,
-        deliveredCredentialUri,
-        queryClient,
-        refetch,
-    ]);
+            return ok;
+        },
+        [
+            isActive,
+            incomingCredentials,
+            issuerDid,
+            issuerProfileId,
+            requestId,
+            requestedAt,
+            deliveredCredentialUri,
+            queryClient,
+            refetch,
+        ]
+    );
 
     checkCredentialsRef.current = checkCredentials;
 
@@ -880,6 +913,8 @@ export const useTranscriptArrival = ({
         App.addListener('appStateChange', ({ isActive: appIsActive }) => {
             if (appIsActive) {
                 void refetch();
+                // The request may have settled meanwhile (e.g. issuer retries ended).
+                refreshStatusUntilLinked();
                 // Also re-checks credentials claimed by hand while the app was away.
                 void checkCredentialsRef.current();
             }
@@ -916,8 +951,8 @@ export const useTranscriptArrival = ({
         };
     }, [isActive, refetch, refreshStatusUntilLinked]);
 
-    const checkAgain = useCallback(async (): Promise<void> => {
-        if (!requestId) return;
+    const checkAgain = useCallback(async (): Promise<TranscriptCheckOutcome> => {
+        if (!requestId) return 'not_found';
         pollWindowStartedAt.delete(requestId);
         rejectedUrisByRequest.delete(requestId);
         linkedMissAtRef.current = undefined;
@@ -925,10 +960,17 @@ export const useTranscriptArrival = ({
         setIsPollingExhausted(false);
         setIsLinkRejected(false);
         setPollGeneration(generation => generation + 1);
-        await Promise.all([
-            Promise.resolve(refetch()).catch(() => undefined),
-            checkCredentialsRef.current(),
-        ]);
+        // Fetch first, then examine exactly that fresh list: a check over the previous list
+        // could report "not here yet" for a transcript that just arrived.
+        const fresh = await Promise.resolve(refetch()).catch(() => undefined);
+        if (!fresh || fresh.isError) return 'failed';
+        // Let a check already running (e.g. one the refetch itself triggered) finish first.
+        while (busyRef.current && inFlightRef.current) await inFlightRef.current;
+        const ok = await checkCredentialsRef.current(fresh.data);
+        if (!ok) return 'failed';
+        return hasAcceptedRef.current || Boolean(invalidUrisByRequest.get(requestId)?.size)
+            ? 'found'
+            : 'not_found';
     }, [requestId, refetch]);
 
     return {

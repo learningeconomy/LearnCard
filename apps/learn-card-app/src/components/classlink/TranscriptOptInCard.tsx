@@ -56,14 +56,17 @@ export const TRANSCRIPT_RESOLUTION_WAIT_MS = 10_000;
 /** A manual check stays visibly busy at least this long, so the tap always reads as heard. */
 export const TRANSCRIPT_CHECK_MIN_FEEDBACK_MS = 800;
 
-type CheckState = 'idle' | 'checking' | 'notYet';
+/** While the server is still retrying the school, re-read the request this often. */
+export const TRANSCRIPT_RETRY_STATUS_REFRESH_MS = 60_000;
 
-/** Runs a check now; its failure only means "not here yet", so it never rejects. */
-const settleQuietly = (run: () => unknown): Promise<unknown> => {
+type CheckState = 'idle' | 'checking' | 'notYet' | 'failed';
+
+/** Starts `run` now and settles with its result, or `undefined` if it throws or rejects. */
+const settle = <T,>(run: () => T | Promise<T>): Promise<T | undefined> => {
     try {
         return Promise.resolve(run()).catch(() => undefined);
     } catch {
-        return Promise.resolve();
+        return Promise.resolve(undefined);
     }
 };
 
@@ -267,6 +270,19 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
         setShowStaleRequest(false);
     }, [trackedRequestId]);
 
+    // While the server retries the school, keep re-reading the request until the retry
+    // settles, even past the arrival hook's polling window: a failed or none_yet outcome
+    // sends no push, and "Request again" stays hidden while the request reads as retrying.
+    const isRetrying = Boolean(latest?.retrying);
+    const refetchStatus = status.refetch;
+    React.useEffect(() => {
+        if (!isRetrying) return;
+        const timer = setInterval(() => {
+            if (document.visibilityState === 'visible') void refetchStatus();
+        }, TRANSCRIPT_RETRY_STATUS_REFRESH_MS);
+        return () => clearInterval(timer);
+    }, [isRetrying, refetchStatus]);
+
     // A FORBIDDEN/NOT_FOUND response means the signed-in user isn't a ClassLink
     // user at all, so the card must hide silently rather than show an error.
     const trpcCode = (status.error as { data?: { code?: string } } | null)?.data?.code;
@@ -350,18 +366,21 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
     };
 
     /**
-     * Manual "Check now"/"Check again": busy while the wallet and server are checked, then
-     * "not here yet" if nothing changed. An arrival re-renders the card into its next state.
+     * Manual "Check now"/"Check again": busy while the wallet and server are checked. "Not
+     * here yet" only once the fresh results were examined and held nothing; a check that
+     * could not run says so instead. An arrival re-renders the card into its next state.
      */
     const recheck = async (): Promise<void> => {
         if (checkState === 'checking') return;
         setCheckState('checking');
-        await Promise.all([
-            settleQuietly(checkAgain),
-            settleQuietly(() => status.refetch()),
+        const [outcome, statusResult] = await Promise.all([
+            settle(checkAgain),
+            settle(() => status.refetch()),
             new Promise(resolve => setTimeout(resolve, TRANSCRIPT_CHECK_MIN_FEEDBACK_MS)),
         ]);
-        setCheckState('notYet');
+        if (!outcome || outcome === 'failed' || !statusResult || statusResult.isError) {
+            setCheckState('failed');
+        } else setCheckState(outcome === 'found' ? 'idle' : 'notYet');
     };
     const checking = checkState === 'checking';
     const notHereYet =
@@ -372,6 +391,14 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                 className="text-sm text-grayscale-600 leading-relaxed"
             >
                 {m['transcriptOptIn.notHereYet']()}
+            </p>
+        ) : checkState === 'failed' ? (
+            <p
+                data-testid="transcript-optin-check-failed"
+                role="status"
+                className="text-sm text-grayscale-600 leading-relaxed"
+            >
+                {m['transcriptOptIn.checkFailed']()}
             </p>
         ) : null;
 

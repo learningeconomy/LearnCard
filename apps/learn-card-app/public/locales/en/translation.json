@@ -273,6 +273,7 @@
         "addedToPassportToast": "Your transcript was added to your Passport.",
         "checking": "Checking…",
         "notHereYet": "Not here yet. We'll keep watching.",
+        "checkFailed": "We couldn't check just now. Try again in a moment.",
         "staleRequestAgain": "Still nothing after a day? Your school may not have sent it yet. You can ask for it again."
     },
     "consentUpdate": {

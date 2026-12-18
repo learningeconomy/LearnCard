@@ -151,7 +151,11 @@ vi.mock('../../providers/AuthCoordinatorProvider', () => ({
 }));
 vi.mock('../../auth/classlink/startClassLinkLogin', () => ({ runClassLinkLogin: vi.fn() }));
 
-import { TranscriptOptInCard, TRANSCRIPT_STALE_AFTER_MS } from './TranscriptOptInCard';
+import {
+    TranscriptOptInCard,
+    TRANSCRIPT_RETRY_STATUS_REFRESH_MS,
+    TRANSCRIPT_STALE_AFTER_MS,
+} from './TranscriptOptInCard';
 import {
     getTranscriptReceiptKey,
     readTranscriptReceipt,
@@ -166,6 +170,8 @@ afterEach(() => {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    mocks.checkAgain.mockReset().mockResolvedValue('not_found');
+    mocks.refetchStatus.mockReset().mockResolvedValue({ isError: false });
     localStorage.clear();
     mocks.latest = undefined;
     mocks.reason = undefined;
@@ -361,6 +367,32 @@ describe('TranscriptOptInCard', () => {
         render(<TranscriptOptInCard source="wallet" />);
         expect(screen.getByText(/Your school is preparing your transcript/)).toBeTruthy();
         expect(screen.queryByTestId('transcript-optin-stale')).toBeNull();
+    });
+
+    it('keeps refreshing the status every minute while the school is being retried', async () => {
+        vi.useFakeTimers();
+        try {
+            mocks.latest = {
+                status: 'requested',
+                requestId: 'r1',
+                requestedAt: new Date().toISOString(),
+                retrying: true,
+            };
+            const { rerender } = render(<TranscriptOptInCard source="wallet" />);
+            expect(mocks.refetchStatus).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(TRANSCRIPT_RETRY_STATUS_REFRESH_MS);
+            expect(mocks.refetchStatus).toHaveBeenCalledTimes(1);
+            await vi.advanceTimersByTimeAsync(TRANSCRIPT_RETRY_STATUS_REFRESH_MS);
+            expect(mocks.refetchStatus).toHaveBeenCalledTimes(2);
+
+            const { retrying: _done, ...notRetrying } = mocks.latest;
+            mocks.latest = notRetrying;
+            rerender(<TranscriptOptInCard source="wallet" />);
+            await vi.advanceTimersByTimeAsync(TRANSCRIPT_RETRY_STATUS_REFRESH_MS * 3);
+            expect(mocks.refetchStatus).toHaveBeenCalledTimes(2);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('says the school is being retried, not that the request failed', () => {
@@ -562,7 +594,9 @@ describe('TranscriptOptInCard', () => {
 
         it('shows that Check now is working, then says nothing has arrived yet', async () => {
             let finish: () => void = () => undefined;
-            mocks.checkAgain.mockReturnValueOnce(new Promise<void>(resolve => (finish = resolve)));
+            mocks.checkAgain.mockReturnValueOnce(
+                new Promise<string>(resolve => (finish = () => resolve('not_found')))
+            );
             waiting();
             render(<TranscriptOptInCard source="wallet" />);
 
@@ -589,15 +623,53 @@ describe('TranscriptOptInCard', () => {
             expect(button.textContent).toBe('Check now');
         });
 
-        it('treats a failed check as not here yet rather than an error', async () => {
-            mocks.checkAgain.mockRejectedValueOnce(new Error('offline'));
-            mocks.refetchStatus.mockRejectedValueOnce(new Error('offline'));
+        it('says the check could not run instead of "not here yet" when it fails', async () => {
+            mocks.checkAgain.mockResolvedValueOnce('failed');
             waiting(TRANSCRIPT_STALE_AFTER_MS + 1000);
             render(<TranscriptOptInCard source="wallet" />);
             fireEvent.click(screen.getByTestId('transcript-optin-check-again'));
+            const failed = await screen.findByTestId(
+                'transcript-optin-check-failed',
+                {},
+                { timeout: 3000 }
+            );
+            expect(failed.getAttribute('role')).toBe('status');
+            expect(failed.textContent).toBe("We couldn't check just now. Try again in a moment.");
+            expect(screen.queryByTestId('transcript-optin-not-here-yet')).toBeNull();
+        });
+
+        it.each([
+            [
+                'the check rejects',
+                () => mocks.checkAgain.mockRejectedValueOnce(new Error('offline')),
+            ],
+            [
+                'the status refresh fails',
+                () => mocks.refetchStatus.mockResolvedValueOnce({ isError: true }),
+            ],
+            [
+                'the status refresh rejects',
+                () => mocks.refetchStatus.mockRejectedValueOnce(new Error('offline')),
+            ],
+        ])('reports a failed check when %s', async (_label, arrange) => {
+            arrange();
+            waiting();
+            render(<TranscriptOptInCard source="wallet" />);
+            fireEvent.click(screen.getByTestId('transcript-optin-check-now'));
             expect(
-                await screen.findByTestId('transcript-optin-not-here-yet', {}, { timeout: 3000 })
+                await screen.findByTestId('transcript-optin-check-failed', {}, { timeout: 3000 })
             ).toBeTruthy();
+        });
+
+        it('shows neither message when the check found something', async () => {
+            mocks.checkAgain.mockResolvedValueOnce('found');
+            waiting();
+            render(<TranscriptOptInCard source="wallet" />);
+            const button = screen.getByTestId('transcript-optin-check-now') as HTMLButtonElement;
+            fireEvent.click(button);
+            await waitFor(() => expect(button.disabled).toBe(false), { timeout: 3000 });
+            expect(screen.queryByTestId('transcript-optin-not-here-yet')).toBeNull();
+            expect(screen.queryByTestId('transcript-optin-check-failed')).toBeNull();
         });
 
         it('forgets the last check when a new request replaces the old one', async () => {

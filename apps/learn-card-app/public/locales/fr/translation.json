@@ -230,6 +230,7 @@
         "addedToPassportToast": "Votre relevé de notes a été ajouté à votre Passeport.",
         "checking": "Vérification…",
         "notHereYet": "Pas encore arrivé. Nous continuons à surveiller.",
+        "checkFailed": "Nous n'avons pas pu vérifier pour le moment. Réessayez dans un instant.",
         "staleRequestAgain": "Toujours rien après une journée ? Votre école ne l'a peut-être pas encore envoyé. Vous pouvez le demander à nouveau."
     },
     "consentUpdate": {

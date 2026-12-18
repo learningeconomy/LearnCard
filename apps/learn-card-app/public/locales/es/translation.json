@@ -230,6 +230,7 @@
         "addedToPassportToast": "Tu expediente académico se agregó a tu Pasaporte.",
         "checking": "Comprobando…",
         "notHereYet": "Todavía no ha llegado. Seguiremos atentos.",
+        "checkFailed": "No pudimos comprobarlo ahora. Inténtalo de nuevo en un momento.",
         "staleRequestAgain": "¿Sigue sin llegar después de un día? Es posible que tu escuela aún no lo haya enviado. Puedes volver a solicitarlo."
     },
     "consentUpdate": {
