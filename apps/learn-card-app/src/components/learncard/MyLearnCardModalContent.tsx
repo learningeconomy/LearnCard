@@ -26,6 +26,7 @@ import OrangeProfileIcon from 'learn-card-base/svgs/OrangeProfileIcon';
 import UserContact from '../user-profile/UserContact/UserContact';
 import LogoutLoadingPage from '../../pages/login/LoginPageLoader/LogoutLoader';
 import AdminToolsModal from '../../pages/adminToolsPage/AdminToolsModal/AdminToolsModal';
+const DataSharingDrawer = React.lazy(() => import('../../pages/data-sharing/DataSharingDrawer'));
 import { WrenchColorFillIcon } from 'learn-card-base/svgs/WrenchIcon';
 import ShieldCheck from 'learn-card-base/svgs/ShieldCheck';
 import PrivacyLock from 'learn-card-base/svgs/PrivacyLock';
@@ -292,8 +293,13 @@ const MyLearnCardModal: React.FC<MyLearnCardModalProps> = ({
                 Icon: PrivacyLock,
                 caretText: '',
                 onClick: () => {
-                    closeModal();
-                    navigate('/privacy-and-data');
+                    newModal(
+                        <React.Suspense fallback={null}>
+                            <DataSharingDrawer />
+                        </React.Suspense>,
+                        {},
+                        { desktop: ModalTypes.Right, mobile: ModalTypes.Right }
+                    );
                 },
             },
             {

@@ -84,6 +84,21 @@ export const installNetwork = async (page: Page): Promise<TrpcMock> => {
                     truncated: false,
                 }) satisfies BrainOutputs['hcp']['v1']['entries']['list']
         );
+        // The Data Sharing drawer also reads the grant lists and the audit log, which
+        // join the same brain batch as contracts.getAllContractRequestsForProfile.
+        // Without defaults that batch is aborted and pending invitations never load.
+        trpc.on(
+            'hcp.v1.grants.list',
+            () => [] satisfies BrainOutputs['hcp']['v1']['grants']['list']
+        );
+        trpc.on(
+            'hcp.v1.audit.list',
+            () =>
+                ({
+                    events: [],
+                    nextCursor: null,
+                }) satisfies BrainOutputs['hcp']['v1']['audit']['list']
+        );
         await trpc.install();
     }
 

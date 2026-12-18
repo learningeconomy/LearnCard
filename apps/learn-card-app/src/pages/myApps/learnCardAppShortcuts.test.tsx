@@ -46,6 +46,17 @@ describe('LEARNCARD_APP_SHORTCUTS', () => {
         ]);
     });
 
+    it('opens the Data Sharing drawer from the My Apps tile when the helper is wired', () => {
+        const push = vi.fn();
+        const openDataSharing = vi.fn();
+        const dataSharing = LEARNCARD_APP_SHORTCUTS.find(s => s.title === 'Data Sharing')!;
+
+        dataSharing.getAction({ push, openDataSharing })();
+
+        expect(openDataSharing).toHaveBeenCalledTimes(1);
+        expect(push).not.toHaveBeenCalled();
+    });
+
     it('routes Boost a Friend to the permanent route', () => {
         const push = vi.fn();
         const boost = LEARNCARD_APP_SHORTCUTS.find(s => s.title === 'Boost a Friend')!;

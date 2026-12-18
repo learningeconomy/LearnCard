@@ -44,21 +44,23 @@ const useHcpClient = (): (() => Promise<HcpClient>) => {
 };
 
 /** The person's entries that are not withdrawn, newest first. */
-export const useHcpEntries = () => {
+export const useHcpEntries = (enabled = true) => {
     const key = useHcpKey();
     const client = useHcpClient();
     return useQuery({
         queryKey: [...key, 'entries'],
         queryFn: async () => (await client()).entries.list.query({}),
+        enabled,
     });
 };
 
-export const useHcpGrants = (status: HcpGrantStatus = 'active') => {
+export const useHcpGrants = (status: HcpGrantStatus = 'active', enabled = true) => {
     const key = useHcpKey();
     const client = useHcpClient();
     return useQuery({
         queryKey: [...key, 'grants', status],
         queryFn: async () => (await client()).grants.list.query({ status }),
+        enabled,
     });
 };
 
@@ -74,7 +76,7 @@ export const useHcpContractOffer = (contractUri: string | null) => {
 };
 
 /** The audit log, newest first, 50 events a page. */
-export const useHcpActivity = () => {
+export const useHcpActivity = (enabled = true) => {
     const key = useHcpKey();
     const client = useHcpClient();
     return useInfiniteQuery({
@@ -83,6 +85,7 @@ export const useHcpActivity = () => {
         queryFn: async ({ pageParam }) =>
             (await client()).audit.list.query({ limit: 50, cursor: pageParam }),
         getNextPageParam: page => page.nextCursor ?? undefined,
+        enabled,
     });
 };
 
