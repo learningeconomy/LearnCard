@@ -17,9 +17,10 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
-from typing import Any, ClassVar, Dict, List
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, field_validator
+from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
+from openapi_client.models.public_share_links_content200_response_clr_endorsement_access import PublicShareLinksContent200ResponseClrEndorsementAccess
 from openapi_client.models.share_links_create_request_envelope import ShareLinksCreateRequestEnvelope
 from typing import Optional, Set
 from typing_extensions import Self
@@ -34,14 +35,26 @@ class PublicShareLinksContent200Response(BaseModel):
     envelope: ShareLinksCreateRequestEnvelope
     content_url: StrictStr = Field(alias="contentUrl")
     receipt: Annotated[str, Field(min_length=22, strict=True, max_length=128)]
+    clr_endorsements_bound: Optional[StrictBool] = Field(default=None, alias="clrEndorsementsBound")
+    clr_endorsement_access: Optional[PublicShareLinksContent200ResponseClrEndorsementAccess] = Field(default=None, alias="clrEndorsementAccess")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["id", "contentVersion", "envelope", "contentUrl", "receipt"]
+    __properties: ClassVar[List[str]] = ["id", "contentVersion", "envelope", "contentUrl", "receipt", "clrEndorsementsBound", "clrEndorsementAccess"]
 
     @field_validator('receipt', mode="before")
     def receipt_validate_regular_expression(cls, value):
         """Validates the regular expression"""
         if isinstance(value, str) and not re.match(r"^[A-Za-z0-9_-]+$", value):
             raise ValueError(r"must validate the regular expression /^[A-Za-z0-9_-]+$/")
+        return value
+
+    @field_validator('clr_endorsements_bound')
+    def clr_endorsements_bound_validate_enum(cls, value):
+        """Validates the enum"""
+        if value is None:
+            return value
+
+        if value not in set(['true']):
+            raise ValueError("must be one of enum values ('true')")
         return value
 
     model_config = ConfigDict(
@@ -87,6 +100,9 @@ class PublicShareLinksContent200Response(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of envelope
         if self.envelope:
             _dict['envelope'] = self.envelope.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of clr_endorsement_access
+        if self.clr_endorsement_access:
+            _dict['clrEndorsementAccess'] = self.clr_endorsement_access.to_dict()
         # puts key-value pairs in additional_properties in the top level
         if self.additional_properties is not None:
             for _key, _value in self.additional_properties.items():
@@ -108,7 +124,9 @@ class PublicShareLinksContent200Response(BaseModel):
             "contentVersion": obj.get("contentVersion"),
             "envelope": ShareLinksCreateRequestEnvelope.from_dict(obj["envelope"]) if obj.get("envelope") is not None else None,
             "contentUrl": obj.get("contentUrl"),
-            "receipt": obj.get("receipt")
+            "receipt": obj.get("receipt"),
+            "clrEndorsementsBound": obj.get("clrEndorsementsBound"),
+            "clrEndorsementAccess": PublicShareLinksContent200ResponseClrEndorsementAccess.from_dict(obj["clrEndorsementAccess"]) if obj.get("clrEndorsementAccess") is not None else None
         }
         # Missing properties must remain unset; explicit nulls still participate in validation.
         _obj = cls.model_validate({key: value for key, value in _values.items() if key in obj})

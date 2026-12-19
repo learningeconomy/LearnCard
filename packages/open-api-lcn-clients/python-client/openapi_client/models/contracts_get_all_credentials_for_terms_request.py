@@ -17,8 +17,9 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, field_validator
 from typing import Any, ClassVar, Dict, List, Optional, Union
+from typing_extensions import Annotated
 from typing import Optional, Set
 from typing_extensions import Self
 from pydantic_core import to_jsonable_python
@@ -31,7 +32,19 @@ class ContractsGetAllCredentialsForTermsRequest(BaseModel):
     cursor: Optional[StrictStr] = None
     sort: Optional[StrictStr] = None
     include_received: Optional[StrictBool] = Field(default=False, alias="includeReceived")
-    __properties: ClassVar[List[str]] = ["limit", "cursor", "sort", "includeReceived"]
+    actions: Optional[Annotated[List[StrictStr], Field(min_length=1)]] = None
+    __properties: ClassVar[List[str]] = ["limit", "cursor", "sort", "includeReceived", "actions"]
+
+    @field_validator('actions')
+    def actions_validate_enum(cls, value):
+        """Validates the enum"""
+        if value is None:
+            return value
+
+        for i in value:
+            if i not in set(['write', 'suggest']):
+                raise ValueError("each list item must be one of ('write', 'suggest')")
+        return value
 
     model_config = ConfigDict(
         validate_by_name=True,
@@ -86,7 +99,8 @@ class ContractsGetAllCredentialsForTermsRequest(BaseModel):
             "limit": obj.get("limit") if obj.get("limit") is not None else 25,
             "cursor": obj.get("cursor"),
             "sort": obj.get("sort"),
-            "includeReceived": obj.get("includeReceived") if obj.get("includeReceived") is not None else False
+            "includeReceived": obj.get("includeReceived") if obj.get("includeReceived") is not None else False,
+            "actions": obj.get("actions")
         }
         # Missing properties must remain unset; explicit nulls still participate in validation.
         _obj = cls.model_validate({key: value for key, value in _values.items() if key in obj})

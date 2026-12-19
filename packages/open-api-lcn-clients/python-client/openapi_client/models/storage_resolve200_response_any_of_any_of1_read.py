@@ -20,7 +20,7 @@ import json
 from pydantic import BaseModel, ConfigDict, StrictBool
 from typing import Any, ClassVar, Dict, List, Optional
 from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_contract_contract_read_personal_value import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadPersonalValue
-from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_contract_contract_write_credentials import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentials
+from openapi_client.models.storage_resolve200_response_any_of_any_of1_read_credentials import StorageResolve200ResponseAnyOfAnyOf1ReadCredentials
 from typing import Optional, Set
 from typing_extensions import Self
 from pydantic_core import to_jsonable_python
@@ -30,7 +30,7 @@ class StorageResolve200ResponseAnyOfAnyOf1Read(BaseModel):
     StorageResolve200ResponseAnyOfAnyOf1Read
     """ # noqa: E501
     anonymize: Optional[StrictBool] = None
-    credentials: CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentials
+    credentials: StorageResolve200ResponseAnyOfAnyOf1ReadCredentials
     personal: Dict[str, CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadPersonalValue]
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["anonymize", "credentials", "personal"]
@@ -102,7 +102,7 @@ class StorageResolve200ResponseAnyOfAnyOf1Read(BaseModel):
 
         _values = {
             "anonymize": obj.get("anonymize"),
-            "credentials": CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentials.from_dict(obj["credentials"]) if obj.get("credentials") is not None else None,
+            "credentials": StorageResolve200ResponseAnyOfAnyOf1ReadCredentials.from_dict(obj["credentials"]) if obj.get("credentials") is not None else None,
             "personal": dict(
                 (_k, CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadPersonalValue.from_dict(_v))
                 for _k, _v in obj["personal"].items()

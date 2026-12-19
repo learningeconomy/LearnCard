@@ -39,7 +39,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContrac
                 type = 'credential',
                 key = '',
                 required = True,
-                reason = ''
+                reason = '',
+                can_write = True
             )
         else:
             return CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLatestUpdateDiffRemovedInner(

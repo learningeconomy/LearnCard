@@ -38,6 +38,9 @@ class TestContractsConsentToContractRequestTermsWrite(unittest.TestCase):
                 credentials = openapi_client.models.contracts_consent_to_contract_request_terms_write_credentials.contracts_consentToContract_request_terms_write_credentials(
                     categories = {
                         'key' : True
+                        }, 
+                    can_write = {
+                        'key' : True
                         }, ),
                 personal = {
                     'key' : True

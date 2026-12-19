@@ -16,7 +16,7 @@ from pydantic import validate_call, Field, StrictFloat, StrictStr, StrictInt
 from typing import Any, Dict, List, Optional, Tuple, Union
 from typing_extensions import Annotated
 
-from pydantic import Field, StrictBool, StrictStr
+from pydantic import Field, StrictBool, StrictStr, field_validator
 from typing import List, Optional
 from typing_extensions import Annotated
 from openapi_client.models.credential_accept_credential_request import CredentialAcceptCredentialRequest
@@ -2024,6 +2024,7 @@ class CredentialsApi:
         self,
         limit: Optional[Annotated[int, Field(lt=100, strict=True, gt=0)]] = None,
         to: Optional[StrictStr] = None,
+        endorsement_request_id: Optional[Annotated[str, Field(strict=True)]] = None,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -2045,6 +2046,8 @@ class CredentialsApi:
         :type limit: int
         :param to:
         :type to: str
+        :param endorsement_request_id:
+        :type endorsement_request_id: str
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
                                  timeout. It can also be a pair (tuple) of
@@ -2070,6 +2073,7 @@ class CredentialsApi:
         _param = self._credential_sent_credentials_serialize(
             limit=limit,
             to=to,
+            endorsement_request_id=endorsement_request_id,
             _request_auth=_request_auth,
             _content_type=_content_type,
             _headers=_headers,
@@ -2100,6 +2104,7 @@ class CredentialsApi:
         self,
         limit: Optional[Annotated[int, Field(lt=100, strict=True, gt=0)]] = None,
         to: Optional[StrictStr] = None,
+        endorsement_request_id: Optional[Annotated[str, Field(strict=True)]] = None,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -2121,6 +2126,8 @@ class CredentialsApi:
         :type limit: int
         :param to:
         :type to: str
+        :param endorsement_request_id:
+        :type endorsement_request_id: str
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
                                  timeout. It can also be a pair (tuple) of
@@ -2146,6 +2153,7 @@ class CredentialsApi:
         _param = self._credential_sent_credentials_serialize(
             limit=limit,
             to=to,
+            endorsement_request_id=endorsement_request_id,
             _request_auth=_request_auth,
             _content_type=_content_type,
             _headers=_headers,
@@ -2176,6 +2184,7 @@ class CredentialsApi:
         self,
         limit: Optional[Annotated[int, Field(lt=100, strict=True, gt=0)]] = None,
         to: Optional[StrictStr] = None,
+        endorsement_request_id: Optional[Annotated[str, Field(strict=True)]] = None,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -2197,6 +2206,8 @@ class CredentialsApi:
         :type limit: int
         :param to:
         :type to: str
+        :param endorsement_request_id:
+        :type endorsement_request_id: str
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
                                  timeout. It can also be a pair (tuple) of
@@ -2222,6 +2233,7 @@ class CredentialsApi:
         _param = self._credential_sent_credentials_serialize(
             limit=limit,
             to=to,
+            endorsement_request_id=endorsement_request_id,
             _request_auth=_request_auth,
             _content_type=_content_type,
             _headers=_headers,
@@ -2247,6 +2259,7 @@ class CredentialsApi:
         self,
         limit,
         to,
+        endorsement_request_id,
         _request_auth,
         _content_type,
         _headers,
@@ -2276,6 +2289,10 @@ class CredentialsApi:
         if to is not None:
             
             _query_params.append(('to', to))
+            
+        if endorsement_request_id is not None:
+            
+            _query_params.append(('endorsementRequestId', endorsement_request_id))
             
         # process the header parameters
         # process the form parameters

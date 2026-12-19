@@ -37,6 +37,14 @@ class TestContractsUpdateConsentedContractTermsRequest(unittest.TestCase):
             return ContractsUpdateConsentedContractTermsRequest(
                 uri = '',
                 terms = openapi_client.models.contracts_consent_to_contract_request_terms.contracts_consentToContract_request_terms(
+                    external_grant = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_external_grant.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_externalGrant(
+                        issuer = 'k0', 
+                        ref = 'k0', 
+                        revision = 0, 
+                        hash = 'k0', ), 
+                    outcomes = [
+                        ''
+                        ], 
                     read = openapi_client.models.contracts_consent_to_contract_request_terms_read.contracts_consentToContract_request_terms_read(
                         anonymize = True, 
                         credentials = openapi_client.models.contracts_consent_to_contract_request_terms_read_credentials.contracts_consentToContract_request_terms_read_credentials(
@@ -49,7 +57,8 @@ class TestContractsUpdateConsentedContractTermsRequest(unittest.TestCase):
                                         ''
                                         ], 
                                     share_all = True, 
-                                    share_until = '', )
+                                    share_until = '', 
+                                    field_generation = '', )
                                 }, ), 
                         personal = {
                             'key' : ''
@@ -57,7 +66,11 @@ class TestContractsUpdateConsentedContractTermsRequest(unittest.TestCase):
                     write = openapi_client.models.contracts_consent_to_contract_request_terms_write.contracts_consentToContract_request_terms_write(), 
                     denied_writers = [
                         ''
-                        ], ),
+                        ], 
+                    hcp = openapi_client.models.contracts_consent_to_contract_request_terms_hcp.contracts_consentToContract_request_terms_hcp(
+                        categories = [
+                            '0'
+                            ], ), ),
                 accept_version = 0,
                 expires_at = '',
                 one_time = True,
@@ -67,6 +80,14 @@ class TestContractsUpdateConsentedContractTermsRequest(unittest.TestCase):
             return ContractsUpdateConsentedContractTermsRequest(
                 uri = '',
                 terms = openapi_client.models.contracts_consent_to_contract_request_terms.contracts_consentToContract_request_terms(
+                    external_grant = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_transactions_inner_terms_external_grant.credential_getHolderExportMetadata_200_response_consentRecords_inner_transactions_inner_terms_externalGrant(
+                        issuer = 'k0', 
+                        ref = 'k0', 
+                        revision = 0, 
+                        hash = 'k0', ), 
+                    outcomes = [
+                        ''
+                        ], 
                     read = openapi_client.models.contracts_consent_to_contract_request_terms_read.contracts_consentToContract_request_terms_read(
                         anonymize = True, 
                         credentials = openapi_client.models.contracts_consent_to_contract_request_terms_read_credentials.contracts_consentToContract_request_terms_read_credentials(
@@ -79,7 +100,8 @@ class TestContractsUpdateConsentedContractTermsRequest(unittest.TestCase):
                                         ''
                                         ], 
                                     share_all = True, 
-                                    share_until = '', )
+                                    share_until = '', 
+                                    field_generation = '', )
                                 }, ), 
                         personal = {
                             'key' : ''
@@ -87,7 +109,11 @@ class TestContractsUpdateConsentedContractTermsRequest(unittest.TestCase):
                     write = openapi_client.models.contracts_consent_to_contract_request_terms_write.contracts_consentToContract_request_terms_write(), 
                     denied_writers = [
                         ''
-                        ], ),
+                        ], 
+                    hcp = openapi_client.models.contracts_consent_to_contract_request_terms_hcp.contracts_consentToContract_request_terms_hcp(
+                        categories = [
+                            '0'
+                            ], ), ),
         )
         """
 

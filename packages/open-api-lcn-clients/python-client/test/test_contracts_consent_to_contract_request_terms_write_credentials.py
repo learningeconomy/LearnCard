@@ -37,6 +37,9 @@ class TestContractsConsentToContractRequestTermsWriteCredentials(unittest.TestCa
             return ContractsConsentToContractRequestTermsWriteCredentials(
                 categories = {
                     'key' : True
+                    },
+                can_write = {
+                    'key' : True
                     }
             )
         else:

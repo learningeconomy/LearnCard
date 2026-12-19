@@ -578,7 +578,7 @@ with openapi_client.ApiClient(configuration) as api_client:
 
 # **credential_sent_credentials**
 
-> List[CredentialReceivedCredentials200ResponseInner] credential_sent_credentials(limit=limit, to=to)
+> List[CredentialReceivedCredentials200ResponseInner] credential_sent_credentials(limit=limit, to=to, endorsement_request_id=endorsement_request_id)
 
 Get sent credentials
 
@@ -616,10 +616,11 @@ with openapi_client.ApiClient(configuration) as api_client:
     api_instance = openapi_client.CredentialsApi(api_client)
     limit = 25 # int |  (optional) (default to 25)
     to = 'to_example' # str |  (optional)
+    endorsement_request_id = 'endorsement_request_id_example' # str |  (optional)
 
     try:
         # Get sent credentials
-        api_response = api_instance.credential_sent_credentials(limit=limit, to=to)
+        api_response = api_instance.credential_sent_credentials(limit=limit, to=to, endorsement_request_id=endorsement_request_id)
         print("The response of CredentialsApi->credential_sent_credentials:\n")
         pprint(api_response)
     except Exception as e:
@@ -628,10 +629,11 @@ with openapi_client.ApiClient(configuration) as api_client:
 
 ### Parameters
 
-| Name      | Type    | Description | Notes                      |
-| --------- | ------- | ----------- | -------------------------- |
-| **limit** | **int** |             | [optional] [default to 25] |
-| **to**    | **str** |             | [optional]                 |
+| Name                       | Type    | Description | Notes                      |
+| -------------------------- | ------- | ----------- | -------------------------- |
+| **limit**                  | **int** |             | [optional] [default to 25] |
+| **to**                     | **str** |             | [optional]                 |
+| **endorsement_request_id** | **str** |             | [optional]                 |
 
 ### Return type
 

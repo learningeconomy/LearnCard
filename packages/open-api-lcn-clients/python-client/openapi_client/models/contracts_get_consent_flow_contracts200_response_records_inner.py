@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, field_
 from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
 from openapi_client.models.boost_get_boost_recipients200_response_inner_to_any_of3 import BoostGetBoostRecipients200ResponseInnerToAnyOf3
+from openapi_client.models.contracts_get_consent_flow_contract200_response_readable_delivery_recipients_inner import ContractsGetConsentFlowContract200ResponseReadableDeliveryRecipientsInner
 from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_contract_recipients_inner import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractRecipientsInner
 from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_cumulative_update import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerCumulativeUpdate
 from openapi_client.models.storage_resolve200_response_any_of_any_of1 import StorageResolve200ResponseAnyOfAnyOf1
@@ -32,6 +33,8 @@ class ContractsGetConsentFlowContracts200ResponseRecordsInner(BaseModel):
     """
     ContractsGetConsentFlowContracts200ResponseRecordsInner
     """ # noqa: E501
+    readable_delivery_recipients: Optional[List[ContractsGetConsentFlowContract200ResponseReadableDeliveryRecipientsInner]] = Field(default=None, alias="readableDeliveryRecipients")
+    referral_program: Optional[StrictStr] = Field(default=None, alias="referralProgram")
     contract: StorageResolve200ResponseAnyOfAnyOf1
     name: StrictStr
     subtitle: Optional[StrictStr] = None
@@ -53,7 +56,7 @@ class ContractsGetConsentFlowContracts200ResponseRecordsInner(BaseModel):
     status: Optional[StrictStr] = None
     latest_update: Optional[CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerCumulativeUpdate] = Field(default=None, alias="latestUpdate")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["contract", "name", "subtitle", "description", "reasonForAccessing", "image", "uri", "needsGuardianConsent", "redirectUrl", "frontDoorBoostUri", "createdAt", "updatedAt", "expiresAt", "autoBoosts", "writers", "recipients", "audienceVersion", "version", "status", "latestUpdate"]
+    __properties: ClassVar[List[str]] = ["readableDeliveryRecipients", "referralProgram", "contract", "name", "subtitle", "description", "reasonForAccessing", "image", "uri", "needsGuardianConsent", "redirectUrl", "frontDoorBoostUri", "createdAt", "updatedAt", "expiresAt", "autoBoosts", "writers", "recipients", "audienceVersion", "version", "status", "latestUpdate"]
 
     @field_validator('status')
     def status_validate_enum(cls, value):
@@ -105,6 +108,12 @@ class ContractsGetConsentFlowContracts200ResponseRecordsInner(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of each item in readable_delivery_recipients (list)
+        _items = []
+        if self.readable_delivery_recipients:
+            for _item_readable_delivery_recipients in self.readable_delivery_recipients:
+                _items.append(_item_readable_delivery_recipients.to_dict() if _item_readable_delivery_recipients is not None else None)
+            _dict['readableDeliveryRecipients'] = _items
         # override the default output from pydantic by calling `to_dict()` of contract
         if self.contract:
             _dict['contract'] = self.contract.to_dict()
@@ -140,6 +149,8 @@ class ContractsGetConsentFlowContracts200ResponseRecordsInner(BaseModel):
             return cls.model_validate(obj)
 
         _values = {
+            "readableDeliveryRecipients": [ContractsGetConsentFlowContract200ResponseReadableDeliveryRecipientsInner.from_dict(_item) for _item in obj["readableDeliveryRecipients"]] if obj.get("readableDeliveryRecipients") is not None else None,
+            "referralProgram": obj.get("referralProgram"),
             "contract": StorageResolve200ResponseAnyOfAnyOf1.from_dict(obj["contract"]) if obj.get("contract") is not None else None,
             "name": obj.get("name"),
             "subtitle": obj.get("subtitle"),

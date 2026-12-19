@@ -36,7 +36,7 @@ class TestStorageResolve200ResponseAnyOfAnyOf1Read(unittest.TestCase):
         if include_optional:
             return StorageResolve200ResponseAnyOfAnyOf1Read(
                 anonymize = True,
-                credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write_credentials(
+                credentials = openapi_client.models.storage_resolve_200_response_any_of_any_of_1_read_credentials.storage_resolve_200_response_anyOf_anyOf_1_read_credentials(
                     categories = {
                         'key' : openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_read_personal_value.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_read_personal_value(
                             required = True, 
@@ -52,7 +52,7 @@ class TestStorageResolve200ResponseAnyOfAnyOf1Read(unittest.TestCase):
             )
         else:
             return StorageResolve200ResponseAnyOfAnyOf1Read(
-                credentials = openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write_credentials.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write_credentials(
+                credentials = openapi_client.models.storage_resolve_200_response_any_of_any_of_1_read_credentials.storage_resolve_200_response_anyOf_anyOf_1_read_credentials(
                     categories = {
                         'key' : openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_read_personal_value.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_read_personal_value(
                             required = True, 

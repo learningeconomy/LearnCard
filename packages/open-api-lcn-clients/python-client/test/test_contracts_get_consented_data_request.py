@@ -35,7 +35,7 @@ class TestContractsGetConsentedDataRequest(unittest.TestCase):
         model = ContractsGetConsentedDataRequest()
         if include_optional:
             return ContractsGetConsentedDataRequest(
-                limit = 1.337,
+                limit = 1,
                 cursor = '',
                 sort = '',
                 query = openapi_client.models.contracts_get_consented_data_for_contract_request_query.contracts_getConsentedDataForContract_request_query(

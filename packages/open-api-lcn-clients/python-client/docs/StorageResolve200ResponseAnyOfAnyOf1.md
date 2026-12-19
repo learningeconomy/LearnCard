@@ -2,10 +2,12 @@
 
 ## Properties
 
-| Name      | Type                                                                                                                                                                                | Description | Notes |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ----- |
-| **read**  | [**StorageResolve200ResponseAnyOfAnyOf1Read**](StorageResolve200ResponseAnyOfAnyOf1Read.md)                                                                                         |             |
-| **write** | [**CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite.md) |             |
+| Name                 | Type                                                                                          | Description | Notes      |
+| -------------------- | --------------------------------------------------------------------------------------------- | ----------- | ---------- |
+| **expected_issuers** | **List[str]**                                                                                 |             | [optional] |
+| **read**             | [**StorageResolve200ResponseAnyOfAnyOf1Read**](StorageResolve200ResponseAnyOfAnyOf1Read.md)   |             |
+| **write**            | [**StorageResolve200ResponseAnyOfAnyOf1Write**](StorageResolve200ResponseAnyOfAnyOf1Write.md) |             |
+| **hcp**              | [**StorageResolve200ResponseAnyOfAnyOf1Hcp**](StorageResolve200ResponseAnyOfAnyOf1Hcp.md)     |             | [optional] |
 
 ## Example
 

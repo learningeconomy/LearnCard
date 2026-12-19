@@ -17,8 +17,9 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, StrictFloat, StrictInt, StrictStr
-from typing import Any, ClassVar, Dict, List, Optional, Union
+from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from typing import Any, ClassVar, Dict, List, Optional
+from typing_extensions import Annotated
 from openapi_client.models.contracts_get_consented_data_for_contract_request_query import ContractsGetConsentedDataForContractRequestQuery
 from typing import Optional, Set
 from typing_extensions import Self
@@ -28,7 +29,7 @@ class ContractsGetConsentedDataForContractRequest(BaseModel):
     """
     ContractsGetConsentedDataForContractRequest
     """ # noqa: E501
-    limit: Optional[Union[StrictFloat, StrictInt]] = 25
+    limit: Optional[Annotated[int, Field(le=200, strict=True, ge=1)]] = 25
     cursor: Optional[StrictStr] = None
     sort: Optional[StrictStr] = None
     uri: StrictStr

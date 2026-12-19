@@ -40,6 +40,20 @@ class TestShareLinksApi(unittest.TestCase):
         """
         pass
 
+    def test_public_share_links_clr_endorsement_counts(self) -> None:
+        """Test case for public_share_links_clr_endorsement_counts
+
+        Count visible CLR endorsements by target
+        """
+        pass
+
+    def test_public_share_links_clr_endorsements(self) -> None:
+        """Test case for public_share_links_clr_endorsements
+
+        Get visible encrypted CLR endorsements
+        """
+        pass
+
     def test_public_share_links_content(self) -> None:
         """Test case for public_share_links_content
 

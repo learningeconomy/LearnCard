@@ -35,7 +35,7 @@ class TestContractsGetConsentedDataForDidRequest(unittest.TestCase):
         model = ContractsGetConsentedDataForDidRequest()
         if include_optional:
             return ContractsGetConsentedDataForDidRequest(
-                limit = 1.337,
+                limit = 1,
                 cursor = '',
                 sort = '',
                 did = '',

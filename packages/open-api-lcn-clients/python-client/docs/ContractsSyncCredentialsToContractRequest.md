@@ -2,11 +2,13 @@
 
 ## Properties
 
-| Name                 | Type                     | Description | Notes      |
-| -------------------- | ------------------------ | ----------- | ---------- |
-| **terms_uri**        | **str**                  |             |
-| **audience_version** | **int**                  |             | [optional] |
-| **categories**       | **Dict[str, List[str]]** |             |
+| Name                  | Type                     | Description | Notes      |
+| --------------------- | ------------------------ | ----------- | ---------- |
+| **terms_uri**         | **str**                  |             |
+| **automatic**         | **bool**                 |             | [optional] |
+| **audience_version**  | **int**                  |             | [optional] |
+| **categories**        | **Dict[str, List[str]]** |             |
+| **field_generations** | **Dict[str, str]**       |             | [optional] |
 
 ## Example
 

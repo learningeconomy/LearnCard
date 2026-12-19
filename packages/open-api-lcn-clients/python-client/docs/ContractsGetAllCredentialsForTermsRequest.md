@@ -2,12 +2,13 @@
 
 ## Properties
 
-| Name                 | Type      | Description | Notes                         |
-| -------------------- | --------- | ----------- | ----------------------------- |
-| **limit**            | **float** |             | [optional] [default to 25]    |
-| **cursor**           | **str**   |             | [optional]                    |
-| **sort**             | **str**   |             | [optional]                    |
-| **include_received** | **bool**  |             | [optional] [default to False] |
+| Name                 | Type          | Description | Notes                         |
+| -------------------- | ------------- | ----------- | ----------------------------- |
+| **limit**            | **float**     |             | [optional] [default to 25]    |
+| **cursor**           | **str**       |             | [optional]                    |
+| **sort**             | **str**       |             | [optional]                    |
+| **include_received** | **bool**      |             | [optional] [default to False] |
+| **actions**          | **List[str]** |             | [optional]                    |
 
 ## Example
 
