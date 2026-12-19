@@ -21,6 +21,7 @@ import BoostEarnedCard from '../boost/boost-earned-card/BoostEarnedCard';
 import { getTranscriptCategory } from './transcriptCategory';
 import { getTranscriptRequestTitle } from './transcriptRecordType';
 import { TranscriptDeliveryProgress } from './TranscriptDeliveryProgress';
+import { TranscriptUnconfirmedShown } from './TranscriptUnconfirmedShown';
 import { ESTIMATE_GRACE_MS, formatExpectedDelivery, getDeliveryPace } from './transcriptDelivery';
 import {
     TranscriptConsentCheckbox,
@@ -452,6 +453,9 @@ export const TranscriptRequestFlow: React.FC<TranscriptRequestFlowProps> = ({
                 data-testid="transcript-flow-unconfirmed"
                 className="motion-safe:animate-fade-in-up"
             >
+                {requestId && (
+                    <TranscriptUnconfirmedShown requestId={requestId} surface="request_flow" />
+                )}
                 <Hero icon={alertCircleOutline} tone="amber" />
                 {heading(m['transcriptOptIn.unconfirmed.title']())}
                 <p className="text-sm text-grayscale-600 leading-relaxed mb-6">

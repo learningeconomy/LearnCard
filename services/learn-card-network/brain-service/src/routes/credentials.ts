@@ -27,7 +27,8 @@ import { getCredentialOwner } from '@accesslayer/credential/relationships/read';
 import { deleteCredential } from '@accesslayer/credential/delete';
 import { isRelationshipBlocked } from '@helpers/connection.helpers';
 import { logCredentialSent } from '@helpers/activity.helpers';
-import { getProfileIdFromString } from '@helpers/did.helpers';
+import { getDidWeb, getProfileIdFromString } from '@helpers/did.helpers';
+import { runSendConformanceLint } from '@helpers/credential-conformance.helpers';
 
 export const credentialsRouter = t.router({
     sendCredential: profileRoute
@@ -88,6 +89,16 @@ export const credentialsRouter = t.router({
                 metadata,
                 activityId
             );
+
+            // The send has succeeded and its response is decided. A structural, bounded,
+            // synchronous lint of CLR / Open Badge credentials that never throws or changes
+            // the response; it only logs codes for the sender organization.
+            runSendConformanceLint({
+                credential,
+                senderProfileId: profile.profileId,
+                recipientDids: [getDidWeb(ctx.domain, targetProfile.profileId), targetProfile.did],
+                route: 'credential.send',
+            });
 
             return credentialUri;
         }),

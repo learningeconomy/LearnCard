@@ -17,6 +17,22 @@ import type { BespokeLearnCard } from 'learn-card-base/types/learn-card';
 import { classifyVerificationProblems } from 'learn-card-base/helpers/credentials/clr/verification';
 import { useAnalytics, AnalyticsEvents } from '@analytics';
 import { storeTranscriptReceipt } from './transcriptReceipt';
+import {
+    bucketSince,
+    emitTranscriptEvent,
+    firstTimeThisSession,
+    forgetReported,
+    getTranscriptRequestRef,
+    recordUnconfirmedReason,
+    resetTranscriptTelemetryState,
+    toVerificationProblem,
+    type TranscriptCandidatePath,
+    type TranscriptDecision,
+    type TranscriptLinkedOutcome,
+    type TranscriptReasonCode,
+    type TranscriptScanOutcome,
+    type TranscriptVerificationProblem,
+} from './transcriptTelemetry';
 import { completeCredentialNotification } from './completeCredentialNotification';
 
 import {
@@ -86,6 +102,8 @@ const rejectedUrisByRequest = new Map<string, Set<string>>();
 const invalidUrisByRequest = new Map<string, Set<string>>();
 /** Inconclusive verification attempts per candidate, per request. */
 const inconclusiveByRequest = new Map<string, Map<string, { attempts: number; firstAt: number }>>();
+/** Failed "mark received" attempts per request this session. */
+const markFailuresByRequest = new Map<string, number>();
 
 const getInvalidUris = (requestId: string): Set<string> => {
     let invalid = invalidUrisByRequest.get(requestId);
@@ -99,9 +117,14 @@ const getInvalidUris = (requestId: string): Set<string> => {
 /**
  * Records one inconclusive verification of `uri` and says whether it has now been
  * inconclusive often and long enough ({@link UNCONFIRMED_ACCEPT_ATTEMPTS} over
- * {@link UNCONFIRMED_ACCEPT_AFTER_MS}) to accept it as the transcript anyway.
+ * {@link UNCONFIRMED_ACCEPT_AFTER_MS}) to accept it as the transcript anyway, and how many
+ * inconclusive checks it has had.
  */
-const noteInconclusive = (requestId: string, uri: string, now = Date.now()): boolean => {
+const noteInconclusive = (
+    requestId: string,
+    uri: string,
+    now = Date.now()
+): { accept: boolean; attempts: number } => {
     let byUri = inconclusiveByRequest.get(requestId);
     if (!byUri) {
         byUri = new Map();
@@ -110,10 +133,12 @@ const noteInconclusive = (requestId: string, uri: string, now = Date.now()): boo
     const seen = byUri.get(uri) ?? { attempts: 0, firstAt: now };
     seen.attempts += 1;
     byUri.set(uri, seen);
-    return (
-        seen.attempts >= UNCONFIRMED_ACCEPT_ATTEMPTS &&
-        now - seen.firstAt >= UNCONFIRMED_ACCEPT_AFTER_MS
-    );
+    return {
+        accept:
+            seen.attempts >= UNCONFIRMED_ACCEPT_ATTEMPTS &&
+            now - seen.firstAt >= UNCONFIRMED_ACCEPT_AFTER_MS,
+        attempts: seen.attempts,
+    };
 };
 
 const getRejectedUris = (requestId: string): Set<string> => {
@@ -138,9 +163,14 @@ export const getTranscriptPendingReceivedKey = (userDid: string, requestId: stri
  * (`evaluateTranscriptCandidate` returned `invalid`) when a one-shot path such as a notification
  * tap found it, so every mounted transcript card says so without re-reading it.
  */
-export const noteUnconfirmedTranscript = (requestId: string, uri: string): void => {
+export const noteUnconfirmedTranscript = (
+    requestId: string,
+    uri: string,
+    reason?: TranscriptReasonCode
+): void => {
     getRejectedUris(requestId).add(uri);
     getInvalidUris(requestId).add(uri);
+    if (reason) recordUnconfirmedReason(requestId, reason);
 };
 
 /** Test-only: clears the per-session polling window, rejection and claim state. */
@@ -149,7 +179,9 @@ export const resetTranscriptArrivalSessionState = (): void => {
     rejectedUrisByRequest.clear();
     invalidUrisByRequest.clear();
     inconclusiveByRequest.clear();
+    markFailuresByRequest.clear();
     resetTranscriptClaims();
+    resetTranscriptTelemetryState();
 };
 
 const getIssuerId = (vc: VC): string | undefined => {
@@ -240,6 +272,19 @@ export const isDeliveredAfterRequest = (
     return sentMs >= requestedMs - DELIVERY_SKEW_MS;
 };
 
+export type TranscriptCandidateAssessment = {
+    result: TranscriptCandidateResult;
+    /** The check that decided `result`; a closed enum, safe to report. */
+    reason: TranscriptReasonCode;
+    /** For `verification_definitive`: which definitive problem was found. */
+    verificationProblem?: TranscriptVerificationProblem;
+};
+
+const rejectFor = (reason: TranscriptReasonCode): TranscriptCandidateAssessment => ({
+    result: 'reject',
+    reason,
+});
+
 /**
  * The single, tested rule set for deciding whether an incoming credential is the
  * transcript a student asked for, in two tiers:
@@ -256,8 +301,11 @@ export const isDeliveredAfterRequest = (
  *    the verifier throwing) are `retry`, never cached as a rejection; the caller accepts it
  *    after a bounded number of inconclusive checks. A start date that is still in the future
  *    is not a problem.
+ *
+ * Returns the result with the reason code of the check that decided it, so telemetry reports
+ * the same branch that ruled and cannot drift from these rules.
  */
-export const evaluateTranscriptCandidate = async ({
+export const assessTranscriptCandidate = async ({
     vc,
     senderProfileId,
     expectedSenderProfileId,
@@ -267,12 +315,15 @@ export const evaluateTranscriptCandidate = async ({
     sentAt,
     expectedRequestId,
     wallet,
-}: EvaluateTranscriptCandidateParams): Promise<TranscriptCandidateResult> => {
-    if (!expectedSenderProfileId || senderProfileId !== expectedSenderProfileId) return 'reject';
-    if (!expectedIssuerDid) return 'reject';
-    if (getIssuerId(vc) !== expectedIssuerDid) return 'reject';
-    if (!vc.type?.includes('ClrCredential')) return 'reject';
-    if (!isDeliveredAfterRequest(sentAt, requestedAt)) return 'reject';
+}: EvaluateTranscriptCandidateParams): Promise<TranscriptCandidateAssessment> => {
+    if (!expectedSenderProfileId || senderProfileId !== expectedSenderProfileId) {
+        return rejectFor('wrong_sender');
+    }
+    if (!expectedIssuerDid || getIssuerId(vc) !== expectedIssuerDid) {
+        return rejectFor('issuer_mismatch');
+    }
+    if (!vc.type?.includes('ClrCredential')) return rejectFor('not_clr');
+    if (!isDeliveredAfterRequest(sentAt, requestedAt)) return rejectFor('delivered_before_request');
 
     const echoedRequestIds = getEchoedRequestIds(vc);
     if (
@@ -280,7 +331,7 @@ export const evaluateTranscriptCandidate = async ({
         echoedRequestIds.length > 0 &&
         !echoedRequestIds.includes(expectedRequestId)
     ) {
-        return 'reject';
+        return rejectFor('request_id_mismatch');
     }
 
     // From here on it is the school's answer to this request; anything wrong with it is
@@ -289,36 +340,44 @@ export const evaluateTranscriptCandidate = async ({
         ? vc.credentialSubject[0]
         : vc.credentialSubject;
     if (subject?.id !== userDid) {
-        log.warn('transcript-arrival.candidate.invalid', { reason: 'subject' });
-        return 'invalid';
+        log.warn('transcript-arrival.candidate.invalid', { reason: 'subject_mismatch' });
+        return { result: 'invalid', reason: 'subject_mismatch' };
     }
     if (!(vc as { proof?: unknown }).proof) {
-        log.warn('transcript-arrival.candidate.invalid', { reason: 'unsigned' });
-        return 'invalid';
+        log.warn('transcript-arrival.candidate.invalid', { reason: 'proof_missing' });
+        return { result: 'invalid', reason: 'proof_missing' };
     }
 
     try {
         const verification = await wallet.invoke.verifyCredential(vc);
-        const { verdict, reason } = classifyVerificationProblems({
+        const { verdict, reason, notYetValid } = classifyVerificationProblems({
             errors: verification?.errors ?? [],
             warnings: verification?.warnings ?? [],
             status: verification?.status,
         });
         if (verdict === 'definitive') {
-            log.warn('transcript-arrival.candidate.invalid', { reason });
-            return 'invalid';
+            const verificationProblem = toVerificationProblem(reason);
+            log.warn('transcript-arrival.candidate.invalid', {
+                reason: 'verification_definitive',
+                verificationProblem,
+            });
+            return { result: 'invalid', reason: 'verification_definitive', verificationProblem };
         }
         if (verdict === 'inconclusive') {
             log.warn('transcript-arrival.verify.inconclusive');
-            return 'retry';
+            return { result: 'retry', reason: 'verification_inconclusive' };
         }
+        return { result: 'match', reason: notYetValid ? 'not_yet_valid_ignored' : 'verified' };
     } catch (error) {
         log.warn('transcript-arrival.verify.failed', error);
-        return 'retry';
+        return { result: 'retry', reason: 'verification_threw' };
     }
-
-    return 'match';
 };
+
+/** The result of {@link assessTranscriptCandidate}, for callers that do not report why. */
+export const evaluateTranscriptCandidate = async (
+    params: EvaluateTranscriptCandidateParams
+): Promise<TranscriptCandidateResult> => (await assessTranscriptCandidate(params)).result;
 
 /**
  * Boolean form of `evaluateTranscriptCandidate` for one-shot callers. Only a confirmed
@@ -502,6 +561,46 @@ export const useTranscriptArrival = ({
             if (Date.now() < retryRef.current.at) return true;
             if (!issuerDid || !issuerProfileId || !requestId || !requestedAt) return true;
 
+            const trackEvent = depsRef.current.track;
+            const requestRef = getTranscriptRequestRef(requestId);
+            const isLinked = (uri: string): boolean =>
+                Boolean(deliveredCredentialUri) && uri === deliveredCredentialUri;
+            /** Outcome of this check's scan of every credential (no link, or the link failed). */
+            const scan: {
+                evaluated: number;
+                skipped: number;
+                outcome: TranscriptScanOutcome;
+                reason?: TranscriptReasonCode;
+            } = { evaluated: 0, skipped: 0, outcome: 'nothing_found' };
+            /** The candidate being claimed or restored, so a failure is attributed to it. */
+            let claimingUri: string | undefined;
+            const noteLinked = (outcome: TranscriptLinkedOutcome, reason?: TranscriptReasonCode) =>
+                emitTranscriptEvent(trackEvent, AnalyticsEvents.TRANSCRIPT_LINKED_OUTCOME, {
+                    request_ref: requestRef,
+                    outcome,
+                    reason,
+                    since_request: bucketSince(requestedAt),
+                });
+            /** Records how a candidate ended: an event for the link, the scan summary otherwise. */
+            const noteOutcome = (
+                uri: string,
+                outcome: TranscriptLinkedOutcome & TranscriptScanOutcome,
+                reason?: TranscriptReasonCode
+            ): void => {
+                if (isLinked(uri)) {
+                    noteLinked(outcome, reason);
+                    return;
+                }
+                scan.outcome = outcome;
+                scan.reason = reason;
+            };
+            const noteClaimFailed = (): void => {
+                if (!claimingUri) return;
+                if (isLinked(claimingUri)) noteLinked('claim_failed');
+                else scan.outcome = 'failed';
+                claimingUri = undefined;
+            };
+
             busyRef.current = true;
             let finishInFlight: () => void = () => undefined;
             inFlightRef.current = new Promise<void>(resolve => {
@@ -509,11 +608,7 @@ export const useTranscriptArrival = ({
             });
             let ok = true;
             try {
-                const {
-                    initWallet: loadWallet,
-                    addVCtoWallet: addToWallet,
-                    track: trackEvent,
-                } = depsRef.current;
+                const { initWallet: loadWallet, addVCtoWallet: addToWallet } = depsRef.current;
                 const wallet = await loadWallet();
                 const userDid = wallet.id.did();
                 const storageKey = getTranscriptPendingReceivedKey(userDid, requestId);
@@ -566,7 +661,27 @@ export const useTranscriptArrival = ({
                     if (!added) throw new Error('The transcript could not be added to the wallet');
                 };
                 const markReceived = async (): Promise<void> => {
-                    await wallet.invoke.transcriptsMarkReceived({ requestId });
+                    try {
+                        await wallet.invoke.transcriptsMarkReceived({ requestId });
+                    } catch (error) {
+                        const failures = (markFailuresByRequest.get(requestId) ?? 0) + 1;
+                        markFailuresByRequest.set(requestId, failures);
+                        emitTranscriptEvent(trackEvent, AnalyticsEvents.TRANSCRIPT_MARK_RECEIVED, {
+                            request_ref: requestRef,
+                            outcome: 'failed',
+                            attempt: failures,
+                        });
+                        throw error;
+                    }
+                    const failures = markFailuresByRequest.get(requestId);
+                    if (failures) {
+                        markFailuresByRequest.delete(requestId);
+                        emitTranscriptEvent(trackEvent, AnalyticsEvents.TRANSCRIPT_MARK_RECEIVED, {
+                            request_ref: requestRef,
+                            outcome: 'recovered',
+                            attempt: failures + 1,
+                        });
+                    }
                     pendingMarkRef.current = undefined;
                     persistPending(false);
                     await Promise.all([
@@ -634,29 +749,69 @@ export const useTranscriptArrival = ({
                     uri === deliveredCredentialUri;
                 const noteRejected = (uri: string): void => {
                     rejected.add(uri);
-                    if (uri === deliveredCredentialUri) {
+                    if (isLinked(uri)) {
                         log.warn('transcript-arrival.linked.rejected');
                         setIsLinkRejected(true);
                     }
                 };
+                /** A credential skipped before it was read (wrong sender, sent before the request). */
+                const skipUnread = (uri: string, reason: TranscriptReasonCode): void => {
+                    rejected.add(uri);
+                    if (isLinked(uri)) noteLinked('rejected', reason);
+                    else scan.skipped += 1;
+                };
                 /**
-                 * Applies a candidate result: caches a rejection, records an invalid record for
+                 * Applies a candidate assessment: caches a rejection, records an invalid record for
                  * the student to see, and turns an inconclusive candidate into a match once it
-                 * has been inconclusive long enough. Returns whether to claim it now.
+                 * has been inconclusive long enough. Reports the decision. Returns the reason to
+                 * report the claim with when it should be claimed now, otherwise undefined.
                  */
-                const settle = (uri: string, result: TranscriptCandidateResult): boolean => {
-                    if (result === 'match') return true;
-                    if (result === 'retry') {
-                        if (!noteInconclusive(requestId, uri)) return false;
-                        log.warn('transcript-arrival.match.unconfirmed');
-                        return true;
+                const settle = (
+                    uri: string,
+                    { result, reason, verificationProblem }: TranscriptCandidateAssessment,
+                    list: 'incoming' | 'received'
+                ): TranscriptReasonCode | undefined => {
+                    const path: TranscriptCandidatePath = isLinked(uri) ? 'linked' : list;
+                    if (path !== 'linked') scan.evaluated += 1;
+                    let decision: TranscriptDecision;
+                    let inconclusiveAttempts: number | undefined;
+                    if (result === 'match') {
+                        decision = 'claim';
+                    } else if (result === 'retry') {
+                        const { accept, attempts } = noteInconclusive(requestId, uri);
+                        inconclusiveAttempts = attempts;
+                        decision = accept ? 'claim_after_inconclusive' : 'wait';
+                        if (accept) log.warn('transcript-arrival.match.unconfirmed');
+                    } else {
+                        noteRejected(uri);
+                        decision = result === 'invalid' ? 'show_invalid' : 'reject';
+                        if (result === 'invalid') {
+                            getInvalidUris(requestId).add(uri);
+                            recordUnconfirmedReason(requestId, reason);
+                            setUnconfirmedRequestId(requestId);
+                        }
                     }
-                    noteRejected(uri);
-                    if (result === 'invalid') {
-                        getInvalidUris(requestId).add(uri);
-                        setUnconfirmedRequestId(requestId);
-                    }
-                    return false;
+                    emitTranscriptEvent(
+                        trackEvent,
+                        AnalyticsEvents.TRANSCRIPT_CANDIDATE_EVALUATED,
+                        {
+                            request_ref: requestRef,
+                            path,
+                            result,
+                            reason,
+                            verification_problem: verificationProblem,
+                            decision,
+                            inconclusive_attempts: inconclusiveAttempts,
+                            since_request: bucketSince(requestedAt),
+                        }
+                    );
+                    if (decision === 'claim') return reason;
+                    if (decision === 'claim_after_inconclusive')
+                        return 'accepted_after_inconclusive';
+                    if (decision === 'wait') noteOutcome(uri, 'pending_retry', reason);
+                    else if (decision === 'show_invalid') noteOutcome(uri, 'invalid', reason);
+                    else if (path === 'linked') noteLinked('rejected', reason);
+                    return undefined;
                 };
 
                 for (const credInfo of incoming ?? []) {
@@ -667,7 +822,7 @@ export const useTranscriptArrival = ({
                     // `from` is the sender's network profileId (or an app listing ID). Only the
                     // issuer's configured profile qualifies; no lookup, no credential read.
                     if (credInfo.from !== issuerProfileId) {
-                        rejected.add(credInfo.uri);
+                        skipUnread(credInfo.uri, 'wrong_sender');
                         continue;
                     }
 
@@ -675,7 +830,7 @@ export const useTranscriptArrival = ({
                         const vc = await wallet.read.get(credInfo.uri);
                         if (!vc) continue;
 
-                        const result = await evaluateTranscriptCandidate({
+                        const assessment = await assessTranscriptCandidate({
                             vc: vc as VC,
                             senderProfileId: credInfo.from,
                             expectedSenderProfileId: issuerProfileId,
@@ -686,15 +841,17 @@ export const useTranscriptArrival = ({
                             expectedRequestId: requestId,
                             wallet,
                         });
-                        if (!settle(credInfo.uri, result)) continue;
+                        const claimReason = settle(credInfo.uri, assessment, 'incoming');
+                        if (!claimReason) continue;
 
                         hasAcceptedRef.current = true;
                         log.info(
-                            credInfo.uri === deliveredCredentialUri
+                            isLinked(credInfo.uri)
                                 ? 'transcript-arrival.linked.match'
                                 : 'transcript-arrival.match.found'
                         );
 
+                        claimingUri = credInfo.uri;
                         let claimedHere: boolean;
                         try {
                             claimedHere = await claimTranscriptOnce(requestId, async () => {
@@ -713,9 +870,14 @@ export const useTranscriptArrival = ({
                             hasAcceptedRef.current = false;
                             throw error;
                         }
+                        claimingUri = undefined;
                         // Claimed elsewhere: that caller acknowledges it (or leaves the
                         // pending flag, which this hook retries).
-                        if (!claimedHere) break;
+                        if (!claimedHere) {
+                            noteOutcome(credInfo.uri, 'claimed_elsewhere', claimReason);
+                            break;
+                        }
+                        noteOutcome(credInfo.uri, 'claimed', claimReason);
                         pendingMarkRef.current = requestId;
                         persistPending(true);
                         await markReceived();
@@ -728,7 +890,10 @@ export const useTranscriptArrival = ({
                         });
                         break;
                     } catch (error) {
-                        log.error('transcript-arrival.check.failed', error);
+                        noteClaimFailed();
+                        log.error('transcript-arrival.check.failed', error, {
+                            path: isLinked(credInfo.uri) ? 'linked' : 'incoming',
+                        });
                         if (pendingMarkRef.current === requestId) throw error;
                     }
                 }
@@ -752,18 +917,19 @@ export const useTranscriptArrival = ({
                     for (const credInfo of receivedCredentials) {
                         if (hasAcceptedRef.current || isTranscriptClaimStarted(requestId)) break;
                         if (rejected.has(credInfo.uri) || !isCandidate(credInfo.uri)) continue;
-                        if (
-                            credInfo.from !== issuerProfileId ||
-                            !isDeliveredAfterRequest(credInfo.sent, requestedAt)
-                        ) {
-                            rejected.add(credInfo.uri);
+                        if (credInfo.from !== issuerProfileId) {
+                            skipUnread(credInfo.uri, 'wrong_sender');
+                            continue;
+                        }
+                        if (!isDeliveredAfterRequest(credInfo.sent, requestedAt)) {
+                            skipUnread(credInfo.uri, 'delivered_before_request');
                             continue;
                         }
 
                         const vc = await wallet.read.get(credInfo.uri);
                         if (!vc) continue;
 
-                        const result = await evaluateTranscriptCandidate({
+                        const assessment = await assessTranscriptCandidate({
                             vc: vc as VC,
                             senderProfileId: credInfo.from,
                             expectedSenderProfileId: issuerProfileId,
@@ -774,7 +940,8 @@ export const useTranscriptArrival = ({
                             expectedRequestId: requestId,
                             wallet,
                         });
-                        if (!settle(credInfo.uri, result)) continue;
+                        const claimReason = settle(credInfo.uri, assessment, 'received');
+                        if (!claimReason) continue;
 
                         log.info('transcript-arrival.accepted-elsewhere.found');
                         hasAcceptedRef.current = true;
@@ -785,6 +952,7 @@ export const useTranscriptArrival = ({
                         // it is in the wallet; a failed restore is retried with backoff. A
                         // first miss only schedules a re-check: a hand claim still writing
                         // its entry must not be raced into a duplicate wallet record.
+                        claimingUri = credInfo.uri;
                         let restoredHere: boolean;
                         try {
                             restoredHere = await claimTranscriptOnce(requestId, async () => {
@@ -795,7 +963,12 @@ export const useTranscriptArrival = ({
                             hasAcceptedRef.current = false;
                             throw new TranscriptWalletRestoreError(error);
                         }
-                        if (!restoredHere) break;
+                        claimingUri = undefined;
+                        if (!restoredHere) {
+                            noteOutcome(credInfo.uri, 'claimed_elsewhere', claimReason);
+                            break;
+                        }
+                        noteOutcome(credInfo.uri, 'acknowledged', claimReason);
                         pendingMarkRef.current = requestId;
                         persistPending(true);
                         await markReceived();
@@ -817,10 +990,23 @@ export const useTranscriptArrival = ({
                 }
             } catch (error) {
                 ok = false;
+                noteClaimFailed();
                 retryRef.current.at = Date.now() + retryRef.current.delay;
                 retryRef.current.delay = Math.min(retryRef.current.delay * 2, MAX_POLL_MS);
                 log.error('transcript-arrival.retry.pending', error);
             } finally {
+                // One summary per check that scanned something; empty polls report nothing.
+                if (scan.evaluated > 0 || scan.skipped > 0 || scan.outcome !== 'nothing_found') {
+                    emitTranscriptEvent(trackEvent, AnalyticsEvents.TRANSCRIPT_FALLBACK_SCAN, {
+                        request_ref: requestRef,
+                        mode: deliveredCredentialUri ? 'link_rejected' : 'no_link',
+                        outcome: scan.outcome,
+                        reason: scan.reason,
+                        evaluated_count: scan.evaluated,
+                        skipped_count: scan.skipped,
+                        since_request: bucketSince(requestedAt),
+                    });
+                }
                 busyRef.current = false;
                 finishInFlight();
                 if (rerunRef.current) {
@@ -848,6 +1034,8 @@ export const useTranscriptArrival = ({
     /** Until the server links a delivery, re-read the status so a new link is picked up. */
     const hasLinkRef = useRef(Boolean(deliveredCredentialUri));
     hasLinkRef.current = Boolean(deliveredCredentialUri);
+    const requestedAtRef = useRef(requestedAt);
+    requestedAtRef.current = requestedAt;
     const refreshStatusUntilLinked = useCallback((): void => {
         if (hasLinkRef.current) return;
         void queryClient.invalidateQueries({ queryKey: ['transcriptStatus'] });
@@ -879,6 +1067,20 @@ export const useTranscriptArrival = ({
             const remaining = POLL_WINDOW_MS - (Date.now() - startedAt);
             if (remaining <= 0) {
                 setIsPollingExhausted(true);
+                if (firstTimeThisSession(`poll-exhausted:${requestId}`)) {
+                    emitTranscriptEvent(
+                        depsRef.current.track,
+                        AnalyticsEvents.TRANSCRIPT_POLL_EXHAUSTED,
+                        {
+                            request_ref: getTranscriptRequestRef(requestId),
+                            had_link: hasLinkRef.current,
+                            invalid_seen: Boolean(invalidUrisByRequest.get(requestId)?.size),
+                            pending_inconclusive_count:
+                                inconclusiveByRequest.get(requestId)?.size ?? 0,
+                            since_request: bucketSince(requestedAtRef.current),
+                        }
+                    );
+                }
                 return;
             }
             timer = setTimeout(tick, Math.min(delay, remaining));
@@ -956,6 +1158,7 @@ export const useTranscriptArrival = ({
         pollWindowStartedAt.delete(requestId);
         rejectedUrisByRequest.delete(requestId);
         linkedMissAtRef.current = undefined;
+        forgetReported(`poll-exhausted:${requestId}`);
         retryRef.current = { delay: INITIAL_POLL_MS, at: 0 };
         setIsPollingExhausted(false);
         setIsLinkRejected(false);

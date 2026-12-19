@@ -32,6 +32,7 @@ import { useAnalytics, AnalyticsEvents } from '@analytics';
 import * as m from '../../paraglide/messages.js';
 import { getLocale } from '../../paraglide/runtime.js';
 import { TranscriptDeliveryProgress } from './TranscriptDeliveryProgress';
+import { TranscriptUnconfirmedShown } from './TranscriptUnconfirmedShown';
 import {
     formatExpectedDelivery,
     getDeliveryPace,
@@ -316,6 +317,12 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                             ? m['transcriptOptIn.bannerFailed']()
                             : getTranscriptBannerTitle(data?.recordType)}
                 </p>
+                {unconfirmed && latest?.requestId && (
+                    <TranscriptUnconfirmedShown
+                        requestId={latest.requestId}
+                        surface="opt_in_banner"
+                    />
+                )}
                 {!waiting && (
                     <button
                         type="button"
@@ -527,6 +534,10 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                 // student, bad signature, revoked). Say so and let the student ask again.
                 content = (
                     <div data-testid="transcript-optin-unconfirmed" className="space-y-4">
+                        <TranscriptUnconfirmedShown
+                            requestId={latest.requestId}
+                            surface="opt_in_card"
+                        />
                         <div className="flex items-start gap-4">
                             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
                                 <AppIcon icon={alertCircleOutline} className="text-2xl" />

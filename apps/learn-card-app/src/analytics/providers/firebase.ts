@@ -4,6 +4,7 @@ import { getLogger } from 'learn-card-base/logging/logger';
 const log = getLogger('firebase');
 
 import type { AnalyticsProvider } from '../types';
+import { isTranscriptTelemetryEvent } from '../../hooks/transcriptTelemetry';
 import type { AnalyticsEventName, EventPayload, FeedbackIdeaPayload } from '../events';
 
 /**
@@ -43,6 +44,8 @@ export class FirebaseProvider implements AnalyticsProvider {
         event: E,
         properties: EventPayload<E>
     ): Promise<void> {
+        // Firebase's installed identifier is not isolated from the account.
+        if (isTranscriptTelemetryEvent(event)) return;
         try {
             await FirebaseAnalytics.logEvent({
                 name: event,

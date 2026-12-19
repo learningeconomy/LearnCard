@@ -48,10 +48,17 @@ import { useGetVCInfo } from 'learn-card-base';
 import * as m from '../../../paraglide/messages.js';
 import { getNotificationDuplicateLookup } from './notificationDuplicateLookup';
 import {
-    evaluateTranscriptCandidate,
+    assessTranscriptCandidate,
     getTranscriptPendingReceivedKey,
     noteUnconfirmedTranscript,
 } from '../../../hooks/useTranscriptArrival';
+import {
+    bucketSince,
+    emitTranscriptEvent,
+    getTranscriptRequestRef,
+} from '../../../hooks/transcriptTelemetry';
+import { useOptionalTrack } from '../../../analytics/useOptionalTrack';
+import { AnalyticsEvents } from '../../../analytics/events';
 import { claimTranscriptOnce } from '../../../hooks/transcriptClaim';
 import { ensureTranscriptInWallet } from '../../../hooks/ensureTranscriptInWallet';
 import {
@@ -106,6 +113,10 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
 
     const credentialUri = notification?.data?.vcUris?.[0];
     const navigate = useNavigate();
+    const track = useOptionalTrack();
+    // Kept out of the claim decision's dependencies: a new `track` is not a new decision.
+    const trackRef = useRef(track);
+    trackRef.current = track;
     const query = usePathQuery();
     const _uri = query.get('uri') ?? '';
     const _claim = query.get('claim') ?? '';
@@ -375,7 +386,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
             try {
                 const wallet = await initWallet();
                 const userDid = wallet.id.did();
-                const result = await evaluateTranscriptCandidate({
+                const { result, reason, verificationProblem } = await assessTranscriptCandidate({
                     vc: resolvedCred,
                     senderProfileId,
                     expectedSenderProfileId: issuerProfileId,
@@ -387,12 +398,35 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                     expectedRequestId: requestId,
                     wallet,
                 });
+                emitTranscriptEvent(
+                    trackRef.current,
+                    AnalyticsEvents.TRANSCRIPT_CANDIDATE_EVALUATED,
+                    {
+                        request_ref: getTranscriptRequestRef(requestId),
+                        path: 'notification',
+                        result,
+                        reason,
+                        verification_problem: verificationProblem,
+                        // This path claims a match, sends invalid and inconclusive records to
+                        // the transcript card, and leaves anything else to the claim modal.
+                        decision:
+                            result === 'match'
+                                ? 'claim'
+                                : result === 'invalid'
+                                  ? 'show_invalid'
+                                  : result === 'retry'
+                                    ? 'wait'
+                                    : 'reject',
+                        since_request: bucketSince(latest.requestedAt),
+                    }
+                );
                 if (result === 'invalid' || result === 'retry') {
                     // It is the school's answer to this request, so the transcript card is
                     // the place for it, not the generic claim screen: an invalid record is
                     // explained there with a way to ask again, and an inconclusive one is
                     // re-checked and added on the card's bounded schedule.
-                    if (result === 'invalid') noteUnconfirmedTranscript(requestId, credentialUri);
+                    if (result === 'invalid')
+                        noteUnconfirmedTranscript(requestId, credentialUri, reason);
                     navigate('/school-connect?view=transcript', { replace: true });
                     return;
                 }
