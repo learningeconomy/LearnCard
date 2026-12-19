@@ -36,12 +36,11 @@ const digest = (parts: readonly unknown[]): string =>
 export const reserveContractWriteKey = async (
     input: ContractWriteKeyRequest
 ): Promise<Reservation> => {
-    const id = digest([
-        input.domain,
-        input.contractId,
-        input.writerProfileId,
-        input.idempotencyKey,
-    ]);
+    // The writer's profileId is mutable (updateProfile renames the node in place), so the key is
+    // scoped to a stable per-node writer scope instead; the final id is assembled in Cypher. The
+    // query takes the writer's node lock before reading that scope, so concurrent first
+    // reservations (on any contract) agree on one scope.
+    const keyDigest = digest([input.domain, input.contractId, input.idempotencyKey]);
     const fingerprint = digest([
         input.recipientId,
         input.boostId,
@@ -51,7 +50,8 @@ export const reserveContractWriteKey = async (
         input.expectedExternalGrant?.revision ?? null,
         input.expectedExternalGrant?.hash ?? null,
     ]);
-    const claim = { id, ownerToken: randomUUID(), credentialId: randomUUID() };
+    const ownerToken = randomUUID();
+    const credentialId = randomUUID();
     const result = await runAudienceMutation({
         run: () =>
             neogma.queryRunner.run(
@@ -66,11 +66,17 @@ export const reserveContractWriteKey = async (
                  WITH externalGrantMatches
                  WITH externalGrantMatches WHERE NOT externalGrantMatches
                  RETURN true AS externalGrantMismatch, false AS matches, false AS acquired,
-                        false AS complete, null AS credentialId
+                        false AS complete, null AS credentialId, null AS id
                  UNION
                  WITH externalGrantMatches
                  WITH externalGrantMatches WHERE externalGrantMatches
-                 MERGE (attempt:ContractWriteKey {id: $id})
+                 MATCH (writer:Profile {profileId: $writerProfileId})
+                 SET writer._contractWriteKeyScopeLock = true
+                 WITH writer
+                 SET writer._contractWriteKeyScope = coalesce(writer._contractWriteKeyScope, $newWriterScope)
+                 REMOVE writer._contractWriteKeyScopeLock
+                 WITH $keyDigest + ':' + writer._contractWriteKeyScope AS id
+                 MERGE (attempt:ContractWriteKey {id: id})
                  ON CREATE SET attempt.fingerprint = $fingerprint, attempt.ownerToken = $ownerToken,
                                attempt.credentialId = $credentialId
                  WITH attempt
@@ -80,11 +86,15 @@ export const reserveContractWriteKey = async (
                          attempt.expiresAt = null)
                  RETURN false AS externalGrantMismatch, attempt.fingerprint = $fingerprint AS matches,
                         attempt.ownerToken = $ownerToken AS acquired,
-                        attempt.completedAt IS NOT NULL AS complete, attempt.credentialId AS credentialId
+                        attempt.completedAt IS NOT NULL AS complete, attempt.credentialId AS credentialId,
+                        attempt.id AS id
              }
-             RETURN externalGrantMismatch, matches, acquired, complete, credentialId`,
+             RETURN externalGrantMismatch, matches, acquired, complete, credentialId, id`,
                 {
-                    ...claim,
+                    keyDigest,
+                    newWriterScope: randomUUID(),
+                    ownerToken,
+                    credentialId,
                     fingerprint,
                     contractId: input.contractId,
                     termsId: input.termsId,
@@ -121,5 +131,5 @@ export const reserveContractWriteKey = async (
             code: 'CONFLICT',
             message: 'IN_PROGRESS: The issuance is in progress or its outcome is unconfirmed.',
         });
-    return { status: 'claimed', claim };
+    return { status: 'claimed', claim: { id: record.get('id'), ownerToken, credentialId } };
 };

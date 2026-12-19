@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const signer = vi.hoisted(() => ({ issue: vi.fn() }));
 vi.mock('@helpers/signingAuthority.helpers', async importOriginal => {
@@ -59,20 +59,27 @@ const setup = async () => {
     };
 };
 
+const clearGraph = async () => {
+    await Profile.delete({ detach: true, where: {} });
+    await ConsentFlowTransaction.delete({ detach: true, where: {} });
+    await ConsentFlowTerms.delete({ detach: true, where: {} });
+    await ConsentFlowContract.delete({ detach: true, where: {} });
+    await Boost.delete({ detach: true, where: {} });
+    await Credential.delete({ detach: true, where: {} });
+    await SigningAuthority.delete({ detach: true, where: {} });
+    await neogma.queryRunner.run('MATCH (key:ContractWriteKey) DETACH DELETE key');
+};
+
 describe('Contract signing-authority idempotency key', () => {
+    // Later suites in the same inbox config reuse the default seed and create their own profile.
+    afterAll(clearGraph);
     beforeAll(async () => {
         writer = await getUser();
         holder = await getUser('b'.repeat(64));
     });
     beforeEach(async () => {
-        await Profile.delete({ detach: true, where: {} });
-        await ConsentFlowTransaction.delete({ detach: true, where: {} });
-        await ConsentFlowTerms.delete({ detach: true, where: {} });
-        await ConsentFlowContract.delete({ detach: true, where: {} });
-        await Boost.delete({ detach: true, where: {} });
-        await Credential.delete({ detach: true, where: {} });
-        await SigningAuthority.delete({ detach: true, where: {} });
-        await neogma.queryRunner.run('MATCH (key:ContractWriteKey) DETACH DELETE key');
+        signer.issue.mockClear();
+        await clearGraph();
         await writer.clients.fullAuth.profile.createProfile({ profileId: 'usera' });
         await holder.clients.fullAuth.profile.createProfile({ profileId: 'userb' });
         await writer.clients.fullAuth.profile.registerSigningAuthority({
@@ -246,5 +253,44 @@ describe('Contract signing-authority idempotency key', () => {
             )
         ).not.toBe(first);
         expect(await Credential.findMany({ where: {} })).toHaveLength(2);
+    });
+    it('replays after the writer profile is renamed', async () => {
+        const { input } = await setup();
+        const first =
+            await writer.clients.fullAuth.contracts.writeCredentialToContractViaSigningAuthority(
+                input
+            );
+        await writer.clients.fullAuth.profile.updateProfile({ profileId: 'usera-renamed' });
+        expect(
+            await writer.clients.fullAuth.contracts.writeCredentialToContractViaSigningAuthority(
+                input
+            )
+        ).toBe(first);
+        expect(signer.issue).toHaveBeenCalledTimes(1);
+        expect(await Credential.findMany({ where: {} })).toHaveLength(1);
+    });
+
+    it('keeps the in-progress fence when the writer is renamed mid-attempt', async () => {
+        const { input } = await setup();
+        const realSigner = signer.issue.getMockImplementation();
+        if (!realSigner) throw new Error('Signer not initialized');
+        signer.issue.mockImplementationOnce(async (...args) => {
+            await writer.clients.fullAuth.profile.updateProfile({ profileId: 'usera-renamed' });
+            await expect(
+                writer.clients.fullAuth.contracts.writeCredentialToContractViaSigningAuthority(
+                    input
+                )
+            ).rejects.toMatchObject({
+                code: 'CONFLICT',
+                message: expect.stringContaining('IN_PROGRESS'),
+            });
+            return realSigner(...args);
+        });
+        // The original attempt's outcome after a mid-flight rename is not under test here.
+        await writer.clients.fullAuth.contracts
+            .writeCredentialToContractViaSigningAuthority(input)
+            .catch(() => undefined);
+        expect(signer.issue).toHaveBeenCalledTimes(1);
+        expect((await Credential.findMany({ where: {} })).length).toBeLessThanOrEqual(1);
     });
 });
