@@ -2,39 +2,41 @@
 
 ## Properties
 
-| Name                      | Type                                                                                                                                                                                | Description | Notes      |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
-| **format**                | **str**                                                                                                                                                                             |             |
-| **data**                  | **str**                                                                                                                                                                             |             |
-| **context**               | [**List[BoostSendBoostRequestCredentialAnyOfContextInner]**](BoostSendBoostRequestCredentialAnyOfContextInner.md)                                                                   |             |
-| **id**                    | **str**                                                                                                                                                                             |             | [optional] |
-| **type**                  | [**BoostSendBoostRequestCredentialAnyOfIssuerAnyOfType**](BoostSendBoostRequestCredentialAnyOfIssuerAnyOfType.md)                                                                   |             |
-| **issuer**                | [**StorageResolve200ResponseAnyOfAnyOfAnyOfAnyOfAnyOfAnyOfIssuer**](StorageResolve200ResponseAnyOfAnyOfAnyOfAnyOfAnyOfAnyOfIssuer.md)                                               |             |
-| **credential_subject**    | [**BoostSendBoostRequestCredentialAnyOfCredentialSubject**](BoostSendBoostRequestCredentialAnyOfCredentialSubject.md)                                                               |             |
-| **refresh_service**       | [**BoostSendBoostRequestCredentialAnyOfRefreshService**](BoostSendBoostRequestCredentialAnyOfRefreshService.md)                                                                     |             | [optional] |
-| **credential_schema**     | [**BoostSendBoostRequestCredentialAnyOfCredentialSchema**](BoostSendBoostRequestCredentialAnyOfCredentialSchema.md)                                                                 |             | [optional] |
-| **issuance_date**         | **str**                                                                                                                                                                             |             | [optional] |
-| **expiration_date**       | **str**                                                                                                                                                                             |             | [optional] |
-| **credential_status**     | [**BoostSendBoostRequestCredentialAnyOfRefreshService**](BoostSendBoostRequestCredentialAnyOfRefreshService.md)                                                                     |             | [optional] |
-| **name**                  | **str**                                                                                                                                                                             |             | [optional] |
-| **description**           | **str**                                                                                                                                                                             |             | [optional] |
-| **valid_from**            | **str**                                                                                                                                                                             |             | [optional] |
-| **valid_until**           | **str**                                                                                                                                                                             |             | [optional] |
-| **status**                | [**BoostSendBoostRequestCredentialAnyOfRefreshService**](BoostSendBoostRequestCredentialAnyOfRefreshService.md)                                                                     |             | [optional] |
-| **terms_of_use**          | [**BoostSendBoostRequestCredentialAnyOfRefreshService**](BoostSendBoostRequestCredentialAnyOfRefreshService.md)                                                                     |             | [optional] |
-| **evidence**              | [**BoostSendBoostRequestCredentialAnyOfEvidence**](BoostSendBoostRequestCredentialAnyOfEvidence.md)                                                                                 |             | [optional] |
-| **render_method**         | [**StorageResolve200ResponseAnyOfAnyOfAnyOfAnyOfAnyOfAnyOfRenderMethod**](StorageResolve200ResponseAnyOfAnyOfAnyOfAnyOfAnyOfAnyOfRenderMethod.md)                                   |             | [optional] |
-| **proof**                 | [**BoostSendBoostRequestCredentialAnyOfProof**](BoostSendBoostRequestCredentialAnyOfProof.md)                                                                                       |             |
-| **verifiable_credential** | [**StorageResolve200ResponseAnyOfAnyOfAnyOfAnyOf1VerifiableCredential**](StorageResolve200ResponseAnyOfAnyOfAnyOfAnyOf1VerifiableCredential.md)                                     |             | [optional] |
-| **holder**                | **str**                                                                                                                                                                             |             | [optional] |
-| **protected**             | **str**                                                                                                                                                                             |             |
-| **iv**                    | **str**                                                                                                                                                                             |             |
-| **ciphertext**            | **str**                                                                                                                                                                             |             |
-| **tag**                   | **str**                                                                                                                                                                             |             |
-| **aad**                   | **str**                                                                                                                                                                             |             | [optional] |
-| **recipients**            | [**List[StorageResolve200ResponseAnyOfAnyOfAnyOf1RecipientsInner]**](StorageResolve200ResponseAnyOfAnyOfAnyOf1RecipientsInner.md)                                                   |             | [optional] |
-| **read**                  | [**StorageResolve200ResponseAnyOfAnyOf1Read**](StorageResolve200ResponseAnyOfAnyOf1Read.md)                                                                                         |             |
-| **write**                 | [**CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite.md) |             |
+| Name                      | Type                                                                                                                                              | Description | Notes      |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
+| **format**                | **str**                                                                                                                                           |             |
+| **data**                  | **str**                                                                                                                                           |             |
+| **context**               | [**List[BoostSendBoostRequestCredentialAnyOfContextInner]**](BoostSendBoostRequestCredentialAnyOfContextInner.md)                                 |             |
+| **id**                    | **str**                                                                                                                                           |             | [optional] |
+| **type**                  | [**BoostSendBoostRequestCredentialAnyOfIssuerAnyOfType**](BoostSendBoostRequestCredentialAnyOfIssuerAnyOfType.md)                                 |             |
+| **issuer**                | [**StorageResolve200ResponseAnyOfAnyOfAnyOfAnyOfAnyOfAnyOfIssuer**](StorageResolve200ResponseAnyOfAnyOfAnyOfAnyOfAnyOfAnyOfIssuer.md)             |             |
+| **credential_subject**    | [**BoostSendBoostRequestCredentialAnyOfCredentialSubject**](BoostSendBoostRequestCredentialAnyOfCredentialSubject.md)                             |             |
+| **refresh_service**       | [**BoostSendBoostRequestCredentialAnyOfRefreshService**](BoostSendBoostRequestCredentialAnyOfRefreshService.md)                                   |             | [optional] |
+| **credential_schema**     | [**BoostSendBoostRequestCredentialAnyOfCredentialSchema**](BoostSendBoostRequestCredentialAnyOfCredentialSchema.md)                               |             | [optional] |
+| **issuance_date**         | **str**                                                                                                                                           |             | [optional] |
+| **expiration_date**       | **str**                                                                                                                                           |             | [optional] |
+| **credential_status**     | [**BoostSendBoostRequestCredentialAnyOfRefreshService**](BoostSendBoostRequestCredentialAnyOfRefreshService.md)                                   |             | [optional] |
+| **name**                  | **str**                                                                                                                                           |             | [optional] |
+| **description**           | **str**                                                                                                                                           |             | [optional] |
+| **valid_from**            | **str**                                                                                                                                           |             | [optional] |
+| **valid_until**           | **str**                                                                                                                                           |             | [optional] |
+| **status**                | [**BoostSendBoostRequestCredentialAnyOfRefreshService**](BoostSendBoostRequestCredentialAnyOfRefreshService.md)                                   |             | [optional] |
+| **terms_of_use**          | [**BoostSendBoostRequestCredentialAnyOfRefreshService**](BoostSendBoostRequestCredentialAnyOfRefreshService.md)                                   |             | [optional] |
+| **evidence**              | [**BoostSendBoostRequestCredentialAnyOfEvidence**](BoostSendBoostRequestCredentialAnyOfEvidence.md)                                               |             | [optional] |
+| **render_method**         | [**StorageResolve200ResponseAnyOfAnyOfAnyOfAnyOfAnyOfAnyOfRenderMethod**](StorageResolve200ResponseAnyOfAnyOfAnyOfAnyOfAnyOfAnyOfRenderMethod.md) |             | [optional] |
+| **proof**                 | [**BoostSendBoostRequestCredentialAnyOfProof**](BoostSendBoostRequestCredentialAnyOfProof.md)                                                     |             |
+| **verifiable_credential** | [**StorageResolve200ResponseAnyOfAnyOfAnyOfAnyOf1VerifiableCredential**](StorageResolve200ResponseAnyOfAnyOfAnyOfAnyOf1VerifiableCredential.md)   |             | [optional] |
+| **holder**                | **str**                                                                                                                                           |             | [optional] |
+| **protected**             | **str**                                                                                                                                           |             |
+| **iv**                    | **str**                                                                                                                                           |             |
+| **ciphertext**            | **str**                                                                                                                                           |             |
+| **tag**                   | **str**                                                                                                                                           |             |
+| **aad**                   | **str**                                                                                                                                           |             | [optional] |
+| **recipients**            | [**List[StorageResolve200ResponseAnyOfAnyOfAnyOf1RecipientsInner]**](StorageResolve200ResponseAnyOfAnyOfAnyOf1RecipientsInner.md)                 |             | [optional] |
+| **expected_issuers**      | **List[str]**                                                                                                                                     |             | [optional] |
+| **read**                  | [**StorageResolve200ResponseAnyOfAnyOf1Read**](StorageResolve200ResponseAnyOfAnyOf1Read.md)                                                       |             |
+| **write**                 | [**StorageResolve200ResponseAnyOfAnyOf1Write**](StorageResolve200ResponseAnyOfAnyOf1Write.md)                                                     |             |
+| **hcp**                   | [**StorageResolve200ResponseAnyOfAnyOf1Hcp**](StorageResolve200ResponseAnyOfAnyOf1Hcp.md)                                                         |             | [optional] |
 
 ## Example
 

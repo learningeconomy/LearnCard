@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, field_
 from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
 from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_transactions_inner_guardian_approval import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerGuardianApproval
+from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_transactions_inner_outcome_change import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerOutcomeChange
 from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_transactions_inner_referral import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerReferral
 from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_transactions_inner_terms import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTerms
 from typing import Optional, Set
@@ -34,6 +35,7 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransaction
     expires_at: Optional[StrictStr] = Field(default=None, alias="expiresAt")
     one_time: Optional[StrictBool] = Field(default=None, alias="oneTime")
     terms: Optional[CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTerms] = None
+    outcome_change: Optional[CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerOutcomeChange] = Field(default=None, alias="outcomeChange")
     guardian_approval: Optional[CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerGuardianApproval] = Field(default=None, alias="guardianApproval")
     referral: Optional[CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerReferral] = None
     id: StrictStr
@@ -45,13 +47,13 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransaction
     reconsent_deadline: Optional[StrictStr] = Field(default=None, alias="reconsentDeadline")
     new_options_until: Optional[StrictStr] = Field(default=None, alias="newOptionsUntil")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["expiresAt", "oneTime", "terms", "guardianApproval", "referral", "id", "action", "kind", "date", "uris", "consentedVersion", "reconsentDeadline", "newOptionsUntil"]
+    __properties: ClassVar[List[str]] = ["expiresAt", "oneTime", "terms", "outcomeChange", "guardianApproval", "referral", "id", "action", "kind", "date", "uris", "consentedVersion", "reconsentDeadline", "newOptionsUntil"]
 
     @field_validator('action')
     def action_validate_enum(cls, value):
         """Validates the enum"""
-        if value not in set(['consent', 'update', 'sync', 'withdraw', 'write', 'reconsent']):
-            raise ValueError("must be one of enum values ('consent', 'update', 'sync', 'withdraw', 'write', 'reconsent')")
+        if value not in set(['consent', 'update', 'sync', 'withdraw', 'write', 'reconsent', 'suggest', 'dismiss', 'referral']):
+            raise ValueError("must be one of enum values ('consent', 'update', 'sync', 'withdraw', 'write', 'reconsent', 'suggest', 'dismiss', 'referral')")
         return value
 
     @field_validator('kind')
@@ -107,6 +109,9 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransaction
         # override the default output from pydantic by calling `to_dict()` of terms
         if self.terms:
             _dict['terms'] = self.terms.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of outcome_change
+        if self.outcome_change:
+            _dict['outcomeChange'] = self.outcome_change.to_dict()
         # override the default output from pydantic by calling `to_dict()` of guardian_approval
         if self.guardian_approval:
             _dict['guardianApproval'] = self.guardian_approval.to_dict()
@@ -133,6 +138,7 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransaction
             "expiresAt": obj.get("expiresAt"),
             "oneTime": obj.get("oneTime"),
             "terms": CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTerms.from_dict(obj["terms"]) if obj.get("terms") is not None else None,
+            "outcomeChange": CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerOutcomeChange.from_dict(obj["outcomeChange"]) if obj.get("outcomeChange") is not None else None,
             "guardianApproval": CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerGuardianApproval.from_dict(obj["guardianApproval"]) if obj.get("guardianApproval") is not None else None,
             "referral": CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerReferral.from_dict(obj["referral"]) if obj.get("referral") is not None else None,
             "id": obj.get("id"),

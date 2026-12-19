@@ -18,7 +18,7 @@ import re  # noqa: F401
 import json
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
-from typing import Any, ClassVar, Dict, List
+from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
 from uuid import UUID
 from openapi_client.models.boost_send_boost_request_credential_any_of1 import BoostSendBoostRequestCredentialAnyOf1
@@ -33,7 +33,7 @@ class ShareLinksPutAttachmentChunkRequest(BaseModel):
     """ # noqa: E501
     id: StrictStr
     content_version: Annotated[int, Field(le=2147483647, strict=True, ge=1)] = Field(alias="contentVersion")
-    attachment_id: UUID = Field(alias="attachmentId")
+    attachment_id: Optional[UUID] = Field(alias="attachmentId")
     chunk_index: Annotated[int, Field(le=15, strict=True, ge=0)] = Field(alias="chunkIndex")
     chunk_count: Annotated[int, Field(le=16, strict=True, ge=1)] = Field(alias="chunkCount")
     envelope: ShareLinksPutAttachmentChunkRequestEnvelope
@@ -43,6 +43,9 @@ class ShareLinksPutAttachmentChunkRequest(BaseModel):
     @field_validator('attachment_id', mode="before")
     def attachment_id_validate_regular_expression(cls, value):
         """Validates the regular expression"""
+        if value is None:
+            return value
+
         if isinstance(value, str) and not re.match(r"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", value):
             raise ValueError(r"must validate the regular expression /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/")
         return value
@@ -91,6 +94,10 @@ class ShareLinksPutAttachmentChunkRequest(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of owner_encrypted_recovery
         if self.owner_encrypted_recovery:
             _dict['ownerEncryptedRecovery'] = self.owner_encrypted_recovery.to_dict()
+        # Preserve a supplied nullable value.
+        if self.attachment_id is None and "attachment_id" in self.model_fields_set and "attachment_id" not in excluded_fields:
+            _dict['attachmentId'] = None
+
         return _dict
 
     @classmethod

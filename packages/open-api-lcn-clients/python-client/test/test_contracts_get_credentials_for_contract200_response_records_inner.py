@@ -40,7 +40,8 @@ class TestContractsGetCredentialsForContract200ResponseRecordsInner(unittest.Tes
                 contract_uri = '',
                 boost_uri = '',
                 category = '',
-                var_date = ''
+                var_date = '',
+                action = 'write'
             )
         else:
             return ContractsGetCredentialsForContract200ResponseRecordsInner(

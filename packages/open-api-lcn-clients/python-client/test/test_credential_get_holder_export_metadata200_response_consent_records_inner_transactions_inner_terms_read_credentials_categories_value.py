@@ -40,7 +40,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransac
                     ''
                     ],
                 share_all = True,
-                share_until = ''
+                share_until = '',
+                field_generation = ''
             )
         else:
             return CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsReadCredentialsCategoriesValue(

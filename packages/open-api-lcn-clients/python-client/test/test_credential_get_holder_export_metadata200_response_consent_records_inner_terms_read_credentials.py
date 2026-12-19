@@ -44,7 +44,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsRe
                             ''
                             ], 
                         share_all = True, 
-                        share_until = '', )
+                        share_until = '', 
+                        field_generation = '', )
                     }
             )
         else:
@@ -56,7 +57,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsRe
                             ''
                             ], 
                         share_all = True, 
-                        share_until = '', )
+                        share_until = '', 
+                        field_generation = '', )
                     },
         )
         """

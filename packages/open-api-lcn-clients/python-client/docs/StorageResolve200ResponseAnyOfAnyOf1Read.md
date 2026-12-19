@@ -5,7 +5,7 @@
 | Name            | Type                                                                                                                                                                                                                   | Description | Notes      |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
 | **anonymize**   | **bool**                                                                                                                                                                                                               |             | [optional] |
-| **credentials** | [**CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentials**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentials.md)              |             |
+| **credentials** | [**StorageResolve200ResponseAnyOfAnyOf1ReadCredentials**](StorageResolve200ResponseAnyOfAnyOf1ReadCredentials.md)                                                                                                      |             |
 | **personal**    | [**Dict[str, CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadPersonalValue]**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadPersonalValue.md) |             |
 
 ## Example

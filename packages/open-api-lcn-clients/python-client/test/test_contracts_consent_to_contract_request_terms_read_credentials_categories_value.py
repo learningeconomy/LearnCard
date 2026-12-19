@@ -40,7 +40,8 @@ class TestContractsConsentToContractRequestTermsReadCredentialsCategoriesValue(u
                     ''
                     ],
                 share_all = True,
-                share_until = ''
+                share_until = '',
+                field_generation = ''
             )
         else:
             return ContractsConsentToContractRequestTermsReadCredentialsCategoriesValue(

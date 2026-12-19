@@ -17,7 +17,7 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, field_validator
 from typing import Any, ClassVar, Dict, List, Optional
 from typing import Optional, Set
 from typing_extensions import Self
@@ -32,7 +32,8 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLat
     key: StrictStr
     required: StrictBool
     reason: Optional[StrictStr] = None
-    __properties: ClassVar[List[str]] = ["area", "type", "key", "required", "reason"]
+    can_write: Optional[StrictBool] = Field(default=None, alias="canWrite")
+    __properties: ClassVar[List[str]] = ["area", "type", "key", "required", "reason", "canWrite"]
 
     @field_validator('area')
     def area_validate_enum(cls, value):
@@ -102,7 +103,8 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLat
             "type": obj.get("type"),
             "key": obj.get("key"),
             "required": obj.get("required"),
-            "reason": obj.get("reason")
+            "reason": obj.get("reason"),
+            "canWrite": obj.get("canWrite")
         }
         # Missing properties must remain unset; explicit nulls still participate in validation.
         _obj = cls.model_validate({key: value for key, value in _values.items() if key in obj})

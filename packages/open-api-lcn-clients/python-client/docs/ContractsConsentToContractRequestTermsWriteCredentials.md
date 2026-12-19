@@ -5,6 +5,7 @@
 | Name           | Type                | Description | Notes      |
 | -------------- | ------------------- | ----------- | ---------- |
 | **categories** | **Dict[str, bool]** |             | [optional] |
+| **can_write**  | **Dict[str, bool]** |             | [optional] |
 
 ## Example
 

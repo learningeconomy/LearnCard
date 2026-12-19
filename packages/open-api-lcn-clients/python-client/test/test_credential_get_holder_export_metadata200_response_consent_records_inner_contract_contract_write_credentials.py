@@ -36,19 +36,21 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContrac
         if include_optional:
             return CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentials(
                 categories = {
-                    'key' : openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_read_personal_value.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_read_personal_value(
+                    'key' : openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write_credentials_categories_value.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write_credentials_categories_value(
                         required = True, 
                         default_enabled = True, 
-                        reason = '', )
+                        reason = '', 
+                        can_write = True, )
                     }
             )
         else:
             return CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentials(
                 categories = {
-                    'key' : openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_read_personal_value.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_read_personal_value(
+                    'key' : openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_contract_write_credentials_categories_value.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_contract_write_credentials_categories_value(
                         required = True, 
                         default_enabled = True, 
-                        reason = '', )
+                        reason = '', 
+                        can_write = True, )
                     },
         )
         """

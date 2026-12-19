@@ -43,7 +43,11 @@ class TestPublicShareLinksContent200Response(unittest.TestCase):
                     iv = '', 
                     ct = '', ),
                 content_url = '',
-                receipt = 'z0123456789101112131415161718192021'
+                receipt = 'z0123456789101112131415161718192021',
+                clr_endorsements_bound = true,
+                clr_endorsement_access = openapi_client.models.public_share_links_content_200_response_clr_endorsement_access.publicShareLinks_content_200_response_clrEndorsementAccess(
+                    token = '0', 
+                    expires_at = 0, )
             )
         else:
             return PublicShareLinksContent200Response(

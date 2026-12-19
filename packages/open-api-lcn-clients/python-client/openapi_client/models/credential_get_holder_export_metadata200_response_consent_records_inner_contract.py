@@ -23,6 +23,7 @@ from typing_extensions import Annotated
 from openapi_client.models.boost_get_boost_recipients200_response_inner_to_any_of3 import BoostGetBoostRecipients200ResponseInnerToAnyOf3
 from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_contract_contract import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContract
 from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_contract_latest_update import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLatestUpdate
+from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_contract_readable_delivery_recipients_inner import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractReadableDeliveryRecipientsInner
 from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_contract_recipients_inner import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractRecipientsInner
 from typing import Optional, Set
 from typing_extensions import Self
@@ -32,6 +33,8 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContract(Ba
     """
     CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContract
     """ # noqa: E501
+    readable_delivery_recipients: Optional[List[CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractReadableDeliveryRecipientsInner]] = Field(default=None, alias="readableDeliveryRecipients")
+    referral_program: Optional[StrictStr] = Field(default=None, alias="referralProgram")
     contract: CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContract
     owner: BoostGetBoostRecipients200ResponseInnerToAnyOf3
     name: StrictStr
@@ -54,7 +57,7 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContract(Ba
     status: Optional[StrictStr] = None
     latest_update: Optional[CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractLatestUpdate] = Field(default=None, alias="latestUpdate")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["contract", "owner", "name", "subtitle", "description", "reasonForAccessing", "image", "uri", "needsGuardianConsent", "redirectUrl", "frontDoorBoostUri", "createdAt", "updatedAt", "expiresAt", "autoBoosts", "writers", "recipients", "audienceVersion", "version", "status", "latestUpdate"]
+    __properties: ClassVar[List[str]] = ["readableDeliveryRecipients", "referralProgram", "contract", "owner", "name", "subtitle", "description", "reasonForAccessing", "image", "uri", "needsGuardianConsent", "redirectUrl", "frontDoorBoostUri", "createdAt", "updatedAt", "expiresAt", "autoBoosts", "writers", "recipients", "audienceVersion", "version", "status", "latestUpdate"]
 
     @field_validator('status')
     def status_validate_enum(cls, value):
@@ -106,6 +109,12 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContract(Ba
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of each item in readable_delivery_recipients (list)
+        _items = []
+        if self.readable_delivery_recipients:
+            for _item_readable_delivery_recipients in self.readable_delivery_recipients:
+                _items.append(_item_readable_delivery_recipients.to_dict() if _item_readable_delivery_recipients is not None else None)
+            _dict['readableDeliveryRecipients'] = _items
         # override the default output from pydantic by calling `to_dict()` of contract
         if self.contract:
             _dict['contract'] = self.contract.to_dict()
@@ -144,6 +153,8 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContract(Ba
             return cls.model_validate(obj)
 
         _values = {
+            "readableDeliveryRecipients": [CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractReadableDeliveryRecipientsInner.from_dict(_item) for _item in obj["readableDeliveryRecipients"]] if obj.get("readableDeliveryRecipients") is not None else None,
+            "referralProgram": obj.get("referralProgram"),
             "contract": CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContract.from_dict(obj["contract"]) if obj.get("contract") is not None else None,
             "owner": BoostGetBoostRecipients200ResponseInnerToAnyOf3.from_dict(obj["owner"]) if obj.get("owner") is not None else None,
             "name": obj.get("name"),

@@ -17,7 +17,7 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, field_validator
 from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
 from openapi_client.models.boost_get_boost_recipients200_response_inner_to_any_of3 import BoostGetBoostRecipients200ResponseInnerToAnyOf3
@@ -34,11 +34,12 @@ class ContractsGetRequestStatusForProfile200Response(BaseModel):
     external_reference_id: Optional[Annotated[str, Field(strict=True, max_length=256)]] = Field(default=None, alias="externalReferenceId")
     requested_at: Optional[StrictStr] = Field(default=None, alias="requestedAt")
     message: Optional[Annotated[str, Field(strict=True, max_length=500)]] = None
+    referral_only: Optional[StrictBool] = Field(default=None, alias="referralOnly")
     profile: BoostGetBoostRecipients200ResponseInnerToAnyOf3
     status: Optional[StrictStr]
     read_status: Optional[StrictStr] = Field(default=None, alias="readStatus")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["requestId", "requestedBy", "externalReferenceId", "requestedAt", "message", "profile", "status", "readStatus"]
+    __properties: ClassVar[List[str]] = ["requestId", "requestedBy", "externalReferenceId", "requestedAt", "message", "referralOnly", "profile", "status", "readStatus"]
 
     @field_validator('status')
     def status_validate_enum(cls, value):
@@ -137,6 +138,7 @@ class ContractsGetRequestStatusForProfile200Response(BaseModel):
             "externalReferenceId": obj.get("externalReferenceId"),
             "requestedAt": obj.get("requestedAt"),
             "message": obj.get("message"),
+            "referralOnly": obj.get("referralOnly"),
             "profile": BoostGetBoostRecipients200ResponseInnerToAnyOf3.from_dict(obj["profile"]) if obj.get("profile") is not None else None,
             "status": obj.get("status"),
             "readStatus": obj.get("readStatus")
