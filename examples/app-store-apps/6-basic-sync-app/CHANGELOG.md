@@ -1,5 +1,13 @@
 # @learncard/app-store-demo-basic-sync
 
+## 1.0.36
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@5.0.3
+    - @learncard/partner-connect@1.0.7
+
 ## 1.0.35
 
 ### Patch Changes

@@ -1,5 +1,16 @@
 # @learncard/credential-viewer
 
+## 0.0.50
+
+### Patch Changes
+
+- Updated dependencies [[`05e8900a0edad4dfb89609cfbfcc7c8046a253fb`](https://github.com/learningeconomy/LearnCard/commit/05e8900a0edad4dfb89609cfbfcc7c8046a253fb), [`6e1634968369dda54d5ff98b36b6133608e73227`](https://github.com/learningeconomy/LearnCard/commit/6e1634968369dda54d5ff98b36b6133608e73227), [`395fab0f9a5bf62658655406500f5c790b988950`](https://github.com/learningeconomy/LearnCard/commit/395fab0f9a5bf62658655406500f5c790b988950), [`d9a2475063ee1b1e037fe32635046c7d932bb26a`](https://github.com/learningeconomy/LearnCard/commit/d9a2475063ee1b1e037fe32635046c7d932bb26a), [`489f35945287f8a8d67e0af01044b9257ddb5f1c`](https://github.com/learningeconomy/LearnCard/commit/489f35945287f8a8d67e0af01044b9257ddb5f1c), [`d531879761ef2dba8eed48eaffa602f315c4c488`](https://github.com/learningeconomy/LearnCard/commit/d531879761ef2dba8eed48eaffa602f315c4c488), [`489f35945287f8a8d67e0af01044b9257ddb5f1c`](https://github.com/learningeconomy/LearnCard/commit/489f35945287f8a8d67e0af01044b9257ddb5f1c)]:
+    - @learncard/types@7.7.0
+    - @learncard/lca-api-plugin@6.0.3
+    - @learncard/credential-library@3.0.7
+    - @learncard/init@5.0.3
+    - @learncard/sd-jwt-vc-plugin@1.0.7
+
 ## 0.0.49
 
 ### Patch Changes
