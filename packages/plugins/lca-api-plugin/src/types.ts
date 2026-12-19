@@ -539,16 +539,28 @@ export type LCAPluginMethods = {
             deliveredAt?: string;
             /** Network URI of the delivered credential the server linked to this request. */
             deliveredCredentialUri?: string;
+            /** The issuer was unreachable; the server is retrying the request on a schedule. */
+            retrying?: true;
         };
     }>;
     transcriptsMarkReceived: (args: { requestId: string }) => Promise<{ success: true }>;
-    transcriptsRequest: (args: { consent: true }) => Promise<{
+    transcriptsRequest: (args: {
+        consent: true;
+        /**
+         * The caller's latest request, answered with a record the app could not confirm. Lets
+         * this request replace it instead of returning it again (the server still applies its
+         * rate limits).
+         */
+        replaceRequestId?: string;
+    }) => Promise<{
         requestId: string;
         status: 'requested' | 'none_yet' | 'failed';
         /** ISO 8601 string — tRPC serializes Dates to strings (no superjson transformer). */
         requestedAt: string;
         /** ISO 8601 time the issuer expects to deliver the transcript, if it gave one. */
         expectedBy?: string;
+        /** The issuer was unreachable; the server is retrying the request on a schedule. */
+        retrying?: true;
     }>;
     getProofOfLoginVp: (
         token: string

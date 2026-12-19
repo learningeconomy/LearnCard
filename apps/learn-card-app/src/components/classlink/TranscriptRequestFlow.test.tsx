@@ -8,6 +8,7 @@ type Latest = {
     requestId: string;
     requestedAt: string;
     receivedAt?: string;
+    retrying?: true;
 };
 
 type EarnedCardProps = {
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
     latest: undefined as Latest | undefined,
     request: vi.fn(),
     isPollingExhausted: false,
+    hasUnconfirmedRecord: false,
     transcript: null as null | { entry: { vc: object; uri: string }; model: object },
     earnedCard: vi.fn(),
     openPreview: vi.fn(),
@@ -57,7 +59,10 @@ vi.mock('@analytics', () => ({
     },
 }));
 vi.mock('../../hooks/useTranscriptArrival', () => ({
-    useTranscriptArrival: () => ({ isPollingExhausted: mocks.isPollingExhausted }),
+    useTranscriptArrival: () => ({
+        isPollingExhausted: mocks.isPollingExhausted,
+        hasUnconfirmedRecord: mocks.hasUnconfirmedRecord,
+    }),
 }));
 vi.mock('../../hooks/useReceivedTranscript', () => ({
     useReceivedTranscript: ({ enabled }: { enabled?: boolean }) =>
@@ -100,6 +105,7 @@ beforeEach(() => {
     mocks.latest = undefined;
     mocks.transcript = null;
     mocks.isPollingExhausted = false;
+    mocks.hasUnconfirmedRecord = false;
     mocks.request.mockReset().mockResolvedValue(REQUEST);
     mocks.track.mockReset();
     mocks.earnedCard.mockReset();
@@ -253,6 +259,56 @@ describe('TranscriptRequestFlow', () => {
             await ask();
             expect(screen.getByTestId('transcript-flow-arrived')).toBeTruthy();
         });
+    });
+
+    it('says when the school sent a record we could not confirm, and requests again', async () => {
+        mocks.hasUnconfirmedRecord = true;
+        renderFlow();
+        await ask();
+        expect(screen.getByTestId('transcript-flow-unconfirmed')).toBeTruthy();
+        expect(
+            screen.getByText(
+                "We received a record from your school but couldn't confirm it. Contact your school or try again."
+            )
+        ).toBeTruthy();
+        // A new request needs its own consent.
+        const again = screen.getByTestId('transcript-flow-request-again') as HTMLButtonElement;
+        expect(again.textContent).toBe('Request Again');
+        expect(again.disabled).toBe(true);
+
+        mocks.request.mockResolvedValue({ ...REQUEST, requestId: 'req-2' });
+        fireEvent.click(screen.getByRole('checkbox'));
+        await act(async () => {
+            fireEvent.click(again);
+        });
+        expect(mocks.request).toHaveBeenLastCalledWith({ replaceRequestId: 'req-1' });
+    });
+
+    it('says the school is being retried instead of showing an error', async () => {
+        mocks.request.mockResolvedValue({ ...REQUEST, retrying: true });
+        renderFlow();
+        await ask();
+        expect(screen.getByTestId('transcript-flow-retrying')).toBeTruthy();
+        expect(
+            screen.getByText("We're getting your transcript from your school. We'll let you know.")
+        ).toBeTruthy();
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('follows the server when a retried request finally fails', async () => {
+        mocks.request.mockResolvedValue({ ...REQUEST, retrying: true });
+        const view = renderFlow();
+        await ask();
+        mocks.latest = { ...REQUEST, status: 'failed' };
+        view.rerender(
+            <TranscriptRequestFlow
+                variant="onboarding"
+                stateDisplayName="Example"
+                onDone={view.onDone}
+            />
+        );
+        expect(screen.getByTestId('transcript-flow-ask')).toBeTruthy();
+        expect(screen.getByRole('alert').textContent).toMatch(/couldn't reach your school records/);
     });
 
     it('moves on when polling is exhausted', async () => {

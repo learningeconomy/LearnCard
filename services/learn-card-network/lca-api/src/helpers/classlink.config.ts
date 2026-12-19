@@ -163,6 +163,13 @@ export const getTranscriptIssuerConfig = (
 };
 
 /**
+ * The configured transcript issuer with TRANSCRIPT_ISSUERS key `key` (as recorded on a request's
+ * `issuerKey`), or null when it is no longer configured.
+ */
+export const getTranscriptIssuerByKey = (key: string): ResolvedTranscriptIssuer | null =>
+    getTranscriptIssuerRegistry()[key] ?? null;
+
+/**
  * The transcript issuers that send from network profile `profileId`, each with the states of
  * the districts that use it (CLASSLINK_TENANTS entries whose resolved issuer is that issuer).
  * Empty when ClassLink is unconfigured or no issuer sends from that profile.

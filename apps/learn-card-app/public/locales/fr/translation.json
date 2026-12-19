@@ -219,7 +219,19 @@
         "checkManually": "Il vous attend peut-être déjà dans vos notifications. Ouvrez-le là-bas pour l'ajouter à votre compte, ou vérifiez à nouveau.",
         "checkAgain": "Vérifier à Nouveau",
         "openNotifications": "Ouvrir les Notifications",
-        "autoAcceptFailed": "Nous n'avons pas pu ajouter votre relevé de notes automatiquement. Vous pouvez l'accepter ici."
+        "autoAcceptFailed": "Nous n'avons pas pu ajouter votre relevé de notes automatiquement. Vous pouvez l'accepter ici.",
+        "requestAgain": "Demander à Nouveau",
+        "unconfirmed": {
+            "title": "Nous n'avons pas pu confirmer votre relevé de notes",
+            "body": "Nous avons reçu un document de votre école, mais nous n'avons pas pu le confirmer. Contactez votre école ou réessayez.",
+            "banner": "Nous n'avons pas pu confirmer le document de votre école"
+        },
+        "retrying": "Nous récupérons votre relevé de notes auprès de votre école. Nous vous préviendrons.",
+        "addedToPassportToast": "Votre relevé de notes a été ajouté à votre Passeport.",
+        "checking": "Vérification…",
+        "notHereYet": "Pas encore arrivé. Nous continuons à surveiller.",
+        "checkFailed": "Nous n'avons pas pu vérifier pour le moment. Réessayez dans un instant.",
+        "staleRequestAgain": "Toujours rien après une journée ? Votre école ne l'a peut-être pas encore envoyé. Vous pouvez le demander à nouveau."
     },
     "consentUpdate": {
         "summary": {
@@ -11218,7 +11230,13 @@
         "publisherDetails": "Détails de l’organisme de publication",
         "includedRecordAttention": "Des relevés inclus nécessitent une attention particulière",
         "signatureCheckFailedExplanation": "La signature de ce relevé n’a pas pu être validée. Celle de l’organisme de publication est vérifiée séparément.",
-        "verificationIncompleteExplanation": "Cette vérification n’a pas pu aboutir. Vérifiez votre connexion et réessayez."
+        "verificationIncompleteExplanation": "Cette vérification n’a pas pu aboutir. Vérifiez votre connexion et réessayez.",
+        "fallback": {
+            "untitled": "Dossier d'apprentissage",
+            "issuedBy": "Délivré par {{issuer}}",
+            "notice": "Nous n'avons pas pu afficher ce dossier en entier, voici donc un résumé. Tout son contenu reste enregistré.",
+            "records": "Dossiers de cette attestation"
+        }
     },
     "schoolConnect": {
         "signInFirst": "Connectez-vous, puis reconnectez votre école.",

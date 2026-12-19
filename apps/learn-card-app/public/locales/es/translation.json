@@ -219,7 +219,19 @@
         "checkManually": "Es posible que ya esté esperando en tus notificaciones. Ábrelo allí para agregarlo a tu cuenta, o vuelve a comprobar.",
         "checkAgain": "Comprobar de Nuevo",
         "openNotifications": "Abrir Notificaciones",
-        "autoAcceptFailed": "No pudimos agregar tu expediente académico automáticamente. Puedes aceptarlo aquí."
+        "autoAcceptFailed": "No pudimos agregar tu expediente académico automáticamente. Puedes aceptarlo aquí.",
+        "requestAgain": "Solicitar de Nuevo",
+        "unconfirmed": {
+            "title": "No pudimos confirmar tu expediente académico",
+            "body": "Recibimos un registro de tu escuela, pero no pudimos confirmarlo. Comunícate con tu escuela o inténtalo de nuevo.",
+            "banner": "No pudimos confirmar el registro de tu escuela"
+        },
+        "retrying": "Estamos obteniendo tu expediente académico de tu escuela. Te avisaremos.",
+        "addedToPassportToast": "Tu expediente académico se agregó a tu Pasaporte.",
+        "checking": "Comprobando…",
+        "notHereYet": "Todavía no ha llegado. Seguiremos atentos.",
+        "checkFailed": "No pudimos comprobarlo ahora. Inténtalo de nuevo en un momento.",
+        "staleRequestAgain": "¿Sigue sin llegar después de un día? Es posible que tu escuela aún no lo haya enviado. Puedes volver a solicitarlo."
     },
     "consentUpdate": {
         "summary": {
@@ -11218,7 +11230,13 @@
         "publisherDetails": "Detalles del publicador",
         "includedRecordAttention": "Los registros incluidos necesitan revisión",
         "signatureCheckFailedExplanation": "Este registro no superó la comprobación de firma. La firma del publicador se comprueba por separado.",
-        "verificationIncompleteExplanation": "No se pudo completar la comprobación. Revisa tu conexión y vuelve a intentarlo."
+        "verificationIncompleteExplanation": "No se pudo completar la comprobación. Revisa tu conexión y vuelve a intentarlo.",
+        "fallback": {
+            "untitled": "Registro de aprendizaje",
+            "issuedBy": "Emitido por {{issuer}}",
+            "notice": "No pudimos mostrar este registro completo, así que aquí tienes un resumen. Todo su contenido sigue guardado.",
+            "records": "Registros de esta credencial"
+        }
     },
     "schoolConnect": {
         "signInFirst": "Inicia sesión y vuelve a conectar tu escuela.",

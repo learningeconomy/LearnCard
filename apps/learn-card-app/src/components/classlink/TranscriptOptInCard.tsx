@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppIcon } from 'learn-card-base/ui/icon';
 import {
+    alertCircleOutline,
     checkmarkCircleOutline,
     timeOutline,
     documentTextOutline,
@@ -52,6 +53,22 @@ import {
 export const TRANSCRIPT_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 const log = getLogger('transcript-display');
 export const TRANSCRIPT_RESOLUTION_WAIT_MS = 10_000;
+/** A manual check stays visibly busy at least this long, so the tap always reads as heard. */
+export const TRANSCRIPT_CHECK_MIN_FEEDBACK_MS = 800;
+
+/** While the server is still retrying the school, re-read the request this often. */
+export const TRANSCRIPT_RETRY_STATUS_REFRESH_MS = 60_000;
+
+type CheckState = 'idle' | 'checking' | 'notYet' | 'failed';
+
+/** Starts `run` now and settles with its result, or `undefined` if it throws or rejects. */
+const settle = <T,>(run: () => T | Promise<T>): Promise<T | undefined> => {
+    try {
+        return Promise.resolve(run()).catch(() => undefined);
+    } catch {
+        return Promise.resolve(undefined);
+    }
+};
 
 type RequestResult = {
     status: 'requested' | 'none_yet' | 'failed';
@@ -61,6 +78,8 @@ type RequestResult = {
     receivedAt?: string;
     deliveredAt?: string;
     deliveredCredentialUri?: string;
+    /** The issuer was unreachable; the server keeps retrying it. */
+    retrying?: true;
 };
 
 type TranscriptOptInCardProps = {
@@ -227,19 +246,42 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
     const data = status.data;
     const latest = data?.latest ?? requestResult;
 
-    const { isPollingExhausted, isLinkRejected, checkAgain } = useTranscriptArrival({
-        status: latest?.status,
-        issuerDid: data?.issuerDid,
-        issuerProfileId: data?.issuerProfileId,
-        requestId: latest?.requestId,
-        requestedAt: latest?.requestedAt,
-        receivedAt: latest?.receivedAt,
-        deliveredCredentialUri: latest?.deliveredCredentialUri,
-    });
+    const { isPollingExhausted, isLinkRejected, hasUnconfirmedRecord, checkAgain } =
+        useTranscriptArrival({
+            status: latest?.status,
+            issuerDid: data?.issuerDid,
+            issuerProfileId: data?.issuerProfileId,
+            requestId: latest?.requestId,
+            requestedAt: latest?.requestedAt,
+            receivedAt: latest?.receivedAt,
+            deliveredCredentialUri: latest?.deliveredCredentialUri,
+        });
     useDeliveryClock(
         latest?.status === 'requested' && !latest.receivedAt ? latest : undefined,
         TRANSCRIPT_STALE_AFTER_MS
     );
+
+    // Manual-check feedback and the long-wait "request again" reveal belong to one request.
+    const [checkState, setCheckState] = useState<CheckState>('idle');
+    const [showStaleRequest, setShowStaleRequest] = useState(false);
+    const trackedRequestId = latest?.requestId;
+    React.useEffect(() => {
+        setCheckState('idle');
+        setShowStaleRequest(false);
+    }, [trackedRequestId]);
+
+    // While the server retries the school, keep re-reading the request until the retry
+    // settles, even past the arrival hook's polling window: a failed or none_yet outcome
+    // sends no push, and "Request again" stays hidden while the request reads as retrying.
+    const isRetrying = Boolean(latest?.retrying);
+    const refetchStatus = status.refetch;
+    React.useEffect(() => {
+        if (!isRetrying) return;
+        const timer = setInterval(() => {
+            if (document.visibilityState === 'visible') void refetchStatus();
+        }, TRANSCRIPT_RETRY_STATUS_REFRESH_MS);
+        return () => clearInterval(timer);
+    }, [isRetrying, refetchStatus]);
 
     // A FORBIDDEN/NOT_FOUND response means the signed-in user isn't a ClassLink
     // user at all, so the card must hide silently rather than show an error.
@@ -250,8 +292,10 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
 
     if (variant === 'banner') {
         if (!data?.eligible || latest?.receivedAt || status.isError) return null;
-        const waiting = latest?.status === 'requested';
-        const failed = latest?.status === 'failed' || latest?.status === 'none_yet';
+        // A record the school sent that could not be confirmed needs the student, not patience.
+        const unconfirmed = latest?.status === 'requested' && hasUnconfirmedRecord;
+        const waiting = latest?.status === 'requested' && !unconfirmed;
+        const failed = unconfirmed || latest?.status === 'failed' || latest?.status === 'none_yet';
         return (
             <section
                 data-testid="transcript-optin-banner"
@@ -263,10 +307,14 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                 />
                 <p className="flex-1 text-sm">
                     {waiting
-                        ? m['transcriptOptIn.preparingTranscript']()
-                        : failed
-                          ? m['transcriptOptIn.bannerFailed']()
-                          : getTranscriptBannerTitle(data?.recordType)}
+                        ? latest?.retrying
+                            ? m['transcriptOptIn.retrying']()
+                            : m['transcriptOptIn.preparingTranscript']()
+                        : unconfirmed
+                          ? m['transcriptOptIn.unconfirmed.banner']()
+                          : failed
+                            ? m['transcriptOptIn.bannerFailed']()
+                            : getTranscriptBannerTitle(data?.recordType)}
                 </p>
                 {!waiting && (
                     <button
@@ -281,11 +329,14 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
         );
     }
 
-    const submit = async () => {
+    /** `replaceRequestId`: the request the school answered with a record we couldn't confirm. */
+    const submit = async (replaceRequestId?: string) => {
         if (!consent || request.isPending) return;
         setSubmitError('');
         try {
-            const result = await request.mutateAsync();
+            const result = await request.mutateAsync(
+                replaceRequestId ? { replaceRequestId } : undefined
+            );
             // Each request (including a retry after `none_yet`) needs its own consent.
             setConsent(false);
             setRequestResult(result);
@@ -314,10 +365,42 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
         if (outcome !== 'started' || Capacitor.isNativePlatform()) setReauthing(false);
     };
 
-    const recheck = (): void => {
-        checkAgain();
-        void status.refetch();
+    /**
+     * Manual "Check now"/"Check again": busy while the wallet and server are checked. "Not
+     * here yet" only once the fresh results were examined and held nothing; a check that
+     * could not run says so instead. An arrival re-renders the card into its next state.
+     */
+    const recheck = async (): Promise<void> => {
+        if (checkState === 'checking') return;
+        setCheckState('checking');
+        const [outcome, statusResult] = await Promise.all([
+            settle(checkAgain),
+            settle(() => status.refetch()),
+            new Promise(resolve => setTimeout(resolve, TRANSCRIPT_CHECK_MIN_FEEDBACK_MS)),
+        ]);
+        if (!outcome || outcome === 'failed' || !statusResult || statusResult.isError) {
+            setCheckState('failed');
+        } else setCheckState(outcome === 'found' ? 'idle' : 'notYet');
     };
+    const checking = checkState === 'checking';
+    const notHereYet =
+        checkState === 'notYet' ? (
+            <p
+                data-testid="transcript-optin-not-here-yet"
+                role="status"
+                className="text-sm text-grayscale-600 leading-relaxed"
+            >
+                {m['transcriptOptIn.notHereYet']()}
+            </p>
+        ) : checkState === 'failed' ? (
+            <p
+                data-testid="transcript-optin-check-failed"
+                role="status"
+                className="text-sm text-grayscale-600 leading-relaxed"
+            >
+                {m['transcriptOptIn.checkFailed']()}
+            </p>
+        ) : null;
 
     const requestHeader = data ? (
         <div className="flex items-start gap-4">
@@ -373,7 +456,10 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
     };
 
     /** Consent + submit, shared by the first request and every retry. */
-    const renderRequestControls = (retry: boolean): React.ReactNode => (
+    const renderRequestControls = (
+        retry: boolean,
+        { replaceRequestId, label }: { replaceRequestId?: string; label?: string } = {}
+    ): React.ReactNode => (
         <>
             {submitError && <ErrorBanner message={submitError} />}
             <TranscriptConsentCheckbox
@@ -387,11 +473,12 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                     disabled={!consent || request.isPending}
                     busy={request.isPending}
                     busyText={m['transcriptOptIn.requesting']()}
-                    onClick={submit}
+                    onClick={() => void submit(replaceRequestId)}
                 >
-                    {retry || submitError
-                        ? m['transcriptOptIn.tryAgain']()
-                        : m['transcriptOptIn.submit']()}
+                    {label ??
+                        (retry || submitError
+                            ? m['transcriptOptIn.tryAgain']()
+                            : m['transcriptOptIn.submit']())}
                 </PrimaryButton>
             </div>
         </>
@@ -422,11 +509,11 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
             const { requestedAt, expectedBy } = latest;
             // Not stale before the issuer's own estimate, even if this session stopped polling.
             const estimatePassed = !expectedBy || now >= Date.parse(expectedBy);
+            const pastStaleThreshold =
+                now >= getStaleAt(requestedAt, expectedBy, TRANSCRIPT_STALE_AFTER_MS);
             // A rejected server-linked delivery will not be added, so offer the manual path now.
             const isStale =
-                (isPollingExhausted && estimatePassed) ||
-                isLinkRejected ||
-                now >= getStaleAt(requestedAt, expectedBy, TRANSCRIPT_STALE_AFTER_MS);
+                (isPollingExhausted && estimatePassed) || isLinkRejected || pastStaleThreshold;
             const pace = getDeliveryPace(requestedAt, expectedBy);
             // A missed short estimate falls back to the plain waiting state, never a stuck bar.
             const timedExpectedBy =
@@ -435,7 +522,35 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                     : undefined;
             const isUntrackable = !data.issuerDid || !data.issuerProfileId;
 
-            if (latest.deliveredAt && !isUntrackable && !isLinkRejected) {
+            if (hasUnconfirmedRecord && !isUntrackable) {
+                // The school answered, but with a record that failed definitively (wrong
+                // student, bad signature, revoked). Say so and let the student ask again.
+                content = (
+                    <div data-testid="transcript-optin-unconfirmed" className="space-y-4">
+                        <div className="flex items-start gap-4">
+                            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                                <AppIcon icon={alertCircleOutline} className="text-2xl" />
+                            </div>
+                            <div className="flex-1">
+                                <h2 className="text-xl font-semibold text-grayscale-900 mb-1">
+                                    {m['transcriptOptIn.unconfirmed.title']()}
+                                </h2>
+                                <p
+                                    role="status"
+                                    className="text-sm text-grayscale-600 leading-relaxed"
+                                >
+                                    {m['transcriptOptIn.unconfirmed.body']()}
+                                </p>
+                            </div>
+                        </div>
+                        {renderNewRequestGate() ??
+                            renderRequestControls(true, {
+                                replaceRequestId: latest.requestId,
+                                label: m['transcriptOptIn.requestAgain'](),
+                            })}
+                    </div>
+                );
+            } else if (latest.deliveredAt && !isUntrackable && !isLinkRejected) {
                 // The server matched the delivery to this request; the hook is adding it.
                 content = (
                     <div data-testid="transcript-optin-arrived" className="space-y-4">
@@ -460,12 +575,28 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                         </p>
                         {/* It has arrived, so the issuer's estimate no longer matters. */}
                         {(isStale || isPollingExhausted) && (
-                            <PrimaryButton
-                                data-testid="transcript-optin-check-again"
-                                onClick={recheck}
-                            >
-                                {m['transcriptOptIn.checkAgain']()}
-                            </PrimaryButton>
+                            <>
+                                <p className="text-sm text-grayscale-600 leading-relaxed">
+                                    {m['transcriptOptIn.checkManually']()}
+                                </p>
+                                <PrimaryButton
+                                    data-testid="transcript-optin-check-again"
+                                    disabled={checking}
+                                    busy={checking}
+                                    busyText={m['transcriptOptIn.checking']()}
+                                    onClick={() => void recheck()}
+                                >
+                                    {m['transcriptOptIn.checkAgain']()}
+                                </PrimaryButton>
+                                <button
+                                    type="button"
+                                    data-testid="transcript-optin-open-notifications"
+                                    className="w-full py-3 px-4 rounded-[20px] border border-grayscale-200 text-grayscale-900 font-medium text-sm hover:bg-grayscale-50 transition-colors"
+                                    onClick={() => navigate('/notifications')}
+                                >
+                                    {m['transcriptOptIn.openNotifications']()}
+                                </button>
+                            </>
                         )}
                     </div>
                 );
@@ -506,12 +637,24 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                                     : m['transcriptOptIn.waiting']()}
                             </span>
                         </div>
-                        <h2 className="text-xl font-semibold text-grayscale-900">
-                            {m['transcriptOptIn.preparingTranscript']()}
-                        </h2>
-                        <p className="text-sm text-grayscale-600 leading-relaxed">
-                            {m['transcriptOptIn.willAddWhenArrives']()}
-                        </p>
+                        {latest.retrying ? (
+                            // The school's records were unreachable; the server keeps trying.
+                            <h2
+                                data-testid="transcript-optin-retrying"
+                                className="text-xl font-semibold text-grayscale-900"
+                            >
+                                {m['transcriptOptIn.retrying']()}
+                            </h2>
+                        ) : (
+                            <>
+                                <h2 className="text-xl font-semibold text-grayscale-900">
+                                    {m['transcriptOptIn.preparingTranscript']()}
+                                </h2>
+                                <p className="text-sm text-grayscale-600 leading-relaxed">
+                                    {m['transcriptOptIn.willAddWhenArrives']()}
+                                </p>
+                            </>
+                        )}
 
                         {isStale ? (
                             <div data-testid="transcript-optin-stale" className="space-y-4 mt-4">
@@ -521,7 +664,10 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                                 <div className="flex flex-wrap gap-2">
                                     <PrimaryButton
                                         data-testid="transcript-optin-check-again"
-                                        onClick={recheck}
+                                        disabled={checking}
+                                        busy={checking}
+                                        busyText={m['transcriptOptIn.checking']()}
+                                        onClick={() => void recheck()}
                                     >
                                         {m['transcriptOptIn.checkAgain']()}
                                     </PrimaryButton>
@@ -534,6 +680,34 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                                         {m['transcriptOptIn.openNotifications']()}
                                     </button>
                                 </div>
+                                {notHereYet}
+                                {pastStaleThreshold && !latest.retrying && (
+                                    // A day on with nothing: a fresh request is the definite next step.
+                                    <div
+                                        data-testid="transcript-optin-stale-request"
+                                        className="space-y-3 pt-2 border-t border-grayscale-200"
+                                    >
+                                        <p className="text-sm text-grayscale-600 leading-relaxed">
+                                            {m['transcriptOptIn.staleRequestAgain']()}
+                                        </p>
+                                        {showStaleRequest ? (
+                                            (renderNewRequestGate() ??
+                                            renderRequestControls(true, {
+                                                replaceRequestId: latest.requestId,
+                                                label: m['transcriptOptIn.requestAgain'](),
+                                            }))
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                data-testid="transcript-optin-stale-request-reveal"
+                                                className="w-full py-3 px-4 rounded-[20px] border border-grayscale-200 text-grayscale-900 font-medium text-sm hover:bg-grayscale-50 transition-colors"
+                                                onClick={() => setShowStaleRequest(true)}
+                                            >
+                                                {m['transcriptOptIn.requestAgain']()}
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                         ) : (
                             <div className="mt-4">
@@ -553,11 +727,17 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                                 )}
                                 <button
                                     type="button"
-                                    onClick={recheck}
-                                    className="w-full py-3 px-4 rounded-[20px] border border-grayscale-300 text-grayscale-700 font-medium text-sm hover:bg-grayscale-10 transition-colors"
+                                    data-testid="transcript-optin-check-now"
+                                    disabled={checking}
+                                    aria-busy={checking}
+                                    onClick={() => void recheck()}
+                                    className="w-full py-3 px-4 rounded-[20px] border border-grayscale-300 text-grayscale-700 font-medium text-sm hover:bg-grayscale-10 transition-colors disabled:opacity-60"
                                 >
-                                    {m['transcriptOptIn.checkNow']()}
+                                    {checking
+                                        ? m['transcriptOptIn.checking']()
+                                        : m['transcriptOptIn.checkNow']()}
                                 </button>
+                                {notHereYet && <div className="mt-3">{notHereYet}</div>}
                             </div>
                         )}
                     </div>

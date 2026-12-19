@@ -19,6 +19,7 @@ import { ensureUserKeysIndexes } from './src/models';
 import { runEscrowHoldReminders } from './src/jobs/escrowHoldReminders';
 import { runAccountDeletionRetry } from './src/jobs/accountDeletionRetry';
 import { runTranscriptDeliveryReconciler } from './src/jobs/transcriptDeliveryReconciler';
+import { runTranscriptIssuerRetry } from './src/jobs/transcriptIssuerRetry';
 import { runEscrowBlobRewrap } from './src/jobs/escrowBlobRewrap';
 import { checkEscrowRemoteConfig } from './src/services/escrow-enclave';
 import { createRetryingOnce } from './src/helpers/retryingOnce';
@@ -171,5 +172,14 @@ export const transcriptDeliveryReconcilerHandler = Sentry.AWSLambda.wrapHandler(
         await ensureStartup();
         const counts = await runTranscriptDeliveryReconciler();
         console.log('[transcript-delivery-reconciler] completed', counts);
+    }
+);
+
+// Re-sends transcript requests whose issuer was unreachable or busy (bounded attempts).
+export const transcriptIssuerRetryHandler = Sentry.AWSLambda.wrapHandler(
+    async (): Promise<void> => {
+        await ensureStartup();
+        const counts = await runTranscriptIssuerRetry();
+        console.log('[transcript-issuer-retry] completed', counts);
     }
 );

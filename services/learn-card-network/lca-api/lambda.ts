@@ -44,3 +44,7 @@ export const accountDeletionRetryHandler = async (
 export const transcriptDeliveryReconcilerHandler = async (
     ...args: Parameters<LambdaApp['transcriptDeliveryReconcilerHandler']>
 ) => (await getApplication()).transcriptDeliveryReconcilerHandler(...args);
+
+export const transcriptIssuerRetryHandler = async (
+    ...args: Parameters<LambdaApp['transcriptIssuerRetryHandler']>
+) => (await getApplication()).transcriptIssuerRetryHandler(...args);
