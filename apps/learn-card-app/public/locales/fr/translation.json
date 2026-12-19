@@ -207,6 +207,8 @@
         "requestingFrom": "Demande en cours auprès des registres scolaires de {{state}}…",
         "takingAWhile": "Cela peut prendre un certain temps. Nous vous préviendrons dès qu'il sera là.",
         "addedToAccount": "Ajouté à votre compte",
+        "arrived": "Arrivé",
+        "addingToPassport": "Votre relevé de notes est arrivé. Ajout à votre Passeport en cours…",
         "updated": "Mis à jour le {{date}}",
         "viewTranscript": "Voir le Relevé",
         "arrivedTitle": "Votre relevé de notes est arrivé",

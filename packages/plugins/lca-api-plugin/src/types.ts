@@ -532,6 +532,13 @@ export type LCAPluginMethods = {
             requestedAt: string;
             /** ISO 8601 time the issuer expects to deliver a `requested` transcript, if known. */
             expectedBy?: string;
+            /**
+             * ISO 8601 time the network delivered the credential the server linked to this
+             * request. Set before the app claims it; the app still has to add it to the wallet.
+             */
+            deliveredAt?: string;
+            /** Network URI of the delivered credential the server linked to this request. */
+            deliveredCredentialUri?: string;
         };
     }>;
     transcriptsMarkReceived: (args: { requestId: string }) => Promise<{ success: true }>;

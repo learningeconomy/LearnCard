@@ -18,6 +18,7 @@ import { toServerlessApplication } from './src/helpers/serverlessApplication';
 import { ensureUserKeysIndexes } from './src/models';
 import { runEscrowHoldReminders } from './src/jobs/escrowHoldReminders';
 import { runAccountDeletionRetry } from './src/jobs/accountDeletionRetry';
+import { runTranscriptDeliveryReconciler } from './src/jobs/transcriptDeliveryReconciler';
 import { runEscrowBlobRewrap } from './src/jobs/escrowBlobRewrap';
 import { checkEscrowRemoteConfig } from './src/services/escrow-enclave';
 import { createRetryingOnce } from './src/helpers/retryingOnce';
@@ -163,3 +164,12 @@ export const accountDeletionRetryHandler = Sentry.AWSLambda.wrapHandler(async ()
     const counts = await runAccountDeletionRetry();
     console.log('[account-deletion-retry] completed', counts);
 });
+
+// Alerts on transcripts the server linked to a delivery that no wallet has claimed yet.
+export const transcriptDeliveryReconcilerHandler = Sentry.AWSLambda.wrapHandler(
+    async (): Promise<void> => {
+        await ensureStartup();
+        const counts = await runTranscriptDeliveryReconciler();
+        console.log('[transcript-delivery-reconciler] completed', counts);
+    }
+);

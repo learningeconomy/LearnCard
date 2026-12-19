@@ -161,3 +161,30 @@ export const getTranscriptIssuerConfig = (
     const key = tenant?.transcriptIssuer ?? 'default';
     return getTranscriptIssuerRegistry()[key] ?? null;
 };
+
+/**
+ * The transcript issuers that send from network profile `profileId`, each with the states of
+ * the districts that use it (CLASSLINK_TENANTS entries whose resolved issuer is that issuer).
+ * Empty when ClassLink is unconfigured or no issuer sends from that profile.
+ */
+export const getTranscriptIssuersForProfile = (
+    profileId: string
+): { issuer: ResolvedTranscriptIssuer; states: string[] }[] => {
+    if (!profileId) return [];
+    const issuers = Object.values(getTranscriptIssuerRegistry()).filter(
+        issuer => issuer.profileId === profileId
+    );
+    if (issuers.length === 0) return [];
+    const tenants = Object.values(getClassLinkConfig()?.tenants ?? {});
+    return issuers.map(issuer => ({
+        issuer,
+        states: [
+            ...new Set(
+                tenants
+                    .filter(tenant => getTranscriptIssuerConfig(tenant)?.key === issuer.key)
+                    .map(tenant => tenant.state)
+                    .filter(Boolean)
+            ),
+        ],
+    }));
+};

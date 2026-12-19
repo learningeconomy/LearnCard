@@ -59,6 +59,8 @@ type RequestResult = {
     requestId?: string;
     expectedBy?: string;
     receivedAt?: string;
+    deliveredAt?: string;
+    deliveredCredentialUri?: string;
 };
 
 type TranscriptOptInCardProps = {
@@ -225,13 +227,14 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
     const data = status.data;
     const latest = data?.latest ?? requestResult;
 
-    const { isPollingExhausted, checkAgain } = useTranscriptArrival({
+    const { isPollingExhausted, isLinkRejected, checkAgain } = useTranscriptArrival({
         status: latest?.status,
         issuerDid: data?.issuerDid,
         issuerProfileId: data?.issuerProfileId,
         requestId: latest?.requestId,
         requestedAt: latest?.requestedAt,
         receivedAt: latest?.receivedAt,
+        deliveredCredentialUri: latest?.deliveredCredentialUri,
     });
     useDeliveryClock(
         latest?.status === 'requested' && !latest.receivedAt ? latest : undefined,
@@ -419,8 +422,10 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
             const { requestedAt, expectedBy } = latest;
             // Not stale before the issuer's own estimate, even if this session stopped polling.
             const estimatePassed = !expectedBy || now >= Date.parse(expectedBy);
+            // A rejected server-linked delivery will not be added, so offer the manual path now.
             const isStale =
                 (isPollingExhausted && estimatePassed) ||
+                isLinkRejected ||
                 now >= getStaleAt(requestedAt, expectedBy, TRANSCRIPT_STALE_AFTER_MS);
             const pace = getDeliveryPace(requestedAt, expectedBy);
             // A missed short estimate falls back to the plain waiting state, never a stuck bar.
@@ -430,7 +435,41 @@ const TranscriptOptInCardContent: React.FC<TranscriptOptInCardProps> = ({ source
                     : undefined;
             const isUntrackable = !data.issuerDid || !data.issuerProfileId;
 
-            if (isUntrackable) {
+            if (latest.deliveredAt && !isUntrackable && !isLinkRejected) {
+                // The server matched the delivery to this request; the hook is adding it.
+                content = (
+                    <div data-testid="transcript-optin-arrived" className="space-y-4">
+                        <div className="flex items-center gap-2 mb-2">
+                            <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-xs font-medium rounded-full flex items-center gap-1">
+                                <AppIcon
+                                    icon={checkmarkCircleOutline}
+                                    className="text-emerald-500"
+                                />
+                                {m['transcriptOptIn.arrived']()}
+                            </span>
+                        </div>
+                        <p
+                            role="status"
+                            className="flex items-center gap-2 text-sm text-grayscale-600 leading-relaxed"
+                        >
+                            <span
+                                aria-hidden="true"
+                                className="w-4 h-4 border-2 border-grayscale-200 border-t-grayscale-600 rounded-full animate-spin"
+                            />
+                            {m['transcriptOptIn.addingToPassport']()}
+                        </p>
+                        {/* It has arrived, so the issuer's estimate no longer matters. */}
+                        {(isStale || isPollingExhausted) && (
+                            <PrimaryButton
+                                data-testid="transcript-optin-check-again"
+                                onClick={recheck}
+                            >
+                                {m['transcriptOptIn.checkAgain']()}
+                            </PrimaryButton>
+                        )}
+                    </div>
+                );
+            } else if (isUntrackable) {
                 content = (
                     <div className="space-y-4">
                         <div className="flex items-start gap-4">

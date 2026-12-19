@@ -149,6 +149,13 @@ export const transcriptsRouter = t.router({
                         receivedAt: z.string().datetime().optional(),
                         /** When the issuer expects to deliver a `requested` transcript. */
                         expectedBy: z.string().datetime().optional(),
+                        /**
+                         * When the network delivered the credential the server linked to this
+                         * request (the network's `sent` time). The app still has to claim it.
+                         */
+                        deliveredAt: z.string().datetime().optional(),
+                        /** Network URI of the delivered credential linked to this request. */
+                        deliveredCredentialUri: z.string().optional(),
                     })
                     .optional(),
             })
@@ -175,6 +182,12 @@ export const transcriptsRouter = t.router({
                               ...project(latest),
                               requestId: latest.jti,
                               receivedAt: latest.receivedAt?.toISOString(),
+                              ...(latest.deliveredAt && latest.deliveredCredentialUri
+                                  ? {
+                                        deliveredAt: latest.deliveredAt.toISOString(),
+                                        deliveredCredentialUri: latest.deliveredCredentialUri,
+                                    }
+                                  : {}),
                           }
                         : undefined,
                 };
@@ -304,6 +317,7 @@ export const transcriptsRouter = t.router({
                     ...(userKey.primaryDid ? { primaryDid: userKey.primaryDid } : {}),
                     identityKey: identity.identityKey,
                     state: identity.state,
+                    issuerKey: issuer.key,
                     consentAt,
                     status: 'requested',
                 });
