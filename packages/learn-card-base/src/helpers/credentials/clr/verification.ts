@@ -249,6 +249,61 @@ const NOT_YET_VALID = /^expiration error: Credential is not valid yet$/i;
 const STATUS_ERROR =
     /status list|credentialstatus|revocation|suspension|credential (?:is |has been )?(?:revoked|suspended)/i;
 
+const LEGACY_REVOKED = /^credential (?:is |has been )?revoked\b/i;
+const LEGACY_SUSPENDED = /^credential (?:is |has been )?suspended\b/i;
+
+/** Why a verification result is a definitive failure (see {@link classifyVerificationProblems}). */
+export type DefinitiveVerificationProblem = 'invalid-proof' | 'revoked' | 'suspended' | 'expired';
+
+/**
+ * How a verifier's result reads, without rendering anything:
+ *
+ * - `clear`: no problems (a start date still in the future is not a problem, see `notYetValid`);
+ * - `definitive`: positive evidence the credential is bad, which retrying cannot change: a bad
+ *   signature, revoked or suspended status, or expired;
+ * - `inconclusive`: anything else, including DID resolution, status-list fetch, network and
+ *   JSON-LD context failures and unrecognized error text. Retrying may give a different answer.
+ *
+ * Uses the same evidence rules as {@link classifyClrVerification}, so a transcript matcher and
+ * the transcript viewer agree on what is a failure and what is only unconfirmed.
+ */
+export const classifyVerificationProblems = (
+    result: Pick<VerificationCheck, 'errors' | 'warnings'> &
+        Partial<Pick<VerificationCheck, 'status'>>
+): {
+    verdict: 'clear' | 'definitive' | 'inconclusive';
+    reason?: DefinitiveVerificationProblem;
+    notYetValid: boolean;
+} => {
+    const errors = result.errors ?? [];
+    const warnings = result.warnings ?? [];
+    const status = result.status ?? [];
+    const notYetValid = errors.some(error => NOT_YET_VALID.test(error));
+    const reason: DefinitiveVerificationProblem | undefined =
+        status.some(entry => entry.statusPurpose === 'revocation' && entry.isSet) ||
+        errors.some(error => LEGACY_REVOKED.test(error))
+            ? 'revoked'
+            : status.some(entry => entry.statusPurpose === 'suspension' && entry.isSet) ||
+                errors.some(error => LEGACY_SUSPENDED.test(error))
+              ? 'suspended'
+              : errors.some(error => EXPIRED.test(error))
+                ? 'expired'
+                : errors.some(
+                        error =>
+                            !STATUS_ERROR.test(error) &&
+                            INVALID_PROOF.test(error) &&
+                            !INCONCLUSIVE_PROOF.test(error)
+                    )
+                  ? 'invalid-proof'
+                  : undefined;
+    if (reason) return { verdict: 'definitive', reason, notYetValid };
+    const remaining = errors.filter(error => !NOT_YET_VALID.test(error));
+    return {
+        verdict: remaining.length > 0 || warnings.length > 0 ? 'inconclusive' : 'clear',
+        notYetValid,
+    };
+};
+
 const hasActiveStatusEvidence = (credential: ClrJsonObject, result: VerificationCheck): boolean => {
     const status = result.status;
     if (
@@ -313,12 +368,8 @@ export const classifyClrVerification = (
     const status = result.status ?? [];
     const revoked = status.some(entry => entry.statusPurpose === 'revocation' && entry.isSet);
     const suspended = status.some(entry => entry.statusPurpose === 'suspension' && entry.isSet);
-    const legacyRevoked = result.errors.some(error =>
-        /^credential (?:is |has been )?revoked\b/i.test(error)
-    );
-    const legacySuspended = result.errors.some(error =>
-        /^credential (?:is |has been )?suspended\b/i.test(error)
-    );
+    const legacyRevoked = result.errors.some(error => LEGACY_REVOKED.test(error));
+    const legacySuspended = result.errors.some(error => LEGACY_SUSPENDED.test(error));
     const validity = result.errors.some(error => EXPIRED.test(error))
         ? 'expired'
         : result.errors.some(error => NOT_YET_VALID.test(error))

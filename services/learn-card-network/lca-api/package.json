@@ -63,7 +63,7 @@
         "@aws-sdk/client-kms": "^3.1139.0",
         "@aws-sdk/client-s3": "^3.883.0",
         "@aws-sdk/client-secrets-manager": "^3.1139.0",
-        "@fastify/cors": "^11.2.0",
+        "@fastify/cors": "^11.4.3",
         "@fastify/formbody": "^8.0.2",
         "@fastify/rate-limit": "^10.2.0",
         "@fastify/static": "^10.1.1",

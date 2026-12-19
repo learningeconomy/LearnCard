@@ -196,7 +196,7 @@ jobs:
               uses: crazy-max/ghaction-github-runtime@v3
 
             - name: Setup Node
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version-file: .nvmrc
 
@@ -225,7 +225,7 @@ jobs:
 
             - name: Upload browser E2E artifacts
               if: always()
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: playwright-e2e-${{ github.run_id }}
                   path: ${{ env.E2E_ARTIFACT_DIR }}
@@ -312,7 +312,7 @@ jobs:
               uses: crazy-max/ghaction-github-runtime@v3
 
             - name: Setup Node
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version-file: .nvmrc
 
@@ -342,7 +342,7 @@ jobs:
 
             - name: Upload service E2E artifacts
               if: always()
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: tests-e2e-${{ github.run_id }}-shard${{ env.E2E_SHARD }}
                   path: ${{ env.E2E_ARTIFACT_DIR }}

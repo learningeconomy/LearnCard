@@ -228,7 +228,7 @@ assert.equal(summary.env.VERIFICATION_OUTCOME, '${{ steps.catalog.outcome }}');
 assert.ok(summary.run.includes(`if [[ "$SHARD_ID" == '3' ]]; then unset SCRIPT_OUTCOME; fi`));
 
 assert.equal(summary.env.TEARDOWN_OUTCOME, '${{ steps.teardown.outcome }}');
-const artifacts = steps.filter(step => step.uses === 'actions/upload-artifact@v4');
+const artifacts = steps.filter(step => step.uses === 'actions/upload-artifact@v7');
 assert.equal(artifacts.length, 2, 'retain only the existing media and sanitized summary');
 assert.ok(artifacts.every(step => step.if === '${{ always() }}'));
 assert.ok(

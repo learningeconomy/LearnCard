@@ -5,6 +5,18 @@
 
 import type { FeedbackSource } from '../feedback/reporting/types';
 import type { InAppMessagePresentationEvent } from 'learn-card-base';
+import type {
+    ClrFallbackErrorKind,
+    DurationBucket,
+    TranscriptCandidatePath,
+    TranscriptDecision,
+    TranscriptInvalidSurface,
+    TranscriptLinkedOutcome,
+    TranscriptReasonCode,
+    TranscriptScanMode,
+    TranscriptScanOutcome,
+    TranscriptVerificationProblem,
+} from '../hooks/transcriptTelemetry';
 
 // ── LC-1853 Profile-building analytics ──────────────────────────────────────
 
@@ -293,6 +305,16 @@ export const AnalyticsEvents = {
     TRANSCRIPT_REQUESTED: 'transcript_requested',
     TRANSCRIPT_ARRIVED: 'transcript_arrived',
     TRANSCRIPT_AUTO_ACCEPT_SKIPPED: 'transcript_auto_accept_skipped',
+    // Why a transcript did or did not auto-accept. Properties are closed enums, booleans,
+    // small counts, coarse duration buckets and a random per-request `request_ref`; see
+    // `hooks/transcriptTelemetry.ts`, which enforces that schema on every payload.
+    TRANSCRIPT_CANDIDATE_EVALUATED: 'transcript_candidate_evaluated',
+    TRANSCRIPT_LINKED_OUTCOME: 'transcript_linked_outcome',
+    TRANSCRIPT_FALLBACK_SCAN: 'transcript_fallback_scan',
+    TRANSCRIPT_MARK_RECEIVED: 'transcript_mark_received',
+    TRANSCRIPT_POLL_EXHAUSTED: 'transcript_poll_exhausted',
+    TRANSCRIPT_INVALID_RECORD_SHOWN: 'transcript_invalid_record_shown',
+    CLR_VIEWER_FALLBACK_RENDERED: 'clr_viewer_fallback_rendered',
 
     // "Keep your account after school" (ClassLink personal email + recovery method).
     // `step` is the step shown, completed or left; never the address.
@@ -1070,6 +1092,58 @@ export interface AnalyticsEventPayloads {
 
     [AnalyticsEvents.TRANSCRIPT_AUTO_ACCEPT_SKIPPED]: {
         reason: 'onboarding_skipped' | 'modal_skipped';
+    };
+
+    [AnalyticsEvents.TRANSCRIPT_CANDIDATE_EVALUATED]: {
+        request_ref: string;
+        path: TranscriptCandidatePath;
+        result: 'match' | 'reject' | 'invalid' | 'retry';
+        reason: TranscriptReasonCode;
+        verification_problem?: TranscriptVerificationProblem;
+        decision: TranscriptDecision;
+        inconclusive_attempts?: number;
+        since_request: DurationBucket;
+    };
+
+    [AnalyticsEvents.TRANSCRIPT_LINKED_OUTCOME]: {
+        request_ref: string;
+        outcome: TranscriptLinkedOutcome;
+        reason?: TranscriptReasonCode;
+        since_request: DurationBucket;
+    };
+
+    [AnalyticsEvents.TRANSCRIPT_FALLBACK_SCAN]: {
+        request_ref: string;
+        mode: TranscriptScanMode;
+        outcome: TranscriptScanOutcome;
+        reason?: TranscriptReasonCode;
+        evaluated_count: number;
+        skipped_count: number;
+        since_request: DurationBucket;
+    };
+
+    [AnalyticsEvents.TRANSCRIPT_MARK_RECEIVED]: {
+        request_ref: string;
+        outcome: 'failed' | 'recovered';
+        attempt: number;
+    };
+
+    [AnalyticsEvents.TRANSCRIPT_POLL_EXHAUSTED]: {
+        request_ref: string;
+        had_link: boolean;
+        invalid_seen: boolean;
+        pending_inconclusive_count: number;
+        since_request: DurationBucket;
+    };
+
+    [AnalyticsEvents.TRANSCRIPT_INVALID_RECORD_SHOWN]: {
+        request_ref: string;
+        surface: TranscriptInvalidSurface;
+        reason?: TranscriptReasonCode;
+    };
+
+    [AnalyticsEvents.CLR_VIEWER_FALLBACK_RENDERED]: {
+        error_kind: ClrFallbackErrorKind;
     };
 
     [AnalyticsEvents.KEEP_ACCOUNT_SHOWN]: KeepAccountEventPayload;

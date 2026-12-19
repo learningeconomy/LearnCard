@@ -29,4 +29,4 @@ class WorkflowMetadataTests(unittest.TestCase):
         from pathlib import Path
         workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/codeql-full.yml').read_text()
         self.assertLess(workflow.index('uses: github/codeql-action/analyze@v4'), workflow.index('commit.txt'))
-        self.assertLess(workflow.index('commit.txt'), workflow.index('uses: actions/upload-artifact@v4'))
+        self.assertLess(workflow.index('commit.txt'), workflow.index('uses: actions/upload-artifact@v7'))

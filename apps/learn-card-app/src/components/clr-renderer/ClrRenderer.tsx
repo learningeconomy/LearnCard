@@ -18,6 +18,7 @@ import ShareBoostLink from '../boost/boost-options-menu/ShareBoostLink';
 import { ClrCollectionFrame } from './ClrCollectionFrame';
 import { ClrCollectionHeader } from './ClrCollectionHeader';
 import { ClrRecordSections } from './ClrRecordSections';
+import { ClrRenderBoundary } from './ClrRenderBoundary';
 import { ClrRecordEndorsementCounts } from './ClrRecordEndorsementCount';
 import { createClrRecordNavigator } from './recordNavigation';
 import type { ClrPresentation, ClrRendererProps } from './types';
@@ -31,8 +32,20 @@ const ACADEMIC_ONLY_WARNINGS = new Set([
     'MISSING_CREDITS',
 ]);
 
-/** One collection-layout decision for every CLR surface; normalization remains upstream. */
+/**
+ * One collection-layout decision for every CLR surface; normalization remains upstream.
+ * A CLR the view cannot render falls back to a plain summary instead of breaking the screen.
+ */
 export const ClrRenderer = (props: ClrRendererProps) => {
+    const credential = props.boost ?? props.model?.canonical?.collection?.sourceCredential;
+    return (
+        <ClrRenderBoundary credential={credential} resetKeys={[props.model, props.boost]}>
+            <ClrRendererContent {...props} />
+        </ClrRenderBoundary>
+    );
+};
+
+const ClrRendererContent = (props: ClrRendererProps) => {
     const { model, options } = props;
     const walletVerification = useClrVerification(
         model,

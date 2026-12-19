@@ -40,3 +40,11 @@ export const escrowBlobRewrapHandler = async (
 export const accountDeletionRetryHandler = async (
     ...args: Parameters<LambdaApp['accountDeletionRetryHandler']>
 ) => (await getApplication()).accountDeletionRetryHandler(...args);
+
+export const transcriptDeliveryReconcilerHandler = async (
+    ...args: Parameters<LambdaApp['transcriptDeliveryReconcilerHandler']>
+) => (await getApplication()).transcriptDeliveryReconcilerHandler(...args);
+
+export const transcriptIssuerRetryHandler = async (
+    ...args: Parameters<LambdaApp['transcriptIssuerRetryHandler']>
+) => (await getApplication()).transcriptIssuerRetryHandler(...args);

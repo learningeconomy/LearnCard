@@ -85,6 +85,41 @@ describe('HCP activity sentences', () => {
         ).toBe('You added info to Work');
     });
 
+    it('says when info came from a credential, or left with one (LC-2419)', () => {
+        const mine = { grantId: null, categories: ['education_learner_profile'] };
+        expect(
+            activitySentence(
+                event({ ...mine, eventType: 'context.created', data: { fromCredential: true } }),
+                names
+            )
+        ).toBe('You added info from a credential to Learning');
+        expect(
+            activitySentence(
+                event({
+                    ...mine,
+                    eventType: 'context.withdrawn',
+                    participants: {
+                        initiator: { role: 'hcp-provider', id: 'did:web:brain' },
+                        authorizingPrincipal: { id: 'did:key:me' },
+                        provider: { id: 'did:web:brain' },
+                    },
+                    data: { reason: 'source credential revoked' },
+                }),
+                names
+            )
+        ).toBe('Info from a revoked credential was removed from your Learning');
+        expect(
+            activitySentence(
+                event({
+                    ...mine,
+                    eventType: 'context.withdrawn',
+                    data: { reason: 'source credential deleted' },
+                }),
+                names
+            )
+        ).toBe('You deleted a credential, so its info was removed from your Learning');
+    });
+
     it('says what an app did, and when access ended', () => {
         const byApp = {
             participants: {

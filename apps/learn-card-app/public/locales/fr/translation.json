@@ -207,6 +207,8 @@
         "requestingFrom": "Demande en cours auprès des registres scolaires de {{state}}…",
         "takingAWhile": "Cela peut prendre un certain temps. Nous vous préviendrons dès qu'il sera là.",
         "addedToAccount": "Ajouté à votre compte",
+        "arrived": "Arrivé",
+        "addingToPassport": "Votre relevé de notes est arrivé. Ajout à votre Passeport en cours…",
         "updated": "Mis à jour le {{date}}",
         "viewTranscript": "Voir le Relevé",
         "arrivedTitle": "Votre relevé de notes est arrivé",
@@ -217,7 +219,19 @@
         "checkManually": "Il vous attend peut-être déjà dans vos notifications. Ouvrez-le là-bas pour l'ajouter à votre compte, ou vérifiez à nouveau.",
         "checkAgain": "Vérifier à Nouveau",
         "openNotifications": "Ouvrir les Notifications",
-        "autoAcceptFailed": "Nous n'avons pas pu ajouter votre relevé de notes automatiquement. Vous pouvez l'accepter ici."
+        "autoAcceptFailed": "Nous n'avons pas pu ajouter votre relevé de notes automatiquement. Vous pouvez l'accepter ici.",
+        "requestAgain": "Demander à Nouveau",
+        "unconfirmed": {
+            "title": "Nous n'avons pas pu confirmer votre relevé de notes",
+            "body": "Nous avons reçu un document de votre école, mais nous n'avons pas pu le confirmer. Contactez votre école ou réessayez.",
+            "banner": "Nous n'avons pas pu confirmer le document de votre école"
+        },
+        "retrying": "Nous récupérons votre relevé de notes auprès de votre école. Nous vous préviendrons.",
+        "addedToPassportToast": "Votre relevé de notes a été ajouté à votre Passeport.",
+        "checking": "Vérification…",
+        "notHereYet": "Pas encore arrivé. Nous continuons à surveiller.",
+        "checkFailed": "Nous n'avons pas pu vérifier pour le moment. Réessayez dans un instant.",
+        "staleRequestAgain": "Toujours rien après une journée ? Votre école ne l'a peut-être pas encore envoyé. Vous pouvez le demander à nouveau."
     },
     "consentUpdate": {
         "summary": {
@@ -11216,7 +11230,13 @@
         "publisherDetails": "Détails de l’organisme de publication",
         "includedRecordAttention": "Des relevés inclus nécessitent une attention particulière",
         "signatureCheckFailedExplanation": "La signature de ce relevé n’a pas pu être validée. Celle de l’organisme de publication est vérifiée séparément.",
-        "verificationIncompleteExplanation": "Cette vérification n’a pas pu aboutir. Vérifiez votre connexion et réessayez."
+        "verificationIncompleteExplanation": "Cette vérification n’a pas pu aboutir. Vérifiez votre connexion et réessayez.",
+        "fallback": {
+            "untitled": "Dossier d'apprentissage",
+            "issuedBy": "Délivré par {{issuer}}",
+            "notice": "Nous n'avons pas pu afficher ce dossier en entier, voici donc un résumé. Tout son contenu reste enregistré.",
+            "records": "Dossiers de cette attestation"
+        }
     },
     "schoolConnect": {
         "signInFirst": "Connectez-vous, puis reconnectez votre école.",
@@ -11463,7 +11483,10 @@
             "emptyTitle": "Aucune activité",
             "emptyBody": "Quand vous ou une appli utilisez vos infos, cela apparaît ici.",
             "appSuggested": "{{app}} a suggéré une info pour {{categories}}",
-            "youAccepted": "Vous avez accepté une suggestion pour {{categories}}"
+            "youAccepted": "Vous avez accepté une suggestion pour {{categories}}",
+            "youAddedFromCredential": "Vous avez ajouté une info d'un justificatif à {{categories}}",
+            "credentialRevoked": "Une info d'un justificatif révoqué a été retirée de vos {{categories}}",
+            "credentialDeleted": "Vous avez supprimé un justificatif, son info a donc été retirée de vos {{categories}}"
         },
         "access": {
             "title": "Vos informations",
@@ -11510,6 +11533,25 @@
             "title": "Configurez d'abord votre profil",
             "body": "Vos informations sont liées à votre profil LearnCard. Configurez-le, puis revenez ici.",
             "setUp": "Configurer le profil"
+        },
+        "credentials": {
+            "addToMyInfo": "Ajouter à Mes infos",
+            "added": "Ajouté à Mes infos",
+            "alreadyAdded": "Déjà dans Mes infos",
+            "cantAdd": "Ce justificatif ne peut pas être ajouté à Mes infos",
+            "addFailed": "Impossible d'ajouter ce justificatif. Réessayez.",
+            "confirmHealth": "Ce justificatif contient des infos de santé. Ajouter à Mes infos ? Les apps autorisées à voir vos infos de santé pourraient le voir.",
+            "suggestionsTitle": "Suggestions issues de vos justificatifs",
+            "suggestionsBody": "Rien n'est ajouté tant que vous ne choisissez pas Ajouter.",
+            "backfillOne": "Un de vos justificatifs pourrait aller dans Mes infos.",
+            "backfill": "{{count}} de vos justificatifs pourraient aller dans Mes infos.",
+            "review": "Voir",
+            "notNow": "Plus tard",
+            "add": "Ajouter",
+            "fromCredential": "Issu d'un justificatif",
+            "fromNamedCredential": "Issu de votre justificatif : {{name}}",
+            "suspended": "Le justificatif d'origine est suspendu. Les apps peuvent encore voir cette info jusqu'à ce que vous la retiriez.",
+            "forgetPending": "Vous avez supprimé un justificatif, mais Mes infos n'a pas encore pu retirer les infos qui en proviennent. Nous continuons d'essayer. En attendant, les apps avec lesquelles vous partagez Mes infos peuvent encore les voir. Pour les retirer maintenant, utilisez Retirer sur les entrées ci-dessous marquées comme provenant d'un justificatif."
         }
     }
 }
