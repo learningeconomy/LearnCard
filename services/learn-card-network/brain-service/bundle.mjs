@@ -2,28 +2,13 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import plugins from './esbuildPlugins.cjs';
+import { bundleOptions } from './bundleOptions.mjs';
 
 const startTime = Date.now();
 
 console.log('🎁 Building main bundle...');
 
-const finalBuildObj = {
-    entryPoints: ['src/index.ts'],
-    platform: 'node',
-    bundle: true,
-    metafile: true,
-    format: 'cjs',
-    outdir: 'dist',
-    target: 'node20',
-    external: ['@learncard/didkit-plugin/dist/didkit_wasm_bg.wasm', 'p-limit'],
-    plugins,
-    minify: true,
-};
-
-if (process.env.NODE_ENV !== 'production') {
-    finalBuildObj.sourcemap = 'inline';
-    finalBuildObj.minify = false;
-}
+const finalBuildObj = bundleOptions(plugins, 'dist');
 
 build(finalBuildObj).then(result => {
     // Publish preparation verifies private helpers are not external runtime imports.
