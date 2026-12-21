@@ -368,7 +368,7 @@ test.describe('Generic referrals @mocked', () => {
             } else {
                 await expect(detailsAudience).toHaveCount(0);
             }
-            await page.getByRole('button', { name: 'Edit permissions', exact: true }).click();
+            await page.getByRole('button', { name: 'Edit access', exact: true }).click();
             const privacy = page.getByTestId('consent-privacy-and-data');
             await expect(privacy).toBeVisible();
             const audience = privacy.getByTestId('consent-shared-with');

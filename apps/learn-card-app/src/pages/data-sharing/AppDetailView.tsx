@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import * as m from '../../paraglide/messages.js';
 import { Brain, Clock, Eye, History, PenLine, Settings2, ShieldAlert } from 'lucide-react';
 
 import { AddReferralOutcomeButton } from '../../components/contract-requests/AddReferralOutcomeButton';
@@ -106,7 +107,7 @@ export const AppDetailView: React.FC<AppDetailViewProps> = ({
                     className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
                 >
                     <Settings2 className="w-4 h-4" aria-hidden="true" />
-                    <span>Edit permissions</span>
+                    <span>{m['dataSharing.editAccess']()}</span>
                 </button>
             </article>
 

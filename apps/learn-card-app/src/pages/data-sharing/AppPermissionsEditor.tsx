@@ -3,14 +3,15 @@ import { Brain, Clock, Eye, PenLine } from 'lucide-react';
 
 import {
     MEMORY_AREAS,
-    PASSPORT_CATEGORIES,
+    passportCategoryForContractKey,
     type ConnectedApp,
     type GrantDurationOption,
-    type PassportCategoryId,
     type WriteMode,
 } from './dataSharingModel';
 import { PassportCategoryIcon } from './passportIcons';
 import { ContractAudience } from '../../components/contract-requests/ContractAudience';
+import { localizeCategoryTitle } from '../../i18n/categoryTitle';
+import * as m from '../../paraglide/messages.js';
 import {
     canEditDuration,
     initialDraftForApp,
@@ -38,6 +39,13 @@ const DURATION_OPTIONS: readonly { value: GrantDurationOption; label: string; hi
     },
 ];
 
+const writeModeLabel = (mode: WriteMode): string =>
+    mode === 'off'
+        ? m['consentFlow.writeOff']()
+        : mode === 'suggest'
+          ? m['consentFlow.suggestOnly']()
+          : m['consentFlow.addDirectly']();
+
 export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
     app,
     onDone,
@@ -50,26 +58,30 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
 
     const dirty = useMemo(() => isDraftDirty(app, draft), [app, draft]);
 
-    const eligiblePassportWriteSpecs = useMemo(
-        () => PASSPORT_CATEGORIES.filter(spec => Boolean(app.eligiblePassportWrite[spec.id])),
-        [app.eligiblePassportWrite]
+    const readCategories = useMemo(
+        () => app.credentialCategories.filter(category => category.readOffered),
+        [app.credentialCategories]
+    );
+    const writeCategories = useMemo(
+        () => app.credentialCategories.filter(category => category.writeOffered),
+        [app.credentialCategories]
     );
 
-    const allPassportWriteSummary = useMemo<WriteMode | 'custom'>(() => {
-        if (eligiblePassportWriteSpecs.length === 0) return 'off';
-        const modes = eligiblePassportWriteSpecs.map(s => draft.passportWrite[s.id] ?? 'off');
+    const allWriteSummary = useMemo<WriteMode | 'custom'>(() => {
+        if (writeCategories.length === 0) return 'off';
+        const modes = writeCategories.map(c => draft.credentialWrite[c.key] ?? 'off');
         const first = modes[0];
-        return modes.every(m => m === first) ? first : 'custom';
-    }, [eligiblePassportWriteSpecs, draft.passportWrite]);
+        return modes.every(mode => mode === first) ? first : 'custom';
+    }, [writeCategories, draft.credentialWrite]);
 
-    const setAllPassportWrite = (mode: WriteMode) => {
+    const setAllWrite = (mode: WriteMode) => {
         setDraft(prev => {
-            const next = { ...prev.passportWrite };
-            for (const spec of eligiblePassportWriteSpecs) {
-                const canDirect = app.eligiblePassportWrite[spec.id]?.canDirectWrite ?? false;
-                next[spec.id] = mode === 'direct' && !canDirect ? 'suggest' : mode;
+            const next = { ...prev.credentialWrite };
+            for (const category of writeCategories) {
+                next[category.key] =
+                    mode === 'direct' && !category.canDirectWrite ? 'suggest' : mode;
             }
-            return { ...prev, passportWrite: next };
+            return { ...prev, credentialWrite: next };
         });
     };
 
@@ -85,16 +97,11 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
         });
     };
 
-    const togglePassportRead = (catId: PassportCategoryId) => {
-        setDraft(prev => {
-            const exists = prev.passportRead.includes(catId);
-            return {
-                ...prev,
-                passportRead: exists
-                    ? prev.passportRead.filter(id => id !== catId)
-                    : [...prev.passportRead, catId],
-            };
-        });
+    const toggleCredentialRead = (key: string) => {
+        setDraft(prev => ({
+            ...prev,
+            credentialRead: { ...prev.credentialRead, [key]: !prev.credentialRead[key] },
+        }));
     };
 
     const handleSave = async () => {
@@ -123,7 +130,7 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
                 <ContractAudience contract={app.contract.contract} testId="consent-shared-with" />
             )}
 
-            {/* Tab bar: Read / Write / Duration (white active tab with indigo text on 8% black bg) */}
+            {/* Tab bar: Read / Write / Duration */}
             <div
                 role="tablist"
                 aria-label="Permission sections"
@@ -131,8 +138,8 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
             >
                 {(
                     [
-                        { id: 'read', label: 'Read', Icon: Eye },
-                        { id: 'write', label: 'Write', Icon: PenLine },
+                        { id: 'read', label: m['dataSharing.readAccess'](), Icon: Eye },
+                        { id: 'write', label: m['consentFlow.write'](), Icon: PenLine },
                         { id: 'duration', label: 'Duration', Icon: Clock },
                     ] as const
                 ).map(({ id, label, Icon }) => {
@@ -142,6 +149,7 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
                             key={id}
                             type="button"
                             role="tab"
+                            data-testid={`permissions-tab-${id}`}
                             aria-selected={active}
                             onClick={() => setTab(id)}
                             className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors ${
@@ -156,7 +164,6 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
                     );
                 })}
             </div>
-
             {errorMessage && (
                 <div
                     role="alert"
@@ -165,7 +172,6 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
                     {errorMessage}
                 </div>
             )}
-
             {/* READ TAB */}
             {tab === 'read' && (
                 <div className="space-y-4">
@@ -215,37 +221,40 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
                             </div>
                         </section>
                     )}
-
-                    {app.eligiblePassportRead.length > 0 && (
+                    {readCategories.length > 0 && (
                         <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-2">
                             <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                                 LearnCard Passport
                             </h2>
                             <div className="divide-y divide-slate-100">
-                                {PASSPORT_CATEGORIES.filter(spec =>
-                                    app.eligiblePassportRead.includes(spec.id)
-                                ).map(spec => {
-                                    const on = draft.passportRead.includes(spec.id);
+                                {readCategories.map(category => {
+                                    const on = Boolean(draft.credentialRead[category.key]);
+                                    const spec = passportCategoryForContractKey(category.key);
+                                    const label = localizeCategoryTitle(category.key);
                                     return (
                                         <div
-                                            key={spec.id}
+                                            key={category.key}
                                             className="flex items-center justify-between gap-3 py-2.5"
                                         >
                                             <span
-                                                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-900 ${spec.bgClass}`}
+                                                className={`inline-flex min-w-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-900 [overflow-wrap:anywhere] ${
+                                                    spec?.bgClass ?? 'bg-slate-50'
+                                                }`}
                                             >
-                                                <PassportCategoryIcon
-                                                    id={spec.id}
-                                                    className={`w-3.5 h-3.5 ${spec.iconColorClass}`}
-                                                />
-                                                {spec.label}
+                                                {spec && (
+                                                    <PassportCategoryIcon
+                                                        id={spec.id}
+                                                        className={`w-3.5 h-3.5 shrink-0 ${spec.iconColorClass}`}
+                                                    />
+                                                )}
+                                                {label}
                                             </span>
                                             <button
                                                 type="button"
                                                 role="switch"
                                                 aria-checked={on}
-                                                aria-label={`Read ${spec.label}`}
-                                                onClick={() => togglePassportRead(spec.id)}
+                                                aria-label={`${m['dataSharing.readAccess']()}: ${label}`}
+                                                onClick={() => toggleCredentialRead(category.key)}
                                                 className={`inline-flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors ${
                                                     on
                                                         ? 'bg-emerald-600 justify-end'
@@ -260,16 +269,13 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
                             </div>
                         </section>
                     )}
-
-                    {app.eligibleMemoryReadAreas.length === 0 &&
-                        app.eligiblePassportRead.length === 0 && (
-                            <p className="rounded-2xl bg-white p-4 text-xs text-slate-500 shadow-sm">
-                                This app does not request any read permissions.
-                            </p>
-                        )}
+                    {app.eligibleMemoryReadAreas.length === 0 && readCategories.length === 0 && (
+                        <p className="rounded-2xl bg-white p-4 text-xs text-slate-500 shadow-sm">
+                            This app does not request any read permissions.
+                        </p>
+                    )}
                 </div>
             )}
-
             {/* WRITE TAB */}
             {tab === 'write' && (
                 <div className="space-y-4">
@@ -291,12 +297,6 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
                                         : ['off', 'suggest']) as WriteMode[]
                                 ).map(mode => {
                                     const active = draft.memoryWriteMode === mode;
-                                    const label =
-                                        mode === 'off'
-                                            ? 'Off'
-                                            : mode === 'suggest'
-                                              ? 'Suggest only'
-                                              : 'Add directly';
                                     return (
                                         <button
                                             key={mode}
@@ -313,23 +313,22 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
                                                     : 'text-slate-700 hover:bg-white/60'
                                             }`}
                                         >
-                                            {label}
+                                            {writeModeLabel(mode)}
                                         </button>
                                     );
                                 })}
                             </div>
                         </section>
                     )}
-
-                    {eligiblePassportWriteSpecs.length > 0 && (
-                        <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-3">
-                            <div className="flex items-center justify-between gap-2">
+                    {writeCategories.length > 0 && (
+                        <section className="rounded-2xl bg-white shadow-sm border border-slate-100">
+                            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 pb-1">
                                 <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                                     LearnCard Passport
                                 </h2>
                                 <select
                                     aria-label="All Passport categories write mode"
-                                    value={allPassportWriteSummary}
+                                    value={allWriteSummary}
                                     onChange={e => {
                                         const val = e.target.value;
                                         if (
@@ -337,87 +336,93 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
                                             val === 'suggest' ||
                                             val === 'direct'
                                         ) {
-                                            setAllPassportWrite(val);
+                                            setAllWrite(val);
                                         }
                                     }}
-                                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
+                                    className="max-w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
                                 >
-                                    {allPassportWriteSummary === 'custom' && (
+                                    {allWriteSummary === 'custom' && (
                                         <option value="custom">Custom</option>
                                     )}
-                                    <option value="off">All: Off</option>
-                                    <option value="suggest">All: Suggest only</option>
-                                    <option value="direct">All: Add directly</option>
+                                    <option value="off">{`All: ${writeModeLabel('off')}`}</option>
+                                    <option value="suggest">{`All: ${writeModeLabel('suggest')}`}</option>
+                                    <option value="direct">{`All: ${writeModeLabel('direct')}`}</option>
                                 </select>
                             </div>
-
-                            <div className="space-y-3">
-                                {eligiblePassportWriteSpecs.map(spec => {
-                                    const mode = draft.passportWrite[spec.id] ?? 'off';
-                                    const canDirect =
-                                        app.eligiblePassportWrite[spec.id]?.canDirectWrite ?? false;
-                                    const options: WriteMode[] = canDirect
-                                        ? ['off', 'suggest', 'direct']
-                                        : ['off', 'suggest'];
+                            <ul className="divide-y divide-slate-100">
+                                {writeCategories.map(category => {
+                                    const mode = draft.credentialWrite[category.key] ?? 'off';
+                                    const label = localizeCategoryTitle(category.key);
+                                    // Same rule as the previous Edit Access view (LC-2462):
+                                    // "Add directly" stays visible only while the category
+                                    // already adds directly.
+                                    const options: WriteMode[] = [
+                                        'off',
+                                        'suggest',
+                                        ...(mode === 'direct' ? (['direct'] as WriteMode[]) : []),
+                                    ];
+                                    const choose = (next: WriteMode) =>
+                                        setDraft(prev => ({
+                                            ...prev,
+                                            credentialWrite: {
+                                                ...prev.credentialWrite,
+                                                [category.key]: next,
+                                            },
+                                        }));
                                     return (
-                                        <div key={spec.id} className="space-y-1.5">
-                                            <span
-                                                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-900 ${spec.bgClass}`}
-                                            >
-                                                <PassportCategoryIcon
-                                                    id={spec.id}
-                                                    className={`w-3.5 h-3.5 ${spec.iconColorClass}`}
-                                                />
-                                                {spec.label}
-                                            </span>
-                                            <div className="flex gap-1.5 rounded-xl bg-black/[0.08] p-1">
-                                                {options.map(opt => {
-                                                    const active = mode === opt;
-                                                    const label =
-                                                        opt === 'off'
-                                                            ? 'Off'
-                                                            : opt === 'suggest'
-                                                              ? 'Suggest only'
-                                                              : 'Add directly';
-                                                    return (
-                                                        <button
-                                                            key={opt}
-                                                            type="button"
-                                                            onClick={() =>
-                                                                setDraft(prev => ({
-                                                                    ...prev,
-                                                                    passportWrite: {
-                                                                        ...prev.passportWrite,
-                                                                        [spec.id]: opt,
-                                                                    },
-                                                                }))
-                                                            }
-                                                            className={`flex-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors ${
-                                                                active
-                                                                    ? 'bg-white text-indigo-700 shadow-sm'
-                                                                    : 'text-slate-700 hover:bg-white/60'
-                                                            }`}
-                                                        >
-                                                            {label}
-                                                        </button>
-                                                    );
-                                                })}
+                                        <li key={category.key} className="text-slate-900">
+                                            <div className="flex w-full flex-wrap items-center gap-2 px-3 py-3">
+                                                <div className="flex min-w-0 flex-1 basis-[160px] items-center">
+                                                    <h4 className="max-w-full text-sm font-semibold leading-5 text-slate-900 [overflow-wrap:anywhere] text-start">
+                                                        {label}
+                                                    </h4>
+                                                </div>
+                                                <div
+                                                    role="radiogroup"
+                                                    aria-label={m['consentFlow.writeModeLabel']({
+                                                        category: label,
+                                                    })}
+                                                    className="flex max-w-full shrink-0 rounded-full bg-black/[0.08] p-[2px]"
+                                                >
+                                                    {options.map(option => {
+                                                        const active = mode === option;
+                                                        return (
+                                                            <button
+                                                                key={option}
+                                                                type="button"
+                                                                role="radio"
+                                                                aria-checked={active}
+                                                                onClick={() => choose(option)}
+                                                                className={`min-w-0 rounded-full px-2.5 py-1 text-xs font-semibold [overflow-wrap:anywhere] transition-colors ${
+                                                                    option === 'off'
+                                                                        ? 'shrink-0'
+                                                                        : ''
+                                                                } ${
+                                                                    active
+                                                                        ? 'bg-white text-indigo-700 shadow-sm'
+                                                                        : 'text-slate-600'
+                                                                }`}
+                                                            >
+                                                                {writeModeLabel(option)}
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
                                             </div>
-                                        </div>
+                                        </li>
                                     );
                                 })}
-                            </div>
+                            </ul>
                         </section>
                     )}
-
-                    {!app.supportsMemoryWrite && eligiblePassportWriteSpecs.length === 0 && (
+                    {!app.supportsMemoryWrite && writeCategories.length === 0 && (
                         <p className="rounded-2xl bg-white p-4 text-xs text-slate-500 shadow-sm">
                             This app does not request any write permissions.
                         </p>
                     )}
                 </div>
             )}
-
+            {/* DURATION TAB */}
             {/* DURATION TAB */}
             {tab === 'duration' && (
                 <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-2">
@@ -484,7 +489,7 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
                     onClick={onCancel}
                     className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                    Cancel
+                    {m['common.cancel']()}
                 </button>
                 <button
                     type="button"
@@ -492,7 +497,7 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
                     onClick={() => void handleSave()}
                     className="flex-1 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"
                 >
-                    {savePermissions.isPending ? 'Saving…' : 'Save'}
+                    {savePermissions.isPending ? 'Saving…' : m['common.save']()}
                 </button>
             </div>
         </div>

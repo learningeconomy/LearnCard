@@ -149,12 +149,20 @@ const setup = async (page: Page, locale: keyof typeof translations) => {
         await page.evaluate(value => localStorage.setItem('i18n.language', value), locale);
         await page.reload({ waitUntil: 'domcontentloaded' });
     }
+    // The Data Sharing drawer lists connected apps inside the collapsed
+    // "Apps & AI Access" accordion; open it before picking the app.
+    const appsToggle = page.getByTestId('apps-ai-access-toggle');
+    await expect(appsToggle).toBeVisible({ timeout: 60_000 });
+    if ((await appsToggle.getAttribute('aria-expanded')) !== 'true') await appsToggle.click();
     await page.getByText(contract.name, { exact: true }).click({ timeout: 60_000 });
     const edit = async () => {
         await page
             .getByRole('button', { name: translations[locale].dataSharing.editAccess, exact: true })
             .click();
-        await expect(page.getByTestId('consent-privacy-and-data')).toBeVisible();
+        const editor = page.getByTestId('consent-privacy-and-data');
+        await expect(editor).toBeVisible();
+        // Credential write modes live on the editor's Write tab.
+        await editor.getByTestId('permissions-tab-write').click();
     };
     await edit();
     return { submissions, edit };

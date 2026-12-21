@@ -87,6 +87,15 @@ describe('useAppPermissionsMutations helpers', () => {
             ...draft,
             memoryReadAreas: ['howITalk', 'howILearn'] as typeof draft.memoryReadAreas,
             passportRead: ['badges', 'learningHistory'] as typeof draft.passportRead,
+            credentialRead: {
+                ...draft.credentialRead,
+                [CredentialCategoryEnum.learningHistory]: true,
+            },
+            credentialWrite: {
+                ...draft.credentialWrite,
+                [CredentialCategoryEnum.socialBadge]: 'suggest' as const,
+                [CredentialCategoryEnum.achievement]: 'direct' as const,
+            },
             passportWrite: {
                 ...draft.passportWrite,
                 badges: 'suggest' as const,

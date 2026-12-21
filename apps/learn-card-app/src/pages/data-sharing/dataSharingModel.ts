@@ -160,6 +160,51 @@ export const PASSPORT_CATEGORIES: readonly PassportCategorySpec[] = [
     },
 ] as const;
 
+/**
+ * Every credential category a contract offers, keyed by the contract's own key.
+ * Unlike the PassportCategoryId maps, this keeps standard categories outside the
+ * Passport map (WorkHistory, Membership, ...) and arbitrary custom categories.
+ */
+export type ContractCredentialCategory = {
+    key: string;
+    readOffered: boolean;
+    readEnabled: boolean;
+    writeOffered: boolean;
+    writeMode: WriteMode;
+    canDirectWrite: boolean;
+};
+
+const extractContractCredentialCategories = (
+    terms: ConsentFlowTerms | undefined,
+    contract: ConsentFlowContractDetails | undefined
+): ContractCredentialCategory[] => {
+    const offeredRead = contract?.contract?.read?.credentials?.categories ?? {};
+    const offeredWrite = contract?.contract?.write?.credentials?.categories ?? {};
+    const readTerms = terms?.read?.credentials?.categories ?? {};
+    const writeTerms = terms?.write?.credentials?.categories ?? {};
+    const canWriteTerms = terms?.write?.credentials?.canWrite ?? {};
+    const keys = [...new Set([...Object.keys(offeredRead), ...Object.keys(offeredWrite)])];
+    return keys.map(key => {
+        const read = readTerms[key];
+        const meta = offeredWrite[key] as { canWrite?: boolean } | undefined;
+        const canDirectWrite = meta?.canWrite !== false;
+        let writeMode: WriteMode = 'off';
+        if (writeTerms[key]) {
+            writeMode = canWriteTerms[key] === false || !canDirectWrite ? 'suggest' : 'direct';
+        }
+        return {
+            key,
+            readOffered: key in offeredRead,
+            readEnabled: Boolean(
+                read?.sharing || read?.shareAll || (read?.shared?.length ?? 0) > 0
+            ),
+            writeOffered: key in offeredWrite,
+            writeMode,
+            canDirectWrite,
+        };
+    });
+};
+
 export const passportCategoryForContractKey = (key: string): PassportCategorySpec | undefined =>
     PASSPORT_CATEGORIES.find(
         spec => spec.enumKey === key || spec.aliases.includes(key) || spec.id === key
@@ -526,6 +571,8 @@ export type ConnectedApp = {
     passportWrite: Partial<Record<PassportCategoryId, WriteMode>>;
     /** Passport categories offered for writing by the contract, with whether direct write is allowed. */
     eligiblePassportWrite: Partial<Record<PassportCategoryId, { canDirectWrite: boolean }>>;
+    /** Every credential category the contract offers, by original contract key. */
+    credentialCategories: ContractCredentialCategory[];
     /** Count-first summary totals. */
     readCount: number;
     writeCount: number;
@@ -710,6 +757,10 @@ export const buildConnectedApps = (params: {
             eligiblePassportRead,
             passportWrite,
             eligiblePassportWrite,
+            credentialCategories: extractContractCredentialCategories(
+                record.terms,
+                record.contract
+            ),
             readCount,
             writeCount,
             pendingCount: pendingCountByAppId[id] ?? 0,
@@ -756,6 +807,7 @@ export const buildConnectedApps = (params: {
             eligiblePassportRead: [],
             passportWrite: {},
             eligiblePassportWrite: {},
+            credentialCategories: [],
             readCount: memoryReadAreas.length,
             writeCount: memoryWriteMode === 'off' ? 0 : 1,
             pendingCount: pendingCountByAppId[clientDid] ?? 0,

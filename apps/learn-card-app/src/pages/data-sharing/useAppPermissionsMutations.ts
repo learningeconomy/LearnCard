@@ -22,6 +22,10 @@ export type AppPermissionsDraft = {
     memoryWriteMode: WriteMode;
     passportRead: PassportCategoryId[];
     passportWrite: Partial<Record<PassportCategoryId, WriteMode>>;
+    /** Read choice per contract credential category key (includes unmapped categories). */
+    credentialRead: Record<string, boolean>;
+    /** Write mode per contract credential category key (includes unmapped categories). */
+    credentialWrite: Record<string, WriteMode>;
     duration: GrantDurationOption;
     durationEdited: boolean;
 };
@@ -33,6 +37,12 @@ export const initialDraftForApp = (app: ConnectedApp): AppPermissionsDraft => ({
     memoryWriteMode: app.memoryWriteMode,
     passportRead: [...app.passportRead],
     passportWrite: { ...app.passportWrite },
+    credentialRead: Object.fromEntries(
+        app.credentialCategories.filter(c => c.readOffered).map(c => [c.key, c.readEnabled])
+    ),
+    credentialWrite: Object.fromEntries(
+        app.credentialCategories.filter(c => c.writeOffered).map(c => [c.key, c.writeMode])
+    ),
     duration: durationFromExpiresAt(app.expiresAt),
     durationEdited: false,
 });
@@ -59,6 +69,21 @@ export const isDraftDirty = (app: ConnectedApp, draft: AppPermissionsDraft): boo
     if (init.passportRead.some(c => !draft.passportRead.includes(c))) return true;
     for (const spec of PASSPORT_CATEGORIES) {
         if ((init.passportWrite[spec.id] ?? 'off') !== (draft.passportWrite[spec.id] ?? 'off')) {
+            return true;
+        }
+    }
+    for (const category of app.credentialCategories) {
+        const key = category.key;
+        if (
+            category.readOffered &&
+            (init.credentialRead[key] ?? false) !== (draft.credentialRead[key] ?? false)
+        ) {
+            return true;
+        }
+        if (
+            category.writeOffered &&
+            (init.credentialWrite[key] ?? 'off') !== (draft.credentialWrite[key] ?? 'off')
+        ) {
             return true;
         }
     }
@@ -117,8 +142,17 @@ export const buildUpdatedContractTerms = (
     };
     for (const key of Object.keys(offeredRead)) {
         const spec = passportCategoryForContractKey(key);
-        if (!spec) continue;
-        const enabled = draft.passportRead.includes(spec.id);
+        // Prefer the per-key choice so unmapped and custom categories save too.
+        // Fall back to the Passport-level choice for drafts built without it.
+        const enabled =
+            key in draft.credentialRead
+                ? Boolean(draft.credentialRead[key])
+                : spec
+                  ? draft.passportRead.includes(spec.id)
+                  : Boolean(
+                        prev.read?.credentials?.categories?.[key]?.sharing ||
+                        prev.read?.credentials?.categories?.[key]?.shareAll
+                    );
         const existing = nextReadCats[key] ?? {};
         nextReadCats[key] = {
             ...existing,
@@ -135,8 +169,10 @@ export const buildUpdatedContractTerms = (
     };
     for (const [key, meta] of Object.entries(offeredWrite)) {
         const spec = passportCategoryForContractKey(key);
-        if (!spec) continue;
-        const mode = draft.passportWrite[spec.id] ?? 'off';
+        const mode: WriteMode =
+            draft.credentialWrite[key] ??
+            (spec ? draft.passportWrite[spec.id] : undefined) ??
+            'off';
         const contractAllowsDirect =
             (meta as { canWrite?: boolean } | undefined)?.canWrite !== false;
         nextWriteCats[key] = mode !== 'off';
