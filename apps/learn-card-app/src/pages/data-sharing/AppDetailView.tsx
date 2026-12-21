@@ -5,15 +5,15 @@ import { Brain, Clock, Eye, History, PenLine, Settings2, ShieldAlert } from 'luc
 import { AddReferralOutcomeButton } from '../../components/contract-requests/AddReferralOutcomeButton';
 import { ContractAudience } from '../../components/contract-requests/ContractAudience';
 import {
-    PASSPORT_CATEGORIES,
+    passportCategoryForContractKey,
     formatActivityTime,
     memoryAreaMeta,
-    passportCategoryById,
     type ActivityItem,
     type ConnectedApp,
     type WriteMode,
 } from './dataSharingModel';
 import { PassportCategoryIcon } from './passportIcons';
+import { localizeCategoryTitle } from '../../i18n/categoryTitle';
 import { useAppPermissionsMutations } from './useAppPermissionsMutations';
 
 type AppDetailViewProps = {
@@ -38,8 +38,11 @@ export const AppDetailView: React.FC<AppDetailViewProps> = ({
     const [confirmRevoke, setConfirmRevoke] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-    const activeWritePassport = PASSPORT_CATEGORIES.filter(
-        spec => app.passportWrite[spec.id] && app.passportWrite[spec.id] !== 'off'
+    // Contract credential categories by their own key, so unmapped and custom ones show.
+    // Direct apps have none.
+    const readCredentials = app.credentialCategories.filter(c => c.readEnabled);
+    const writeCredentials = app.credentialCategories.filter(
+        c => c.writeOffered && c.writeMode !== 'off'
     );
     const latestTwo = activity.slice(0, 2);
 
@@ -131,7 +134,7 @@ export const AppDetailView: React.FC<AppDetailViewProps> = ({
                     <h2 className="text-sm font-semibold text-slate-900">Can read</h2>
                 </div>
 
-                {app.memoryReadAreas.length === 0 && app.passportRead.length === 0 ? (
+                {app.memoryReadAreas.length === 0 && readCredentials.length === 0 ? (
                     <p className="text-xs text-slate-500">No read access.</p>
                 ) : (
                     <div className="space-y-2.5">
@@ -157,24 +160,34 @@ export const AppDetailView: React.FC<AppDetailViewProps> = ({
                             </div>
                         )}
 
-                        {app.passportRead.length > 0 && (
+                        {readCredentials.length > 0 && (
                             <div className="space-y-1.5">
                                 <p className="text-[11px] font-semibold text-slate-500">
                                     LearnCard Passport
                                 </p>
                                 <div className="flex flex-wrap gap-1.5">
-                                    {app.passportRead.map(catId => {
-                                        const spec = passportCategoryById(catId);
+                                    {readCredentials.map(category => {
+                                        const spec = passportCategoryForContractKey(category.key);
+                                        if (!spec) {
+                                            return (
+                                                <span
+                                                    key={category.key}
+                                                    className="rounded-lg bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-900 [overflow-wrap:anywhere]"
+                                                >
+                                                    {localizeCategoryTitle(category.key)}
+                                                </span>
+                                            );
+                                        }
                                         return (
                                             <span
-                                                key={catId}
+                                                key={category.key}
                                                 className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-900 ${spec.bgClass}`}
                                             >
                                                 <PassportCategoryIcon
-                                                    id={catId}
+                                                    id={spec.id}
                                                     className={`w-3.5 h-3.5 ${spec.iconColorClass}`}
                                                 />
-                                                {spec.label}
+                                                {localizeCategoryTitle(category.key)}
                                             </span>
                                         );
                                     })}
@@ -192,7 +205,7 @@ export const AppDetailView: React.FC<AppDetailViewProps> = ({
                     <h2 className="text-sm font-semibold text-slate-900">Can write</h2>
                 </div>
 
-                {app.memoryWriteMode === 'off' && activeWritePassport.length === 0 ? (
+                {app.memoryWriteMode === 'off' && writeCredentials.length === 0 ? (
                     <p className="text-xs text-slate-500">No write access.</p>
                 ) : (
                     <div className="space-y-2">
@@ -211,23 +224,30 @@ export const AppDetailView: React.FC<AppDetailViewProps> = ({
                             </div>
                         )}
 
-                        {activeWritePassport.map(spec => (
-                            <div
-                                key={spec.id}
-                                className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs ${spec.bgClass}`}
-                            >
-                                <span className="font-semibold text-slate-900 inline-flex items-center gap-1.5">
-                                    <PassportCategoryIcon
-                                        id={spec.id}
-                                        className={`w-3.5 h-3.5 ${spec.iconColorClass}`}
-                                    />
-                                    {spec.label}
-                                </span>
-                                <span className="text-[11px] font-medium text-slate-700">
-                                    {writeModeLabel(app.passportWrite[spec.id] ?? 'off')}
-                                </span>
-                            </div>
-                        ))}
+                        {writeCredentials.map(category => {
+                            const spec = passportCategoryForContractKey(category.key);
+                            return (
+                                <div
+                                    key={category.key}
+                                    className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs ${
+                                        spec?.bgClass ?? 'bg-slate-50'
+                                    }`}
+                                >
+                                    <span className="font-semibold text-slate-900 inline-flex min-w-0 items-center gap-1.5 [overflow-wrap:anywhere]">
+                                        {spec && (
+                                            <PassportCategoryIcon
+                                                id={spec.id}
+                                                className={`w-3.5 h-3.5 shrink-0 ${spec.iconColorClass}`}
+                                            />
+                                        )}
+                                        {localizeCategoryTitle(category.key)}
+                                    </span>
+                                    <span className="text-[11px] font-medium text-slate-700 shrink-0">
+                                        {writeModeLabel(category.writeMode)}
+                                    </span>
+                                </div>
+                            );
+                        })}
                     </div>
                 )}
             </section>

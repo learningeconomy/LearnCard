@@ -169,6 +169,26 @@ export const syncContractHcpGrants = async (params: {
     }
 };
 
+const FRESH_TEMPORARY_MS = 4 * 60 * 60 * 1000;
+
+/**
+ * Grant type + expiry for a re-created direct grant. Keeps the template's type and exact
+ * expiry while that expiry is still in the future (or the grant is persistent). An expired
+ * temporary template gets a fresh 4 hour expiry instead of its past one.
+ */
+export const nextDirectGrantExpiry = (
+    template: Pick<HcpGrant, 'grantType' | 'expiresAt'> | undefined,
+    now: number = Date.now()
+): { grantType: 'persistent' | 'temporary'; expiresAt?: string } => {
+    if (!template) return { grantType: 'temporary' };
+    if (template.grantType === 'persistent') return { grantType: 'persistent' };
+    if (!template.expiresAt) return { grantType: 'temporary' };
+    if (Date.parse(template.expiresAt) > now) {
+        return { grantType: 'temporary', expiresAt: template.expiresAt };
+    }
+    return { grantType: 'temporary', expiresAt: new Date(now + FRESH_TEMPORARY_MS).toISOString() };
+};
+
 const applyMemoryReadChange = async (params: {
     wallet: Awaited<ReturnType<ReturnType<typeof useWallet>['initWallet']>>;
     app: ConnectedApp;
@@ -226,14 +246,20 @@ const applyMemoryReadChange = async (params: {
         });
 
         if (nextAccess.length > 0) {
+            // Keep the active grant's type and exact expiry. With no active grant left the
+            // template is an expired grant, so issue a fresh temporary grant (4 hours, the
+            // duration the editor preselects for an expired grant) instead of a past expiry.
+            const { grantType, expiresAt } = nextDirectGrantExpiry(template);
+            const canWrite =
+                activeGrants.length > 0
+                    ? activeGrants.some(g => g.canWrite)
+                    : (template?.canWrite ?? false);
             await hcp.grants.create.mutate({
                 client: { id: app.directClientDid, name: app.name },
                 access: nextAccess,
-                grantType: template?.grantType ?? 'temporary',
-                ...(template?.grantType === 'temporary' && template.expiresAt
-                    ? { expiresAt: template.expiresAt }
-                    : {}),
-                canWrite: template?.canWrite ?? false,
+                grantType,
+                ...(expiresAt ? { expiresAt } : {}),
+                canWrite,
                 source: { type: 'direct' },
             });
         }
@@ -281,7 +307,8 @@ export const useAreaSharingMutations = () => {
                 });
             }
         },
-        onSuccess: invalidateAll,
+        // A multi-app update can fail partway, so refresh caches on failure too.
+        onSettled: invalidateAll,
     });
 
     return { toggleAreaForApp, applyUniversalDefaults };

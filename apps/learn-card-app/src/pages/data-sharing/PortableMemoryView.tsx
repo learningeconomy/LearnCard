@@ -42,6 +42,8 @@ type PortableMemoryViewProps = {
     apps: readonly ConnectedApp[];
     onOpenActivity: () => void;
     onMemoryRemoved?: (snapshot: RemovedMemorySnapshot) => void;
+    /** Called with the withdrawn entry id after an undo restore succeeds. */
+    onMemoryRestored?: (entryId: string) => void;
 };
 
 export const PortableMemoryView: React.FC<PortableMemoryViewProps> = ({
@@ -49,6 +51,7 @@ export const PortableMemoryView: React.FC<PortableMemoryViewProps> = ({
     apps,
     onOpenActivity,
     onMemoryRemoved,
+    onMemoryRestored,
 }) => {
     const change = useHcpChange();
     const model = useMemo(() => buildYourInfo(entries), [entries]);
@@ -77,6 +80,13 @@ export const PortableMemoryView: React.FC<PortableMemoryViewProps> = ({
     const [lastRemoved, setLastRemoved] = useState<RemovedMemorySnapshot | null>(null);
     const [undoConfirm, setUndoConfirm] = useState<RemovedMemorySnapshot | null>(null);
     const [areaError, setAreaError] = useState<string | null>(null);
+    // Set once a move created the destination copy but failed to withdraw the original,
+    // so a retry finishes the withdraw instead of tripping the duplicate check.
+    const [partialMove, setPartialMove] = useState<{
+        entryId: string;
+        targetAreaId: AreaId;
+        value: string;
+    } | null>(null);
     const [defaultsBanner, setDefaultsBanner] = useState<string | null>(null);
     const [showBuildDialog, setShowBuildDialog] = useState(false);
     const [showDefaultsDialog, setShowDefaultsDialog] = useState(false);
@@ -119,10 +129,16 @@ export const PortableMemoryView: React.FC<PortableMemoryViewProps> = ({
             setAreaError(`Keep memories under ${MAX_MEMORY_LENGTH} characters.`);
             return;
         }
+        if (change.isPending) return;
+        const resumingMove =
+            sourceAreaId !== targetAreaId &&
+            partialMove?.entryId === entry.id &&
+            partialMove.targetAreaId === targetAreaId &&
+            partialMove.value === trimmed;
         const destEntries = (model.areas.find(a => a.id === targetAreaId)?.entries ?? []).filter(
             e => e.id !== entry.id
         );
-        if (hasDuplicateInArea(destEntries, trimmed)) {
+        if (!resumingMove && hasDuplicateInArea(destEntries, trimmed)) {
             setAreaError('That memory is already saved in the destination area.');
             return;
         }
@@ -142,8 +158,20 @@ export const PortableMemoryView: React.FC<PortableMemoryViewProps> = ({
                 });
             } else {
                 // Move: create in destination category, then withdraw original.
-                await change.mutateAsync(addEntryChange(AREA_CATEGORY[targetAreaId], trimmed));
-                await change.mutateAsync({ kind: 'remove', entryId: entry.id });
+                if (!resumingMove) {
+                    await change.mutateAsync(addEntryChange(AREA_CATEGORY[targetAreaId], trimmed));
+                    setPartialMove({ entryId: entry.id, targetAreaId, value: trimmed });
+                }
+                try {
+                    await change.mutateAsync({ kind: 'remove', entryId: entry.id });
+                } catch (err) {
+                    const detail = err instanceof Error ? ` ${err.message}` : '';
+                    setAreaError(
+                        `Copied to ${memoryAreaMeta(targetAreaId).title}, but could not remove the original.${detail} Try Move memory again to finish.`
+                    );
+                    return;
+                }
+                setPartialMove(null);
             }
             setEditing(null);
             setConfirmMove(null);
@@ -196,6 +224,7 @@ export const PortableMemoryView: React.FC<PortableMemoryViewProps> = ({
             await change.mutateAsync(addEntryChange(AREA_CATEGORY[snapshot.areaId], snapshot.text));
             setLastRemoved(null);
             setUndoConfirm(null);
+            onMemoryRestored?.(snapshot.entryId);
         } catch (err) {
             setAreaError(err instanceof Error ? err.message : 'Could not restore memory.');
         }
@@ -322,7 +351,7 @@ export const PortableMemoryView: React.FC<PortableMemoryViewProps> = ({
                 </div>
             )}
 
-            {areaError && (
+            {areaError && !confirmMove && !confirmDelete && !undoConfirm && (
                 <div
                     role="alert"
                     className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-xs text-red-700"
@@ -698,9 +727,18 @@ export const PortableMemoryView: React.FC<PortableMemoryViewProps> = ({
                                     .join(', ')}.`;
                             })()}
                         </p>
+                        {areaError && (
+                            <div
+                                role="alert"
+                                className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-xs text-red-700"
+                            >
+                                {areaError}
+                            </div>
+                        )}
                         <div className="flex gap-2">
                             <button
                                 type="button"
+                                disabled={change.isPending}
                                 onClick={() => setConfirmMove(null)}
                                 className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
                             >
@@ -708,6 +746,7 @@ export const PortableMemoryView: React.FC<PortableMemoryViewProps> = ({
                             </button>
                             <button
                                 type="button"
+                                disabled={change.isPending}
                                 onClick={() => {
                                     if (!editing) return;
                                     void commitEditOrMove(
@@ -742,9 +781,18 @@ export const PortableMemoryView: React.FC<PortableMemoryViewProps> = ({
                             Delete memory?
                         </h2>
                         <p className="text-xs text-slate-600">{entryText(confirmDelete.entry)}</p>
+                        {areaError && (
+                            <div
+                                role="alert"
+                                className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-xs text-red-700"
+                            >
+                                {areaError}
+                            </div>
+                        )}
                         <div className="flex gap-2">
                             <button
                                 type="button"
+                                disabled={change.isPending}
                                 onClick={() => setConfirmDelete(null)}
                                 className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
                             >
@@ -786,9 +834,18 @@ export const PortableMemoryView: React.FC<PortableMemoryViewProps> = ({
                                 .join(', ')}
                             .
                         </p>
+                        {areaError && (
+                            <div
+                                role="alert"
+                                className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-xs text-red-700"
+                            >
+                                {areaError}
+                            </div>
+                        )}
                         <div className="flex gap-2">
                             <button
                                 type="button"
+                                disabled={change.isPending}
                                 onClick={() => setUndoConfirm(null)}
                                 className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
                             >
@@ -796,6 +853,7 @@ export const PortableMemoryView: React.FC<PortableMemoryViewProps> = ({
                             </button>
                             <button
                                 type="button"
+                                disabled={change.isPending}
                                 onClick={() => void executeUndoRestore(undoConfirm)}
                                 className="flex-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white"
                             >

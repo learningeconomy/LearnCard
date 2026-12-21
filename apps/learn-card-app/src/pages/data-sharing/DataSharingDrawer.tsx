@@ -527,6 +527,13 @@ export const DataSharingDrawer: React.FC<DataSharingDrawerProps> = ({
                                     return next;
                                 })
                             }
+                            onMemoryRestored={entryId =>
+                                setRemovedMemories(prev => {
+                                    const next = new Map(prev);
+                                    next.delete(entryId);
+                                    return next;
+                                })
+                            }
                         />
                     ) : route.screen === 'app-detail' ? (
                         selectedApp ? (

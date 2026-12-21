@@ -5,8 +5,13 @@ import type { HcpGrant } from 'learn-card-base/hcp/useHcp';
 import { loadContractAudience } from 'learn-card-base/hooks/consentAudience';
 import { nextDirectMemoryAccess, syncContractHcpGrants } from './useAreaSharingMutations';
 
-import { AREA_CATEGORY, type AreaId } from '../hcp/your-info/areas';
-import { toggleHcpCategory } from '../consentFlow/hcpTerms';
+import { AREA_CATEGORY, areaForCategory, type AreaId } from '../hcp/your-info/areas';
+import {
+    chosenHcpCategories,
+    contractHcpAccess,
+    contractHcpCategories,
+    toggleHcpCategory,
+} from '../consentFlow/hcpTerms';
 import { DEFAULT_PURPOSE_CODE } from '../hcp/consentLink';
 import {
     PASSPORT_CATEGORIES,
@@ -62,7 +67,9 @@ export const isDraftDirty = (app: ConnectedApp, draft: AppPermissionsDraft): boo
     const init = initialDraftForApp(app);
     if (draft.durationEdited) return true;
     if (init.duration !== draft.duration) return true;
-    if (init.memoryWriteMode !== draft.memoryWriteMode) return true;
+    // Contract terms cannot change Portable Memory write (terms.hcp is categories only),
+    // so the write mode never counts as an edit there.
+    if (!app.contract && init.memoryWriteMode !== draft.memoryWriteMode) return true;
     if (init.memoryReadAreas.length !== draft.memoryReadAreas.length) return true;
     if (init.memoryReadAreas.some(a => !draft.memoryReadAreas.includes(a))) return true;
     if (init.passportRead.length !== draft.passportRead.length) return true;
@@ -113,9 +120,12 @@ export const resolveDirectGrantExpiry = (params: {
     const { template, draft, now = Date.now() } = params;
     if (!draft.durationEdited && template) {
         if (template.grantType === 'temporary' && template.expiresAt) {
-            return { grantType: 'temporary', expiresAt: template.expiresAt };
-        }
-        if (template.grantType === 'persistent') {
+            // An expired template (no active grant left) must not carry its past expiry
+            // into the new grant; fall through to a fresh expiry from the duration.
+            if (Date.parse(template.expiresAt) > now) {
+                return { grantType: 'temporary', expiresAt: template.expiresAt };
+            }
+        } else if (template.grantType === 'persistent') {
             return { grantType: 'persistent' };
         }
     }
@@ -179,7 +189,17 @@ export const buildUpdatedContractTerms = (
         nextCanWrite[key] = mode === 'direct' && contractAllowsDirect;
     }
 
-    const hcpCategories = draft.memoryReadAreas.map(areaId => AREA_CATEGORY[areaId]);
+    // The read toggles only control categories the contract lets the app read. Keep every
+    // other chosen HCP category (write/suggest-only, or not shown as an area) as it was.
+    const contract = record.contract.contract;
+    const editableReads = new Set(
+        contractHcpAccess(contract).read.filter(cat => areaForCategory(cat) !== undefined)
+    );
+    const nextChosen = new Set<string>([
+        ...draft.memoryReadAreas.map(areaId => AREA_CATEGORY[areaId]),
+        ...chosenHcpCategories(prev, contract).filter(cat => !editableReads.has(cat)),
+    ]);
+    const hcpCategories = contractHcpCategories(contract).filter(cat => nextChosen.has(cat));
 
     return {
         ...prev,
@@ -315,10 +335,13 @@ export const useAppPermissionsMutations = () => {
     const revokeApp = useMutation({
         mutationFn: async (app: ConnectedApp) => {
             const wallet = await initWallet();
-            const hcp = await wallet.invoke.getHcpClient();
 
-            for (const grant of app.hcpGrants) {
-                if (grant.status === 'active') {
+            // Only touch HCP when there is an active grant, so revoking a Passport-only
+            // contract still works when HCP is unavailable.
+            const activeGrants = app.hcpGrants.filter(g => g.status === 'active');
+            if (activeGrants.length > 0) {
+                const hcp = await wallet.invoke.getHcpClient();
+                for (const grant of activeGrants) {
                     await hcp.grants.revoke.mutate({ grantId: grant.grantId });
                 }
             }
@@ -370,8 +393,10 @@ export const useAppPermissionsMutations = () => {
             const hcp = await wallet.invoke.getHcpClient();
             const activeGrants = app?.hcpGrants.filter(g => g.status === 'active') ?? [];
             const existing = activeGrants[0];
+            // Merge every active grant's access so secondary grants keep their categories.
+            const mergedAccess = activeGrants.flatMap(g => g.access) as HcpGrant['access'];
             const access = existing
-                ? addReadCategoryPreservingAccess(existing.access, input.category)
+                ? addReadCategoryPreservingAccess(mergedAccess, input.category)
                 : [
                       {
                           categories: [input.category],
@@ -387,7 +412,7 @@ export const useAppPermissionsMutations = () => {
                 ...(existing?.grantType === 'temporary' && existing.expiresAt
                     ? { expiresAt: existing.expiresAt }
                     : {}),
-                ...(existing ? { canWrite: existing.canWrite } : {}),
+                ...(existing ? { canWrite: activeGrants.some(g => g.canWrite) } : {}),
                 source: { type: 'direct' },
             });
             for (const grant of activeGrants) {

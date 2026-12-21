@@ -722,18 +722,34 @@ export const buildConnectedApps = (params: {
             record.contract
         );
 
-        const writePassportCount = Object.values(passportWrite).filter(
-            mode => mode && mode !== 'off'
+        // Count every contract credential category, including unmapped and custom keys.
+        const credentialCategories = extractContractCredentialCategories(
+            record.terms,
+            record.contract
+        );
+        const credentialReadCount = credentialCategories.filter(c => c.readEnabled).length;
+        const credentialWriteCount = credentialCategories.filter(
+            c => c.writeOffered && c.writeMode !== 'off'
         ).length;
-        const readCount = memoryReadAreas.length + passportRead.length;
-        const writeCount = writePassportCount + (hasMemoryWrite ? 1 : 0);
+        const readCount = memoryReadAreas.length + credentialReadCount;
+        const writeCount = credentialWriteCount + (hasMemoryWrite ? 1 : 0);
 
         const expiresAt =
             activeLinkedGrants.find(g => g.expiresAt)?.expiresAt ??
             (linkedGrants.length === 0 ? (record.expiresAt ?? null) : null);
+        // The contract's own expiry ends all access. An expired HCP grant only ends the
+        // app when no Passport permission is left either.
+        const contractExpired = Boolean(
+            record.expiresAt && Date.parse(record.expiresAt) <= Date.now()
+        );
+        const hasPassportAccess = credentialCategories.some(
+            c => c.readEnabled || (c.writeOffered && c.writeMode !== 'off')
+        );
+        const hcpGrantExpired = linkedGrants.length > 0 && activeLinkedGrants.length === 0;
         const isExpired =
+            contractExpired ||
             Boolean(expiresAt && Date.parse(expiresAt) <= Date.now()) ||
-            (linkedGrants.length > 0 && activeLinkedGrants.length === 0);
+            (hcpGrantExpired && !hasPassportAccess);
 
         const id = contractUri;
         apps.push({
@@ -757,10 +773,7 @@ export const buildConnectedApps = (params: {
             eligiblePassportRead,
             passportWrite,
             eligiblePassportWrite,
-            credentialCategories: extractContractCredentialCategories(
-                record.terms,
-                record.contract
-            ),
+            credentialCategories,
             readCount,
             writeCount,
             pendingCount: pendingCountByAppId[id] ?? 0,

@@ -286,38 +286,49 @@ export const AppPermissionsEditor: React.FC<AppPermissionsEditorProps> = ({
                                 Portable Memory
                             </h2>
                             <p className="text-[11px] text-slate-500">
-                                {app.canDirectWriteMemory
-                                    ? 'Choose whether this app can suggest memories for review or add them directly.'
-                                    : 'This connection can suggest memories for your review.'}
+                                {app.contract
+                                    ? 'Set by the connection agreement. Portable Memory write cannot be changed here.'
+                                    : app.canDirectWriteMemory
+                                      ? 'Choose whether this app can suggest memories for review or add them directly.'
+                                      : 'This connection can suggest memories for your review.'}
                             </p>
-                            <div className="flex gap-1.5 rounded-xl bg-black/[0.08] p-1">
-                                {(
-                                    (app.canDirectWriteMemory
-                                        ? ['off', 'suggest', 'direct']
-                                        : ['off', 'suggest']) as WriteMode[]
-                                ).map(mode => {
-                                    const active = draft.memoryWriteMode === mode;
-                                    return (
-                                        <button
-                                            key={mode}
-                                            type="button"
-                                            onClick={() =>
-                                                setDraft(prev => ({
-                                                    ...prev,
-                                                    memoryWriteMode: mode,
-                                                }))
-                                            }
-                                            className={`flex-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors ${
-                                                active
-                                                    ? 'bg-white text-indigo-700 shadow-sm'
-                                                    : 'text-slate-700 hover:bg-white/60'
-                                            }`}
-                                        >
-                                            {writeModeLabel(mode)}
-                                        </button>
-                                    );
-                                })}
-                            </div>
+                            {app.contract ? (
+                                <p
+                                    data-testid="memory-write-readonly"
+                                    className="rounded-xl bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
+                                >
+                                    {writeModeLabel(app.memoryWriteMode)}
+                                </p>
+                            ) : (
+                                <div className="flex gap-1.5 rounded-xl bg-black/[0.08] p-1">
+                                    {(
+                                        (app.canDirectWriteMemory
+                                            ? ['off', 'suggest', 'direct']
+                                            : ['off', 'suggest']) as WriteMode[]
+                                    ).map(mode => {
+                                        const active = draft.memoryWriteMode === mode;
+                                        return (
+                                            <button
+                                                key={mode}
+                                                type="button"
+                                                onClick={() =>
+                                                    setDraft(prev => ({
+                                                        ...prev,
+                                                        memoryWriteMode: mode,
+                                                    }))
+                                                }
+                                                className={`flex-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+                                                    active
+                                                        ? 'bg-white text-indigo-700 shadow-sm'
+                                                        : 'text-slate-700 hover:bg-white/60'
+                                                }`}
+                                            >
+                                                {writeModeLabel(mode)}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </section>
                     )}
                     {writeCategories.length > 0 && (
