@@ -68,15 +68,19 @@ function captureThrow(fn: () => unknown): unknown {
 }
 
 describeWithNative('N-API didkit-plugin-node structured JWE decrypt rejections', () => {
-    const native = nativeAddon!;
-    const aliceJson = native.generateEd25519KeyFromBytes(Buffer.alloc(32, 0x33));
-    const bobJson = native.generateEd25519KeyFromBytes(Buffer.alloc(32, 0x44));
-    const alice = JSON.parse(aliceJson);
-    const bob = JSON.parse(bobJson);
-    const { d: _d, ...aliceXWingPub } = JSON.parse(native.deriveXWingKeyFromJwk(aliceJson));
-    const recipientKeysJson = JSON.stringify([{ jwk: aliceXWingPub }]);
+    const makeKeys = () => {
+        const native = nativeAddon!;
+        const aliceJson = native.generateEd25519KeyFromBytes(Buffer.alloc(32, 0x33));
+        const bobJson = native.generateEd25519KeyFromBytes(Buffer.alloc(32, 0x44));
+        const alice = JSON.parse(aliceJson);
+        const bob = JSON.parse(bobJson);
+        const { d: _d, ...aliceXWingPub } = JSON.parse(native.deriveXWingKeyFromJwk(aliceJson));
+        const recipientKeysJson = JSON.stringify([{ jwk: aliceXWingPub }]);
+        return { native, aliceJson, bobJson, alice, bob, aliceXWingPub, recipientKeysJson };
+    };
 
     it('throws structured JweDecryptError from raw N-API decryptJwe and decryptDagJwe', () => {
+        const { native, aliceJson, bobJson, recipientKeysJson } = makeKeys();
         const jweJson = native.createJweForKeys('hello napi', recipientKeysJson, [], true);
         expect(native.decryptJwe(jweJson, [aliceJson])).toBe('hello napi');
         const jwe = JSON.parse(jweJson);
@@ -150,6 +154,7 @@ describeWithNative('N-API didkit-plugin-node structured JWE decrypt rejections',
     });
 
     it('rejects with structured JweDecryptError through the LearnCard Node plugin', async () => {
+        const { alice, bob, aliceXWingPub } = makeKeys();
         const base = await generateLearnCard();
         const lc = await base.addPlugin(await getDidKitPlugin());
 
