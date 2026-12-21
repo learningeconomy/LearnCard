@@ -237,22 +237,6 @@ function makeMutClosure(arg0, arg1, dtor, f) {
     CLOSURE_DTORS.register(real, state, state);
     return real;
 }
-/**
- * @param {string} presentation
- * @param {string} linked_data_proof_options
- * @param {string} public_key
- * @returns {Promise<any>}
- */
-export function prepareIssuePresentation(presentation, linked_data_proof_options, public_key) {
-    const ptr0 = passStringToWasm0(presentation, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(linked_data_proof_options, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len1 = WASM_VECTOR_LEN;
-    const ptr2 = passStringToWasm0(public_key, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len2 = WASM_VECTOR_LEN;
-    const ret = wasm.prepareIssuePresentation(ptr0, len0, ptr1, len1, ptr2, len2);
-    return takeObject(ret);
-}
 
 function passArrayJsValueToWasm0(array, malloc) {
     const ptr = malloc(array.length * 4, 4) >>> 0;
@@ -277,6 +261,31 @@ export function createJwe(cleartext, recipients) {
     return takeObject(ret);
 }
 
+/**
+ * @param {string} url
+ * @returns {Promise<any>}
+ */
+export function contextLoader(url) {
+    const ptr0 = passStringToWasm0(url, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.contextLoader(ptr0, len0);
+    return takeObject(ret);
+}
+
+/**
+ * @param {string} did
+ * @param {string} input_metadata
+ * @returns {Promise<any>}
+ */
+export function resolveDID(did, input_metadata) {
+    const ptr0 = passStringToWasm0(did, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(input_metadata, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.resolveDID(ptr0, len0, ptr1, len1);
+    return takeObject(ret);
+}
+
 function passArray8ToWasm0(arg, malloc) {
     const ptr = malloc(arg.length * 1, 1) >>> 0;
     getUint8ArrayMemory0().set(arg, ptr / 1);
@@ -287,14 +296,14 @@ function passArray8ToWasm0(arg, malloc) {
  * @param {Uint8Array} bytes
  * @returns {string}
  */
-export function deriveXWingKeyFromBytes(bytes) {
+export function generateEd25519KeyFromBytes(bytes) {
     let deferred3_0;
     let deferred3_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export_0);
         const len0 = WASM_VECTOR_LEN;
-        wasm.deriveXWingKeyFromBytes(retptr, ptr0, len0);
+        wasm.generateEd25519KeyFromBytes(retptr, ptr0, len0);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -315,6 +324,185 @@ export function deriveXWingKeyFromBytes(bytes) {
 }
 
 /**
+ * @param {string} cleartext
+ * @param {string[]} recipients
+ * @returns {Promise<any>}
+ */
+export function createJweExact(cleartext, recipients) {
+    const ptr0 = passStringToWasm0(cleartext, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayJsValueToWasm0(recipients, wasm.__wbindgen_export_0);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.createJweExact(ptr0, len0, ptr1, len1);
+    return takeObject(ret);
+}
+
+/**
+ * @returns {Promise<any>}
+ */
+export function clearCache() {
+    const ret = wasm.clearCache();
+    return takeObject(ret);
+}
+
+/**
+ * @param {string} did
+ * @param {string} input_metadata
+ * @returns {Promise<any>}
+ */
+export function didResolver(did, input_metadata) {
+    const ptr0 = passStringToWasm0(did, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(input_metadata, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.didResolver(ptr0, len0, ptr1, len1);
+    return takeObject(ret);
+}
+
+/**
+ * @param {string} tz
+ * @returns {Promise<any>}
+ */
+export function JWKFromTezos(tz) {
+    const ptr0 = passStringToWasm0(tz, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.JWKFromTezos(ptr0, len0);
+    return takeObject(ret);
+}
+
+/**
+ * @param {string} jwe
+ * @param {string[]} jwks
+ * @returns {Promise<any>}
+ */
+export function decryptDagJwe(jwe, jwks) {
+    const ptr0 = passStringToWasm0(jwe, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayJsValueToWasm0(jwks, wasm.__wbindgen_export_0);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.decryptDagJwe(ptr0, len0, ptr1, len1);
+    return takeObject(ret);
+}
+
+/**
+ * @param {string} presentation
+ * @param {string} preparation
+ * @param {string} signature
+ * @returns {Promise<any>}
+ */
+export function completeIssuePresentation(presentation, preparation, signature) {
+    const ptr0 = passStringToWasm0(presentation, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(preparation, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(signature, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.completeIssuePresentation(ptr0, len0, ptr1, len1, ptr2, len2);
+    return takeObject(ret);
+}
+
+/**
+ * @param {string} presentation
+ * @param {string} linked_data_proof_options
+ * @param {string} public_key
+ * @returns {Promise<any>}
+ */
+export function prepareIssuePresentation(presentation, linked_data_proof_options, public_key) {
+    const ptr0 = passStringToWasm0(presentation, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(linked_data_proof_options, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(public_key, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.prepareIssuePresentation(ptr0, len0, ptr1, len1, ptr2, len2);
+    return takeObject(ret);
+}
+
+/**
+ * @param {string} holder
+ * @param {string} linked_data_proof_options
+ * @param {string} key
+ * @param {string} context_map
+ * @returns {Promise<any>}
+ */
+export function DIDAuth(holder, linked_data_proof_options, key, context_map) {
+    const ptr0 = passStringToWasm0(holder, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(linked_data_proof_options, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(key, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passStringToWasm0(context_map, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len3 = WASM_VECTOR_LEN;
+    const ret = wasm.DIDAuth(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+    return takeObject(ret);
+}
+
+/**
+ * @param {string} vp
+ * @param {string} proof_options
+ * @param {string} context_map
+ * @returns {Promise<any>}
+ */
+export function verifyPresentation(vp, proof_options, context_map) {
+    const ptr0 = passStringToWasm0(vp, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(proof_options, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(context_map, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.verifyPresentation(ptr0, len0, ptr1, len1, ptr2, len2);
+    return takeObject(ret);
+}
+
+/**
+ * @param {string} cleartext
+ * @param {string} recipient_keys_json
+ * @param {string[]} recipient_dids
+ * @param {boolean} exact
+ * @returns {Promise<any>}
+ */
+export function createJweForKeys(cleartext, recipient_keys_json, recipient_dids, exact) {
+    const ptr0 = passStringToWasm0(cleartext, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(recipient_keys_json, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArrayJsValueToWasm0(recipient_dids, wasm.__wbindgen_export_0);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.createJweForKeys(ptr0, len0, ptr1, len1, ptr2, len2, exact);
+    return takeObject(ret);
+}
+
+/**
+ * @param {any} cleartext
+ * @param {string[]} recipients
+ * @returns {Promise<any>}
+ */
+export function createDagJweExact(cleartext, recipients) {
+    const ptr0 = passArrayJsValueToWasm0(recipients, wasm.__wbindgen_export_0);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.createDagJweExact(addHeapObject(cleartext), ptr0, len0);
+    return takeObject(ret);
+}
+
+/**
+ * @param {string} credential
+ * @param {string} preparation
+ * @param {string} signature
+ * @returns {Promise<any>}
+ */
+export function completeIssueCredential(credential, preparation, signature) {
+    const ptr0 = passStringToWasm0(credential, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(preparation, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(signature, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.completeIssueCredential(ptr0, len0, ptr1, len1, ptr2, len2);
+    return takeObject(ret);
+}
+
+/**
  * @param {string} did
  * @returns {Promise<any>}
  */
@@ -326,14 +514,42 @@ export function didToVerificationMethod(did) {
 }
 
 /**
- * @param {string} presentation
+ * @returns {string}
+ */
+export function generateSecp256k1Key() {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        wasm.generateSecp256k1Key(retptr);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr1 = r0;
+        var len1 = r1;
+        if (r3) {
+            ptr1 = 0; len1 = 0;
+            throw takeObject(r2);
+        }
+        deferred2_0 = ptr1;
+        deferred2_1 = len1;
+        return getStringFromWasm0(ptr1, len1);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export_4(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
+ * @param {string} credential
  * @param {string} proof_options
  * @param {string} key
  * @param {string} context_map
  * @returns {Promise<any>}
  */
-export function issuePresentation(presentation, proof_options, key, context_map) {
-    const ptr0 = passStringToWasm0(presentation, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+export function issueCredential(credential, proof_options, key, context_map) {
+    const ptr0 = passStringToWasm0(credential, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
     const len0 = WASM_VECTOR_LEN;
     const ptr1 = passStringToWasm0(proof_options, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
     const len1 = WASM_VECTOR_LEN;
@@ -341,18 +557,23 @@ export function issuePresentation(presentation, proof_options, key, context_map)
     const len2 = WASM_VECTOR_LEN;
     const ptr3 = passStringToWasm0(context_map, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
     const len3 = WASM_VECTOR_LEN;
-    const ret = wasm.issuePresentation(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+    const ret = wasm.issueCredential(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
     return takeObject(ret);
 }
 
 /**
- * @param {string} url
+ * @param {any} cleartext
+ * @param {string} recipient_keys_json
+ * @param {string[]} recipient_dids
+ * @param {boolean} exact
  * @returns {Promise<any>}
  */
-export function contextLoader(url) {
-    const ptr0 = passStringToWasm0(url, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+export function createDagJweForKeys(cleartext, recipient_keys_json, recipient_dids, exact) {
+    const ptr0 = passStringToWasm0(recipient_keys_json, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
     const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.contextLoader(ptr0, len0);
+    const ptr1 = passArrayJsValueToWasm0(recipient_dids, wasm.__wbindgen_export_0);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.createDagJweForKeys(addHeapObject(cleartext), ptr0, len0, ptr1, len1, exact);
     return takeObject(ret);
 }
 
@@ -391,31 +612,26 @@ export function keyToDID(method_pattern, jwk) {
 }
 
 /**
- * @param {string} credential
- * @param {string} preparation
- * @param {string} signature
+ * @param {any} cleartext
+ * @param {string[]} recipients
  * @returns {Promise<any>}
  */
-export function completeIssueCredential(credential, preparation, signature) {
-    const ptr0 = passStringToWasm0(credential, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+export function createDagJwe(cleartext, recipients) {
+    const ptr0 = passArrayJsValueToWasm0(recipients, wasm.__wbindgen_export_0);
     const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(preparation, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len1 = WASM_VECTOR_LEN;
-    const ptr2 = passStringToWasm0(signature, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len2 = WASM_VECTOR_LEN;
-    const ret = wasm.completeIssueCredential(ptr0, len0, ptr1, len1, ptr2, len2);
+    const ret = wasm.createDagJwe(addHeapObject(cleartext), ptr0, len0);
     return takeObject(ret);
 }
 
 /**
  * @returns {string}
  */
-export function generateSecp256k1Key() {
+export function generateEd25519Key() {
     let deferred2_0;
     let deferred2_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        wasm.generateSecp256k1Key(retptr);
+        wasm.generateEd25519Key(retptr);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -436,17 +652,88 @@ export function generateSecp256k1Key() {
 }
 
 /**
- * @param {string} method_pattern
- * @param {string} jwk
+ * @param {string} vc
+ * @param {string} proof_options
+ * @param {string} context_map
  * @returns {Promise<any>}
  */
-export function keyToVerificationMethod(method_pattern, jwk) {
-    const ptr0 = passStringToWasm0(method_pattern, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+export function verifyCredential(vc, proof_options, context_map) {
+    const ptr0 = passStringToWasm0(vc, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
     const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(jwk, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const ptr1 = passStringToWasm0(proof_options, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
     const len1 = WASM_VECTOR_LEN;
-    const ret = wasm.keyToVerificationMethod(ptr0, len0, ptr1, len1);
+    const ptr2 = passStringToWasm0(context_map, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.verifyCredential(ptr0, len0, ptr1, len1, ptr2, len2);
     return takeObject(ret);
+}
+
+/**
+ * @param {string} credential
+ * @param {string} linked_data_proof_options
+ * @param {string} public_key
+ * @returns {Promise<any>}
+ */
+export function prepareIssueCredential(credential, linked_data_proof_options, public_key) {
+    const ptr0 = passStringToWasm0(credential, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(linked_data_proof_options, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(public_key, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.prepareIssueCredential(ptr0, len0, ptr1, len1, ptr2, len2);
+    return takeObject(ret);
+}
+
+/**
+ * @param {string} presentation
+ * @param {string} proof_options
+ * @param {string} key
+ * @param {string} context_map
+ * @returns {Promise<any>}
+ */
+export function issuePresentation(presentation, proof_options, key, context_map) {
+    const ptr0 = passStringToWasm0(presentation, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(proof_options, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(key, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passStringToWasm0(context_map, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len3 = WASM_VECTOR_LEN;
+    const ret = wasm.issuePresentation(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+    return takeObject(ret);
+}
+
+/**
+ * @param {Uint8Array} bytes
+ * @returns {string}
+ */
+export function deriveXWingKeyFromBytes(bytes) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export_0);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.deriveXWingKeyFromBytes(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export_4(deferred3_0, deferred3_1, 1);
+    }
 }
 
 /**
@@ -481,20 +768,30 @@ export function deriveXWingKeyFromJwk(jwk_json) {
 }
 
 /**
- * @param {string} cleartext
- * @param {string} recipient_keys_json
- * @param {string[]} recipient_dids
- * @param {boolean} exact
+ * @param {string} jwe
+ * @param {string[]} jwks
  * @returns {Promise<any>}
  */
-export function createJweForKeys(cleartext, recipient_keys_json, recipient_dids, exact) {
-    const ptr0 = passStringToWasm0(cleartext, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+export function decryptJwe(jwe, jwks) {
+    const ptr0 = passStringToWasm0(jwe, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
     const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(recipient_keys_json, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const ptr1 = passArrayJsValueToWasm0(jwks, wasm.__wbindgen_export_0);
     const len1 = WASM_VECTOR_LEN;
-    const ptr2 = passArrayJsValueToWasm0(recipient_dids, wasm.__wbindgen_export_0);
-    const len2 = WASM_VECTOR_LEN;
-    const ret = wasm.createJweForKeys(ptr0, len0, ptr1, len1, ptr2, len2, exact);
+    const ret = wasm.decryptJwe(ptr0, len0, ptr1, len1);
+    return takeObject(ret);
+}
+
+/**
+ * @param {string} method_pattern
+ * @param {string} jwk
+ * @returns {Promise<any>}
+ */
+export function keyToVerificationMethod(method_pattern, jwk) {
+    const ptr0 = passStringToWasm0(method_pattern, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(jwk, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.keyToVerificationMethod(ptr0, len0, ptr1, len1);
     return takeObject(ret);
 }
 
@@ -516,208 +813,6 @@ export function getVersion() {
         wasm.__wbindgen_add_to_stack_pointer(16);
         wasm.__wbindgen_export_4(deferred1_0, deferred1_1, 1);
     }
-}
-
-/**
- * @param {Uint8Array} bytes
- * @returns {string}
- */
-export function generateEd25519KeyFromBytes(bytes) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export_0);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.generateEd25519KeyFromBytes(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export_4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} holder
- * @param {string} linked_data_proof_options
- * @param {string} key
- * @param {string} context_map
- * @returns {Promise<any>}
- */
-export function DIDAuth(holder, linked_data_proof_options, key, context_map) {
-    const ptr0 = passStringToWasm0(holder, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(linked_data_proof_options, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len1 = WASM_VECTOR_LEN;
-    const ptr2 = passStringToWasm0(key, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len2 = WASM_VECTOR_LEN;
-    const ptr3 = passStringToWasm0(context_map, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len3 = WASM_VECTOR_LEN;
-    const ret = wasm.DIDAuth(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
-    return takeObject(ret);
-}
-
-/**
- * @param {string} tz
- * @returns {Promise<any>}
- */
-export function JWKFromTezos(tz) {
-    const ptr0 = passStringToWasm0(tz, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.JWKFromTezos(ptr0, len0);
-    return takeObject(ret);
-}
-
-/**
- * @param {string} presentation
- * @param {string} preparation
- * @param {string} signature
- * @returns {Promise<any>}
- */
-export function completeIssuePresentation(presentation, preparation, signature) {
-    const ptr0 = passStringToWasm0(presentation, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(preparation, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len1 = WASM_VECTOR_LEN;
-    const ptr2 = passStringToWasm0(signature, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len2 = WASM_VECTOR_LEN;
-    const ret = wasm.completeIssuePresentation(ptr0, len0, ptr1, len1, ptr2, len2);
-    return takeObject(ret);
-}
-
-/**
- * @param {string} jwe
- * @param {string[]} jwks
- * @returns {Promise<any>}
- */
-export function decryptJwe(jwe, jwks) {
-    const ptr0 = passStringToWasm0(jwe, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passArrayJsValueToWasm0(jwks, wasm.__wbindgen_export_0);
-    const len1 = WASM_VECTOR_LEN;
-    const ret = wasm.decryptJwe(ptr0, len0, ptr1, len1);
-    return takeObject(ret);
-}
-
-/**
- * @param {any} cleartext
- * @param {string} recipient_keys_json
- * @param {string[]} recipient_dids
- * @param {boolean} exact
- * @returns {Promise<any>}
- */
-export function createDagJweForKeys(cleartext, recipient_keys_json, recipient_dids, exact) {
-    const ptr0 = passStringToWasm0(recipient_keys_json, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passArrayJsValueToWasm0(recipient_dids, wasm.__wbindgen_export_0);
-    const len1 = WASM_VECTOR_LEN;
-    const ret = wasm.createDagJweForKeys(addHeapObject(cleartext), ptr0, len0, ptr1, len1, exact);
-    return takeObject(ret);
-}
-
-/**
- * @param {string} cleartext
- * @param {string[]} recipients
- * @returns {Promise<any>}
- */
-export function createJweExact(cleartext, recipients) {
-    const ptr0 = passStringToWasm0(cleartext, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passArrayJsValueToWasm0(recipients, wasm.__wbindgen_export_0);
-    const len1 = WASM_VECTOR_LEN;
-    const ret = wasm.createJweExact(ptr0, len0, ptr1, len1);
-    return takeObject(ret);
-}
-
-/**
- * @returns {string}
- */
-export function generateEd25519Key() {
-    let deferred2_0;
-    let deferred2_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        wasm.generateEd25519Key(retptr);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr1 = r0;
-        var len1 = r1;
-        if (r3) {
-            ptr1 = 0; len1 = 0;
-            throw takeObject(r2);
-        }
-        deferred2_0 = ptr1;
-        deferred2_1 = len1;
-        return getStringFromWasm0(ptr1, len1);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export_4(deferred2_0, deferred2_1, 1);
-    }
-}
-
-/**
- * @param {string} did
- * @param {string} input_metadata
- * @returns {Promise<any>}
- */
-export function resolveDID(did, input_metadata) {
-    const ptr0 = passStringToWasm0(did, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(input_metadata, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len1 = WASM_VECTOR_LEN;
-    const ret = wasm.resolveDID(ptr0, len0, ptr1, len1);
-    return takeObject(ret);
-}
-
-/**
- * @param {string} credential
- * @param {string} proof_options
- * @param {string} key
- * @param {string} context_map
- * @returns {Promise<any>}
- */
-export function issueCredential(credential, proof_options, key, context_map) {
-    const ptr0 = passStringToWasm0(credential, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(proof_options, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len1 = WASM_VECTOR_LEN;
-    const ptr2 = passStringToWasm0(key, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len2 = WASM_VECTOR_LEN;
-    const ptr3 = passStringToWasm0(context_map, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len3 = WASM_VECTOR_LEN;
-    const ret = wasm.issueCredential(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
-    return takeObject(ret);
-}
-
-/**
- * @param {string} vp
- * @param {string} proof_options
- * @param {string} context_map
- * @returns {Promise<any>}
- */
-export function verifyPresentation(vp, proof_options, context_map) {
-    const ptr0 = passStringToWasm0(vp, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(proof_options, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len1 = WASM_VECTOR_LEN;
-    const ptr2 = passStringToWasm0(context_map, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len2 = WASM_VECTOR_LEN;
-    const ret = wasm.verifyPresentation(ptr0, len0, ptr1, len1, ptr2, len2);
-    return takeObject(ret);
 }
 
 /**
@@ -751,101 +846,7 @@ export function generateSecp256k1KeyFromBytes(bytes) {
     }
 }
 
-/**
- * @param {any} cleartext
- * @param {string[]} recipients
- * @returns {Promise<any>}
- */
-export function createDagJweExact(cleartext, recipients) {
-    const ptr0 = passArrayJsValueToWasm0(recipients, wasm.__wbindgen_export_0);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.createDagJweExact(addHeapObject(cleartext), ptr0, len0);
-    return takeObject(ret);
-}
-
-/**
- * @param {any} cleartext
- * @param {string[]} recipients
- * @returns {Promise<any>}
- */
-export function createDagJwe(cleartext, recipients) {
-    const ptr0 = passArrayJsValueToWasm0(recipients, wasm.__wbindgen_export_0);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.createDagJwe(addHeapObject(cleartext), ptr0, len0);
-    return takeObject(ret);
-}
-
-/**
- * @param {string} vc
- * @param {string} proof_options
- * @param {string} context_map
- * @returns {Promise<any>}
- */
-export function verifyCredential(vc, proof_options, context_map) {
-    const ptr0 = passStringToWasm0(vc, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(proof_options, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len1 = WASM_VECTOR_LEN;
-    const ptr2 = passStringToWasm0(context_map, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len2 = WASM_VECTOR_LEN;
-    const ret = wasm.verifyCredential(ptr0, len0, ptr1, len1, ptr2, len2);
-    return takeObject(ret);
-}
-
-/**
- * @param {string} did
- * @param {string} input_metadata
- * @returns {Promise<any>}
- */
-export function didResolver(did, input_metadata) {
-    const ptr0 = passStringToWasm0(did, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(input_metadata, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len1 = WASM_VECTOR_LEN;
-    const ret = wasm.didResolver(ptr0, len0, ptr1, len1);
-    return takeObject(ret);
-}
-
-/**
- * @param {string} jwe
- * @param {string[]} jwks
- * @returns {Promise<any>}
- */
-export function decryptDagJwe(jwe, jwks) {
-    const ptr0 = passStringToWasm0(jwe, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passArrayJsValueToWasm0(jwks, wasm.__wbindgen_export_0);
-    const len1 = WASM_VECTOR_LEN;
-    const ret = wasm.decryptDagJwe(ptr0, len0, ptr1, len1);
-    return takeObject(ret);
-}
-
-/**
- * @returns {Promise<any>}
- */
-export function clearCache() {
-    const ret = wasm.clearCache();
-    return takeObject(ret);
-}
-
-/**
- * @param {string} credential
- * @param {string} linked_data_proof_options
- * @param {string} public_key
- * @returns {Promise<any>}
- */
-export function prepareIssueCredential(credential, linked_data_proof_options, public_key) {
-    const ptr0 = passStringToWasm0(credential, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passStringToWasm0(linked_data_proof_options, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len1 = WASM_VECTOR_LEN;
-    const ptr2 = passStringToWasm0(public_key, wasm.__wbindgen_export_0, wasm.__wbindgen_export_1);
-    const len2 = WASM_VECTOR_LEN;
-    const ret = wasm.prepareIssueCredential(ptr0, len0, ptr1, len1, ptr2, len2);
-    return takeObject(ret);
-}
-
-function __wbg_adapter_6(arg0, arg1, arg2) {
+function __wbg_adapter_8(arg0, arg1, arg2) {
     wasm.__wbindgen_export_5(arg0, arg1, addHeapObject(arg2));
 }
 
@@ -853,7 +854,7 @@ function __wbg_adapter_19(arg0, arg1) {
     wasm.__wbindgen_export_6(arg0, arg1);
 }
 
-function __wbg_adapter_126(arg0, arg1, arg2, arg3) {
+function __wbg_adapter_130(arg0, arg1, arg2, arg3) {
     wasm.__wbindgen_export_7(arg0, arg1, addHeapObject(arg2), addHeapObject(arg3));
 }
 
@@ -1074,7 +1075,7 @@ function __wbg_get_imports() {
                 const a = state0.a;
                 state0.a = 0;
                 try {
-                    return __wbg_adapter_126(a, state0.b, arg0, arg1);
+                    return __wbg_adapter_130(a, state0.b, arg0, arg1);
                 } finally {
                     state0.a = a;
                 }
@@ -1097,6 +1098,10 @@ function __wbg_get_imports() {
         const ret = new AbortController();
         return addHeapObject(ret);
     }, arguments) };
+    imports.wbg.__wbg_new_da9dc54c5db29dfa = function(arg0, arg1) {
+        const ret = new Error(getStringFromWasm0(arg0, arg1));
+        return addHeapObject(ret);
+    };
     imports.wbg.__wbg_new_f6e53210afea8e45 = function() { return handleError(function () {
         const ret = new Headers();
         return addHeapObject(ret);
@@ -1200,6 +1205,9 @@ function __wbg_get_imports() {
     };
     imports.wbg.__wbg_setmode_a23e1a2ad8b512f8 = function(arg0, arg1) {
         getObject(arg0).mode = __wbindgen_enum_RequestMode[arg1];
+    };
+    imports.wbg.__wbg_setname_832b43d4602cb930 = function(arg0, arg1, arg2) {
+        getObject(arg0).name = getStringFromWasm0(arg1, arg2);
     };
     imports.wbg.__wbg_setsignal_8c45ad1247a74809 = function(arg0, arg1) {
         getObject(arg0).signal = getObject(arg1);
@@ -1352,7 +1360,7 @@ function __wbg_get_imports() {
     };
     imports.wbg.__wbindgen_cast_360218596586800f = function(arg0, arg1) {
         // Cast intrinsic for `Closure(Closure { dtor_idx: 581, function: Function { arguments: [Externref], shim_idx: 582, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-        const ret = makeMutClosure(arg0, arg1, 581, __wbg_adapter_6);
+        const ret = makeMutClosure(arg0, arg1, 581, __wbg_adapter_8);
         return addHeapObject(ret);
     };
     imports.wbg.__wbindgen_cast_40244a9e2f654bfd = function(arg0, arg1) {

@@ -31,7 +31,7 @@ mod dag;
 mod jwe;
 
 use dag::{decode_cleartext, prepare_cleartext};
-use jwe::{RecipientKey, JWE};
+use jwe::{JweDecryptError, RecipientKey, JWE};
 
 // Key generation
 
@@ -420,22 +420,47 @@ pub fn create_jwe_for_keys(
     Ok(jwe_json)
 }
 
-#[napi]
-pub fn decrypt_jwe(jwe: String, jwks_json: Vec<String>) -> Result<String> {
-    let jwe: JWE =
-        serde_json::from_str(&jwe).map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
+fn jwe_decrypt_error_code(err: &JweDecryptError) -> &'static str {
+    match err {
+        JweDecryptError::NoMatchingRecipient => "JWE_NO_MATCHING_RECIPIENT",
+        JweDecryptError::ContentAuthFailed => "JWE_CONTENT_AUTH_FAILED",
+        JweDecryptError::Malformed(_) => "JWE_MALFORMED",
+    }
+}
+
+fn throw_jwe_decrypt_error(env: &Env, code: &str, message: &str) -> Result<String> {
+    let mut err_obj = env.create_error(Error::from_reason(message.to_string()))?;
+    err_obj.set_named_property("name", env.create_string("JweDecryptError")?)?;
+    err_obj.set_named_property("code", env.create_string(code)?)?;
+    env.throw(err_obj)?;
+    Ok(String::new())
+}
+
+fn decrypt_jwe_inner(
+    jwe: String,
+    jwks_json: Vec<String>,
+) -> std::result::Result<String, (&'static str, String)> {
+    let jwe: JWE = serde_json::from_str(&jwe).map_err(|e| ("JWE_MALFORMED", e.to_string()))?;
 
     let jwks: Vec<JWK> = jwks_json
         .iter()
         .map(|s| serde_json::from_str(s))
         .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
+        .map_err(|e| ("JWE_MALFORMED", e.to_string()))?;
 
     let cleartext = jwe
         .decrypt(&jwks)
-        .map_err(|e| Error::from_reason(e.to_string()))?;
+        .map_err(|e| (jwe_decrypt_error_code(&e), e.to_string()))?;
 
-    String::from_utf8(cleartext).map_err(|e| Error::from_reason(format!("utf8: {}", e)))
+    String::from_utf8(cleartext).map_err(|e| ("JWE_MALFORMED", e.utf8_error().to_string()))
+}
+
+#[napi]
+pub fn decrypt_jwe(env: Env, jwe: String, jwks_json: Vec<String>) -> Result<String> {
+    match decrypt_jwe_inner(jwe, jwks_json) {
+        Ok(text) => Ok(text),
+        Err((code, message)) => throw_jwe_decrypt_error(&env, code, &message),
+    }
 }
 
 #[napi]
@@ -504,26 +529,39 @@ pub fn create_dag_jwe_for_keys(
     Ok(jwe_json)
 }
 
-#[napi]
-pub fn decrypt_dag_jwe(jwe: String, jwks_json: Vec<String>) -> Result<String> {
-    let jwe: JWE =
-        serde_json::from_str(&jwe).map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
+fn decrypt_dag_jwe_inner(
+    jwe: String,
+    jwks_json: Vec<String>,
+) -> std::result::Result<String, (&'static str, String)> {
+    let jwe: JWE = serde_json::from_str(&jwe).map_err(|e| ("JWE_MALFORMED", e.to_string()))?;
 
     let jwks: Vec<JWK> = jwks_json
         .iter()
         .map(|s| serde_json::from_str(s))
         .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|e| Error::from_reason(format!("serde: {}", e)))?;
+        .map_err(|e| ("JWE_MALFORMED", e.to_string()))?;
 
     let encrypted_data = jwe
         .decrypt(&jwks)
-        .map_err(|e| Error::from_reason(e.to_string()))?;
+        .map_err(|e| (jwe_decrypt_error_code(&e), e.to_string()))?;
 
     // Decode the cleartext (unpad and decode CID)
-    let value =
-        decode_cleartext(&encrypted_data).map_err(|e| Error::from_reason(format!("dag: {}", e)))?;
+    let value = decode_cleartext(&encrypted_data).map_err(|_| {
+        (
+            "JWE_MALFORMED",
+            JweDecryptError::Malformed("invalid DAG-CBOR cleartext").to_string(),
+        )
+    })?;
 
-    serde_json::to_string(&value).map_err(|e| Error::from_reason(format!("serde: {}", e)))
+    serde_json::to_string(&value).map_err(|e| ("JWE_MALFORMED", e.to_string()))
+}
+
+#[napi]
+pub fn decrypt_dag_jwe(env: Env, jwe: String, jwks_json: Vec<String>) -> Result<String> {
+    match decrypt_dag_jwe_inner(jwe, jwks_json) {
+        Ok(json) => Ok(json),
+        Err((code, message)) => throw_jwe_decrypt_error(&env, code, &message),
+    }
 }
 
 // Cache management
@@ -897,20 +935,22 @@ mod tests {
         assert!(jwe_val["recipients"][0]["header"]["epk"].is_object());
 
         // Decrypt with wallet's Ed25519 key (HKDF-derived X-Wing)
-        let decrypted = decrypt_dag_jwe(jwe_json.clone(), vec![KEY.to_string()]).unwrap();
+        let decrypted = decrypt_dag_jwe_inner(jwe_json.clone(), vec![KEY.to_string()]).unwrap();
         assert_eq!(serde_json::from_str::<Value>(&decrypted).unwrap(), payload);
 
         // Wrong key returns JWE_NO_MATCHING_RECIPIENT
         let wrong_key =
             serde_json::to_string(&JWK::generate_ed25519_from_bytes(&[9u8; 32]).unwrap()).unwrap();
-        let err = decrypt_dag_jwe(jwe_json.clone(), vec![wrong_key]).unwrap_err();
-        assert!(err.reason.contains("JWE_NO_MATCHING_RECIPIENT"));
+        let (code, msg) = decrypt_dag_jwe_inner(jwe_json.clone(), vec![wrong_key]).unwrap_err();
+        assert_eq!(code, "JWE_NO_MATCHING_RECIPIENT");
+        assert!(msg.contains("JWE_NO_MATCHING_RECIPIENT"));
 
         // Tampered ciphertext returns JWE_CONTENT_AUTH_FAILED
         let mut tampered = jwe_val;
         tampered["tag"] = json!("AAAAAAAAAAAAAAAAAAAAAA");
-        let err = decrypt_dag_jwe(tampered.to_string(), vec![KEY.to_string()]).unwrap_err();
-        assert!(err.reason.contains("JWE_CONTENT_AUTH_FAILED"));
+        let (code, msg) = decrypt_dag_jwe_inner(tampered.to_string(), vec![KEY.to_string()]).unwrap_err();
+        assert_eq!(code, "JWE_CONTENT_AUTH_FAILED");
+        assert!(msg.contains("JWE_CONTENT_AUTH_FAILED"));
 
         // Exact mode rejects unresolved recipient
         assert!(create_dag_jwe_exact(

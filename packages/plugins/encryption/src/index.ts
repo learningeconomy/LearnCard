@@ -1,6 +1,6 @@
-import { JweRecipientKey, JWKWithPrivateKey } from '@learncard/types';
+import type { JweRecipientKey, JWKWithPrivateKey } from '@learncard/types';
 
-import {
+import type {
     EncryptionPluginType,
     EncryptionDependentLearnCard,
     EncryptionPluginOptions,

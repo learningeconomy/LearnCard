@@ -136,18 +136,38 @@ describe('DIDKit WASM X-Wing JWE (B1, B4, B5, B6, N3, N5, N10, N11)', () => {
             { jwk: aliceXWingPub },
         ]);
 
-        // Wrong key -> JWE_NO_MATCHING_RECIPIENT
-        await expect(lc.invoke.decryptDagJwe(jwe, [bob])).rejects.toThrow(
-            /JWE_NO_MATCHING_RECIPIENT/
+        const assertStructuredError = async (
+            promise: Promise<unknown>,
+            expectedCode: 'JWE_MALFORMED' | 'JWE_NO_MATCHING_RECIPIENT' | 'JWE_CONTENT_AUTH_FAILED'
+        ) => {
+            let caught: unknown;
+            try {
+                await promise;
+            } catch (err) {
+                caught = err;
+            }
+            expect(caught).toBeInstanceOf(Error);
+            expect(Object.getPrototypeOf(caught)).toBe(Error.prototype);
+            const typed = caught as Error & { code?: unknown };
+            expect(typed.name).toBe('JweDecryptError');
+            expect(typed.code).toBe(expectedCode);
+            expect(typeof typed.message).toBe('string');
+            expect(typed.message.length).toBeGreaterThan(0);
+        };
+
+        const flipBase64Url = (val: string) =>
+            val.slice(0, -2) + (val.at(-2) === 'A' ? 'B' : 'A') + val.at(-1);
+
+        // decryptDagJwe: wrong key -> JWE_NO_MATCHING_RECIPIENT
+        await assertStructuredError(
+            lc.invoke.decryptDagJwe(jwe, [bob]),
+            'JWE_NO_MATCHING_RECIPIENT'
         );
 
-        // Valid CEK unwrap + tampered content ciphertext -> JWE_CONTENT_AUTH_FAILED (hard error)
-        const tamperedCiphertext = {
-            ...jwe,
-            ciphertext: `${jwe.ciphertext.slice(0, -1)}${jwe.ciphertext.endsWith('A') ? 'B' : 'A'}`,
-        };
-        await expect(lc.invoke.decryptDagJwe(tamperedCiphertext, [alice])).rejects.toThrow(
-            /JWE_CONTENT_AUTH_FAILED/
+        // decryptDagJwe: valid CEK unwrap + tampered content ciphertext -> JWE_CONTENT_AUTH_FAILED
+        await assertStructuredError(
+            lc.invoke.decryptDagJwe({ ...jwe, ciphertext: flipBase64Url(jwe.ciphertext) }, [alice]),
+            'JWE_CONTENT_AUTH_FAILED'
         );
 
         // Algorithm downgrade attempt (changing alg from LC-XWING-XC20PKW to ECDH-ES+XC20PKW) -> fails
@@ -160,12 +180,37 @@ describe('DIDKit WASM X-Wing JWE (B1, B4, B5, B6, N3, N5, N10, N11)', () => {
         };
         await expect(lc.invoke.decryptDagJwe(downgraded, [alice])).rejects.toThrow();
 
-        // Malformed JWE base64 fields -> JWE_MALFORMED
-        await expect(
-            lc.invoke.decryptDagJwe({ ...jwe, iv: '!!!not-base64!!!' }, [alice])
-        ).rejects.toThrow(/JWE_MALFORMED/);
-        // Non-JWE shape -> throws (never returns "")
-        await expect(lc.invoke.decryptJwe('not-json' as never, [alice])).rejects.toThrow();
+        // decryptDagJwe: malformed JWE base64 fields & non-JWE shape -> JWE_MALFORMED
+        await assertStructuredError(
+            lc.invoke.decryptDagJwe({ ...jwe, iv: '!!!not-base64!!!' }, [alice]),
+            'JWE_MALFORMED'
+        );
+        await assertStructuredError(
+            lc.invoke.decryptDagJwe('not-json' as never, [alice]),
+            'JWE_MALFORMED'
+        );
+
+        // decryptJwe: wrong key, tampered tag, malformed iv, and non-JWE shape
+        const stringJwe = await lc.invoke.createJweForKeys('secret-string', [
+            { jwk: aliceXWingPub },
+        ]);
+        expect(await lc.invoke.decryptJwe(stringJwe, [alice])).toBe('secret-string');
+        await assertStructuredError(
+            lc.invoke.decryptJwe(stringJwe, [bob]),
+            'JWE_NO_MATCHING_RECIPIENT'
+        );
+        await assertStructuredError(
+            lc.invoke.decryptJwe({ ...stringJwe, tag: flipBase64Url(stringJwe.tag) }, [alice]),
+            'JWE_CONTENT_AUTH_FAILED'
+        );
+        await assertStructuredError(
+            lc.invoke.decryptJwe({ ...stringJwe, iv: '!!!not-base64!!!' }, [alice]),
+            'JWE_MALFORMED'
+        );
+        await assertStructuredError(
+            lc.invoke.decryptJwe('not-json' as never, [alice]),
+            'JWE_MALFORMED'
+        );
     });
 
     it('fails createDagJweExact when any recipient DID cannot be resolved (B6)', async () => {

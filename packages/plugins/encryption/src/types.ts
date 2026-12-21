@@ -1,5 +1,5 @@
-import { LearnCard, Plugin } from '@learncard/core';
-import { JWE, JweRecipientKey, JWKWithPrivateKey } from '@learncard/types';
+import type { LearnCard, Plugin } from '@learncard/core';
+import type { JWE, JweRecipientKey, JWKWithPrivateKey } from '@learncard/types';
 
 export type EncryptionPluginOptions = {
     /**

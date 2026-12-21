@@ -1,4 +1,4 @@
-import {
+import type {
     JWE,
     JweRecipientKey,
     JWKWithPrivateKey,
@@ -10,7 +10,7 @@ import {
     DidDocument,
 } from '@learncard/types';
 import type { DIDResolutionResult } from 'dids';
-import { Plugin } from '@learncard/core';
+import type { Plugin } from '@learncard/core';
 
 /** @group DIDKit Plugin */
 export type DidMethod =
