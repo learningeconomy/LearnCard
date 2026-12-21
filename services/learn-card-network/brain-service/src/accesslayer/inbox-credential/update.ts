@@ -28,6 +28,19 @@ export const updateInboxCredential = async (
     return inflateObject<InboxCredentialType>(inboxCredential as any);
 };
 
+/**
+ * Whether the grant a delegate's pending `inboxCredential` was admitted under still allows it,
+ * read in the statement that uses it: the grant with the recorded id, still linked to an owner
+ * profile, still active, inside its validity window, and held by the same delegate key. Found by
+ * id, as `getDelegateAuthGrantById` finds it, so a change of the owner's profile ID does not
+ * matter here.
+ */
+const DELEGATE_GRANT_STILL_HOLDS = `EXISTS {
+    MATCH (:Profile)-[:AUTHORIZES_DELEGATE_GRANT]->(grant:DelegateAuthGrant { id: inboxCredential.delegateGrantId })
+    WHERE grant.status = "active" AND grant.delegateDid = inboxCredential.delegateDid
+        AND datetime(grant.createdAt) <= datetime() AND datetime() < datetime(grant.expiresAt)
+}`;
+
 /** Atomically completes an eligible claim and removes its sensitive payload. */
 export const finalizeAndWipeInboxCredential = async (
     id: string,
@@ -55,8 +68,15 @@ export const finalizeAndWipeInboxCredential = async (
         .set('inboxCredential._escrowLock = true')
         .remove('inboxCredential._escrowLock')
         .with('inboxCredential')
+        // A delegate's credential is finalized only while its grant, read in this transaction,
+        // still holds: a revocation committed while the claim was signing stops the delivery.
+        // A credential no delegate asked for has no grant and is unaffected.
+        // `evaluateDelegateAuthGrant` decided the full policy before signing. This re-checks
+        // only what can change after that: status (only revoke writes it), the validity
+        // window and the delegate key. Keep the two in step.
         .where(
-            'inboxCredential.currentStatus = "PENDING" AND datetime(inboxCredential.expiresAt) > datetime()'
+            `inboxCredential.currentStatus = "PENDING" AND datetime(inboxCredential.expiresAt) > datetime()
+            AND (inboxCredential.delegateGrantId IS NULL OR ${DELEGATE_GRANT_STILL_HOLDS})`
         )
         .set(
             'inboxCredential.currentStatus = "ISSUED", inboxCredential.isAccepted = $isAccepted, inboxCredential.finalizedAt = $finalizedAt, inboxCredential.credential = null, inboxCredential.credentialName = null, inboxCredential.achievementType = null'
@@ -67,6 +87,36 @@ export const finalizeAndWipeInboxCredential = async (
         .return('inboxCredential')
         .limit(1)
         .run(transaction);
+
+    const inboxCredential = result.records[0]?.get('inboxCredential')?.properties;
+    return inboxCredential
+        ? inflateObject<InboxCredentialType>(inboxCredential as InboxCredentialType)
+        : null;
+};
+
+/**
+ * Ends a claim refused before signing: under the same lock and re-check as finalization, only a
+ * credential that is still `PENDING` becomes `EXPIRED`, and its stored content is wiped in the
+ * same statement. Returns null when another claim or expiry already ended it; nothing changes.
+ */
+export const expireRefusedPendingInboxCredential = async (
+    id: string
+): Promise<InboxCredentialType | null> => {
+    const result = await new QueryBuilder(
+        new BindParam({ id, expiredAt: new Date().toISOString() })
+    )
+        .match({ model: InboxCredential, identifier: 'inboxCredential' })
+        .where('inboxCredential.id = $id')
+        .set('inboxCredential._escrowLock = true')
+        .remove('inboxCredential._escrowLock')
+        .with('inboxCredential')
+        .where('inboxCredential.currentStatus = "PENDING"')
+        .set(
+            'inboxCredential.currentStatus = "EXPIRED", inboxCredential.expiredAt = $expiredAt, inboxCredential.credential = null, inboxCredential.credentialName = null, inboxCredential.achievementType = null'
+        )
+        .return('inboxCredential')
+        .limit(1)
+        .run();
 
     const inboxCredential = result.records[0]?.get('inboxCredential')?.properties;
     return inboxCredential

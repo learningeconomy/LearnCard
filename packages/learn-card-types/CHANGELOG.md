@@ -1,5 +1,69 @@
 # learn-card-types
 
+## 7.6.0
+
+### Minor Changes
+
+- [#2245](https://github.com/learningeconomy/LearnCard/pull/2245) [`209d84b5e2d453d7444324c03ea6363b20e73b5b`](https://github.com/learningeconomy/LearnCard/commit/209d84b5e2d453d7444324c03ea6363b20e73b5b) Thanks [@gerardopar](https://github.com/gerardopar)! - Support guided tours in the in-app message schema and allow credential cards to expose a tour anchor on their open button.
+
+- [#2316](https://github.com/learningeconomy/LearnCard/pull/2316) [`b69188861512b411b5c1ad2427df78cb1084616e`](https://github.com/learningeconomy/LearnCard/commit/b69188861512b411b5c1ad2427df78cb1084616e) Thanks [@goblincore](https://github.com/goblincore)! - Let an organization owner opt in to automatic badge approval for an enrolled chat pilot. A matching nomination becomes claimable during the conversation, and the recipient accepts it in LearnCard.
+
+### Patch Changes
+
+- [#2299](https://github.com/learningeconomy/LearnCard/pull/2299) [`8bfd3777272d7e10fcb0aa01b002a06193af42a4`](https://github.com/learningeconomy/LearnCard/commit/8bfd3777272d7e10fcb0aa01b002a06193af42a4) Thanks [@Custard7](https://github.com/Custard7)! - ClassLink sign-ups get escrow recovery and the PIN step by default (LC-2485). lca-api adds a `recoveryContactEmail` claim for ClassLink accounts that don't use their school email as their sign-in email, and `AuthUser.recoveryContactEmail` lets the app seal escrow to it. It is never a sign-in email or an account-join key.
+
+- [#2321](https://github.com/learningeconomy/LearnCard/pull/2321) [`037ebad72b5f10dfdabfeac1d0bb72e8fb142a62`](https://github.com/learningeconomy/LearnCard/commit/037ebad72b5f10dfdabfeac1d0bb72e8fb142a62) Thanks [@goblincore](https://github.com/goblincore)! - Allow a staging provider to authorize creation and offers of session badges for one enrolled learner within a weekly limit. LearnCard creates a recipient-bound claim for the offered badge.
+
+- [#2323](https://github.com/learningeconomy/LearnCard/pull/2323) [`76a6494f5d4ce73c01f142c3df4a265179edddf3`](https://github.com/learningeconomy/LearnCard/commit/76a6494f5d4ce73c01f142c3df4a265179edddf3) Thanks [@rhen92](https://github.com/rhen92)! - chore: [LC-2376] Doc and code fixes found during the HHUSA Salesforce review
+
+- [#2286](https://github.com/learningeconomy/LearnCard/pull/2286) [`7e776cdd4bdf547fa371c6eaac21c7561c26744e`](https://github.com/learningeconomy/LearnCard/commit/7e776cdd4bdf547fa371c6eaac21c7561c26744e) Thanks [@smurflo2](https://github.com/smurflo2)! - feat: [LC-2331] Request and manage endorsements for individual learning record items. Refresh expired Alerts authentication challenges.
+
+    List the learning record endorsement methods in `learncard call --list`.
+
+    Reopen a sent endorsement by request ID even when the recipient has more than 25 deliveries.
+
+## 7.5.0
+
+### Minor Changes
+
+- [#2209](https://github.com/learningeconomy/LearnCard/pull/2209) [`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f) Thanks [@goblincore](https://github.com/goblincore)! - Add guided referral setup with a learner preview, safe staging self-test retries, and production review backed by a time-limited staging receipt. The portal and CLI share direct referral validation and contract planning. The LearnCard Network SDK and HTTP API can check delivery of a specific integration event. Webhook configuration can guard changes against the reviewed URL, secret version, and paused state.
+
+- [#2254](https://github.com/learningeconomy/LearnCard/pull/2254) [`2895ded47ce410659b0403239fd6c660d824305c`](https://github.com/learningeconomy/LearnCard/commit/2895ded47ce410659b0403239fd6c660d824305c) Thanks [@goblincore](https://github.com/goblincore)! - Let an organization owner configure approval for new Friday Recognition nominations. Automatic approval applies only to the selected published badge revisions and enrolled recipients, within the weekly limit. Recipients claim through the existing signed badge flow. Automatic approvals leave a durable audit and notify the organization owner.
+
+## 7.4.0
+
+### Minor Changes
+
+- [#2231](https://github.com/learningeconomy/LearnCard/pull/2231) [`6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7`](https://github.com/learningeconomy/LearnCard/commit/6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7) Thanks [@goblincore](https://github.com/goblincore)! - Add typed notifications for badge nominations awaiting review and approved badges ready to claim.
+
+## 7.3.0
+
+### Minor Changes
+
+- [#2226](https://github.com/learningeconomy/LearnCard/pull/2226) [`ea337166057bed7ebee4e1e1312b89d3031ce467`](https://github.com/learningeconomy/LearnCard/commit/ea337166057bed7ebee4e1e1312b89d3031ce467) Thanks [@goblincore](https://github.com/goblincore)! - Add the optional lock flag and provisional receipt status for Recognition template publication.
+
+## 7.2.0
+
+### Minor Changes
+
+- [#2083](https://github.com/learningeconomy/LearnCard/pull/2083) [`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713) Thanks [@Custard7](https://github.com/Custard7)! - Re-seal the escrow recovery contact after the sign-in email changes (LC-2409). Key-derivation strategies can implement `confirmEscrowPin` (prove the current PIN; `replace` + `pinAction: 'keep'`, no new salt) and `resealEscrowContact` (with a PIN the same, without one the forced rotation of an account with no PIN). The SSS strategy implements both: a wrong PIN is `EscrowPinMismatchError`, and lca-api's confirm limits, a locked or stale PIN or a PIN that fails today's rules are the new `PinChangeRequiredError` (`@learncard/types`); a wrong-PIN retry in the same session reuses the pending share rotation. The AuthCoordinator adds `refreshAccountContact` (re-authenticate with lca-api's custom token, check the new email, then refresh escrow), `confirmEscrowPin` and `resealEscrowContact`, which only run from the login that holds the sign-in email and only for an address confirmed on this device (`rememberConfirmedContact`, or re-typed).
+
+## 7.1.0
+
+### Minor Changes
+
+- [#2093](https://github.com/learningeconomy/LearnCard/pull/2093) [`74311059e5ec0b0af00e8be09f5243c226b58dc8`](https://github.com/learningeconomy/LearnCard/commit/74311059e5ec0b0af00e8be09f5243c226b58dc8) Thanks [@Custard7](https://github.com/Custard7)! - Support issuer-scoped idempotency keys on ordinary single inbox issuance by reusing the existing durable batch admission, leases and encrypted replay records. Unkeyed and managed-refresh requests retain their existing paths. A batch `requestId` may still be any string, including one starting with `inbox.issue:`: keyed single calls are told apart from batches by an operation stored on their job, not by the request id. Replay records of keyed items (batch or single) now bind the item to the tenant and domain it was issued in: reusing an item key with the same body from another tenant or domain is refused as `IDEMPOTENCY_MISMATCH` instead of replaying the original receipt. A record stored before this version is read in its job's context while that job is unfinished; otherwise a batch item still compares its body alone with it, as before, until it expires (24 hours for receipts), and a keyed single call does not get it replayed: the same body is answered as unconfirmed (retry the same key), a different body as a mismatch. Keyed ordinary requests require the existing inbox queue configuration. Each keyed request keeps one durable decision (a new `InboxBatchRequest` node with a uniqueness constraint on `id`, created on start like the existing inbox batch constraints; no existing data is rewritten): of the items admitted for a request before a delivery, a refusal or a replayed success, at most one may issue, and the decision is removed only after every job of the request is gone. Deployment precondition, in two parts: (1) every HTTP and queue process runs this version, and (2) every keyed single-call item admitted before that is settled. A queue worker of an earlier version does not check the decision, and a job admitted by an earlier build carries no ordinal. Nothing in the service reports either part. Part 1 can only be read from the deployment itself. For part 2 only, this query counts the unsettled items of jobs that carry no ordinal (0 = none left): `MATCH (b:InboxBatch)-[:HAS_ITEM]->(i:InboxBatchItem) WHERE b.requestId STARTS WITH 'inbox.issue:' AND b.requestSeq IS NULL AND i.state IN ['QUEUED', 'PROCESSING'] RETURN count(i)`. It also counts a batch whose own `requestId` starts with that prefix, so it can over-count, never under-count. It says nothing about part 1, and it does not see a job that already carries an ordinal, whichever build admitted it.
+
+- [#2176](https://github.com/learningeconomy/LearnCard/pull/2176) [`36681c3113deabdba4c9544b1667dd20c5b06ac2`](https://github.com/learningeconomy/LearnCard/commit/36681c3113deabdba4c9544b1667dd20c5b06ac2) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - HCP access is chosen in ConsentFlow terms. `terms.hcp.categories` is the person's pick from the contract's HCP section, and HCP grants made from a ConsentFlow contract follow it. The confirmation screen for a `?contract=` link has category toggles, and consenting issues the grant from those terms. Terms with no `hcp` keep the contract's access.
+
+- [#2205](https://github.com/learningeconomy/LearnCard/pull/2205) [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0) Thanks [@goblincore](https://github.com/goblincore)! - Add template-scoped Recognition draft grants and a typed draft operation. Authorized agents can store a short-lived badge nomination for a published template owned by the issuing profile.
+
+- [#2221](https://github.com/learningeconomy/LearnCard/pull/2221) [`d8c27a75c3b049acb33937079cebb288cfc9b419`](https://github.com/learningeconomy/LearnCard/commit/d8c27a75c3b049acb33937079cebb288cfc9b419) Thanks [@goblincore](https://github.com/goblincore)! - Export the Recognition draft grant binding header for Brain clients.
+
+- [#2205](https://github.com/learningeconomy/LearnCard/pull/2205) [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0) Thanks [@goblincore](https://github.com/goblincore)! - List published badge templates for Recognition draft grants. The list applies the same ownership and permission checks as draft creation.
+
+- [#2218](https://github.com/learningeconomy/LearnCard/pull/2218) [`119b802c54cb77dd6c66b08dc6de9aecdeaefcdf`](https://github.com/learningeconomy/LearnCard/commit/119b802c54cb77dd6c66b08dc6de9aecdeaefcdf) Thanks [@goblincore](https://github.com/goblincore)! - Add shared badge template validation and a typed Recognition preview with field-specific errors.
+
 ## 7.0.0
 
 ### Major Changes

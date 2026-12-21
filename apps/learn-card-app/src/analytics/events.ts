@@ -5,6 +5,18 @@
 
 import type { FeedbackSource } from '../feedback/reporting/types';
 import type { InAppMessagePresentationEvent } from 'learn-card-base';
+import type {
+    ClrFallbackErrorKind,
+    DurationBucket,
+    TranscriptCandidatePath,
+    TranscriptDecision,
+    TranscriptInvalidSurface,
+    TranscriptLinkedOutcome,
+    TranscriptReasonCode,
+    TranscriptScanMode,
+    TranscriptScanOutcome,
+    TranscriptVerificationProblem,
+} from '../hooks/transcriptTelemetry';
 
 // ── LC-1853 Profile-building analytics ──────────────────────────────────────
 
@@ -51,6 +63,34 @@ export type FeedbackSurface = 'issue_success' | 'claim_interaction' | 'claim_oid
 
 /** Where the LC-2089 contacts invite was surfaced. */
 export type InviteSurface = 'empty_state' | 'menu';
+
+/** Where the ClassLink "keep your account" step was offered. */
+export type KeepAccountSource =
+    'onboarding' | 'transcript_onboarding' | 'transcript_modal' | 'school_connect' | 'dashboard';
+
+/**
+ * Which "keep your account" step an event is about (`code` = the emailed code).
+ * - `confirmPin`: enter the current PIN to re-seal the backup to the sign-in email.
+ * - `confirmEmail`: type the sign-in email to re-seal the backup of an account without a PIN.
+ * - `otherUid`: the setup must be finished on the login that holds the sign-in email.
+ * - `remove`: the sign-in email was removed (`KEEP_ACCOUNT_STEP_COMPLETED` only).
+ */
+export type KeepAccountAnalyticsStep =
+    | 'email'
+    | 'code'
+    | 'pin'
+    | 'confirmPin'
+    | 'confirmEmail'
+    | 'method'
+    | 'done'
+    | 'blocked'
+    | 'otherUid'
+    | 'remove';
+
+export type KeepAccountEventPayload = {
+    source: KeepAccountSource;
+    step: KeepAccountAnalyticsStep;
+};
 
 /** 3-point sentiment scale used by the SentimentStrip. */
 export type FeedbackSentiment = 'negative' | 'neutral' | 'positive';
@@ -265,6 +305,22 @@ export const AnalyticsEvents = {
     TRANSCRIPT_REQUESTED: 'transcript_requested',
     TRANSCRIPT_ARRIVED: 'transcript_arrived',
     TRANSCRIPT_AUTO_ACCEPT_SKIPPED: 'transcript_auto_accept_skipped',
+    // Why a transcript did or did not auto-accept. Properties are closed enums, booleans,
+    // small counts, coarse duration buckets and a random per-request `request_ref`; see
+    // `hooks/transcriptTelemetry.ts`, which enforces that schema on every payload.
+    TRANSCRIPT_CANDIDATE_EVALUATED: 'transcript_candidate_evaluated',
+    TRANSCRIPT_LINKED_OUTCOME: 'transcript_linked_outcome',
+    TRANSCRIPT_FALLBACK_SCAN: 'transcript_fallback_scan',
+    TRANSCRIPT_MARK_RECEIVED: 'transcript_mark_received',
+    TRANSCRIPT_POLL_EXHAUSTED: 'transcript_poll_exhausted',
+    TRANSCRIPT_INVALID_RECORD_SHOWN: 'transcript_invalid_record_shown',
+    CLR_VIEWER_FALLBACK_RENDERED: 'clr_viewer_fallback_rendered',
+
+    // "Keep your account after school" (ClassLink personal email + recovery method).
+    // `step` is the step shown, completed or left; never the address.
+    KEEP_ACCOUNT_SHOWN: 'keep_account_shown',
+    KEEP_ACCOUNT_STEP_COMPLETED: 'keep_account_step_completed',
+    KEEP_ACCOUNT_DISMISSED: 'keep_account_dismissed',
 
     // Credential claim lifecycle: CLAIM_BOOST records success only.
     // `presented` = the claim screen rendered (exposure); `started` =
@@ -1037,6 +1093,64 @@ export interface AnalyticsEventPayloads {
     [AnalyticsEvents.TRANSCRIPT_AUTO_ACCEPT_SKIPPED]: {
         reason: 'onboarding_skipped' | 'modal_skipped';
     };
+
+    [AnalyticsEvents.TRANSCRIPT_CANDIDATE_EVALUATED]: {
+        request_ref: string;
+        path: TranscriptCandidatePath;
+        result: 'match' | 'reject' | 'invalid' | 'retry';
+        reason: TranscriptReasonCode;
+        verification_problem?: TranscriptVerificationProblem;
+        decision: TranscriptDecision;
+        inconclusive_attempts?: number;
+        since_request: DurationBucket;
+    };
+
+    [AnalyticsEvents.TRANSCRIPT_LINKED_OUTCOME]: {
+        request_ref: string;
+        outcome: TranscriptLinkedOutcome;
+        reason?: TranscriptReasonCode;
+        since_request: DurationBucket;
+    };
+
+    [AnalyticsEvents.TRANSCRIPT_FALLBACK_SCAN]: {
+        request_ref: string;
+        mode: TranscriptScanMode;
+        outcome: TranscriptScanOutcome;
+        reason?: TranscriptReasonCode;
+        evaluated_count: number;
+        skipped_count: number;
+        since_request: DurationBucket;
+    };
+
+    [AnalyticsEvents.TRANSCRIPT_MARK_RECEIVED]: {
+        request_ref: string;
+        outcome: 'failed' | 'recovered';
+        attempt: number;
+    };
+
+    [AnalyticsEvents.TRANSCRIPT_POLL_EXHAUSTED]: {
+        request_ref: string;
+        had_link: boolean;
+        invalid_seen: boolean;
+        pending_inconclusive_count: number;
+        since_request: DurationBucket;
+    };
+
+    [AnalyticsEvents.TRANSCRIPT_INVALID_RECORD_SHOWN]: {
+        request_ref: string;
+        surface: TranscriptInvalidSurface;
+        reason?: TranscriptReasonCode;
+    };
+
+    [AnalyticsEvents.CLR_VIEWER_FALLBACK_RENDERED]: {
+        error_kind: ClrFallbackErrorKind;
+    };
+
+    [AnalyticsEvents.KEEP_ACCOUNT_SHOWN]: KeepAccountEventPayload;
+
+    [AnalyticsEvents.KEEP_ACCOUNT_STEP_COMPLETED]: KeepAccountEventPayload;
+
+    [AnalyticsEvents.KEEP_ACCOUNT_DISMISSED]: KeepAccountEventPayload;
 
     [AnalyticsEvents.CREDENTIAL_CLAIM_PRESENTED]: {
         flow_id: string;

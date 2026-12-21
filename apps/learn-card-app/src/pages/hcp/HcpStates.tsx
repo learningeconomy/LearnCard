@@ -1,6 +1,6 @@
 import React from 'react';
-import { IonIcon } from '@ionic/react';
-import { alertCircleOutline } from 'ionicons/icons';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { alertCircleOutline } from 'learn-card-base/icons/ionicons';
 
 import * as m from '../../paraglide/messages.js';
 
@@ -11,20 +11,29 @@ export const HcpLoading: React.FC = () => (
     </div>
 );
 
+/** LC-2462: the danger-soft error card (Figma 23:224). Body text is grayscale-700 for AA on red-50. */
 export const HcpError: React.FC<{ onRetry: () => void }> = ({ onRetry }) => (
-    <div className="p-4 bg-red-50 border border-red-100 rounded-2xl flex items-start gap-2.5">
-        <IonIcon icon={alertCircleOutline} className="text-red-400 text-lg mt-0.5 shrink-0" />
-        <div className="flex-1">
-            <p className="text-sm font-medium text-red-700">{m['hcp.error.title']()}</p>
-            <p className="text-sm text-red-700 leading-relaxed">{m['hcp.error.body']()}</p>
-            <button
-                type="button"
-                onClick={onRetry}
-                className="mt-2 text-sm font-medium text-red-700 underline"
-            >
-                {m['common.tryAgain']()}
-            </button>
+    <div className="p-6 bg-red-50 border border-red-100 rounded-[20px] flex flex-col items-start gap-3">
+        <div className="flex items-start gap-2.5">
+            <AppIcon
+                icon={alertCircleOutline}
+                className="text-red-700 text-lg mt-0.5 shrink-0"
+                aria-hidden="true"
+            />
+            <div>
+                <p className="text-[15px] font-semibold text-grayscale-900">
+                    {m['hcp.error.title']()}
+                </p>
+                <p className="text-xs text-grayscale-700 leading-normal">{m['hcp.error.body']()}</p>
+            </div>
         </div>
+        <button
+            type="button"
+            onClick={onRetry}
+            className="min-h-11 py-3 px-4 rounded-[20px] bg-white border border-grayscale-300 text-sm font-medium text-grayscale-700"
+        >
+            {m['common.tryAgain']()}
+        </button>
     </div>
 );
 

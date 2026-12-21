@@ -3,6 +3,7 @@ import {
     getClassLinkConfig,
     getClassLinkTenant,
     getTranscriptIssuerConfig,
+    getTranscriptIssuersForProfile,
 } from '../src/helpers/classlink.config';
 import {
     ClassLinkTenantsValidator,
@@ -144,6 +145,23 @@ describe('ClassLink configuration', () => {
             expect(getClassLinkTenant(config, id)).toEqual(DEFAULT_CLASSLINK_TENANT);
     });
 
+    it('keeps entries without accountContinuity, and confines a bad value to its district', () => {
+        expect(getClassLinkConfig()?.accountContinuity.tenants).toEqual({});
+        env.CLASSLINK_TENANTS = JSON.stringify({
+            ...validTenants,
+            typo: { ...validTenants['tenant-test'], accountContinuity: { personalEmail: 'yes' } },
+        });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const config = getClassLinkConfig();
+        expect(config?.tenants['tenant-test']).toEqual(validTenants['tenant-test']);
+        expect(config?.accountContinuity.tenants).toEqual({ typo: { personalEmail: 'off' } });
+        expect(warn).toHaveBeenCalledWith('classlink.continuity.invalid_district', {
+            tenantId: 'typo',
+        });
+        for (const id of ['toString', '__proto__'])
+            expect(Object.hasOwn(config!.accountContinuity.tenants, id)).toBe(false);
+    });
+
     it('disables ClassLink when CLASSLINK_TENANTS is present but invalid', () => {
         env.CLASSLINK_TENANTS = '{not json';
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -222,6 +240,37 @@ describe('ClassLink configuration', () => {
             });
             getTranscriptIssuerConfig();
             expect(warn).not.toHaveBeenCalled();
+        });
+
+        it('finds the issuers that send from a network profile with the states they serve', () => {
+            env.TRANSCRIPT_ISSUERS = JSON.stringify({
+                'example-records': { ...exampleRecordsIssuer, profileId: 'records-profile' },
+                default: {
+                    ...exampleRecordsIssuer,
+                    did: 'did:web:other.example',
+                    profileId: 'other-profile',
+                },
+            });
+            env.CLASSLINK_TENANTS = JSON.stringify({
+                'tenant-a': { ...validTenants['tenant-test'], transcriptIssuer: 'example-records' },
+                'tenant-b': {
+                    ...validTenants['tenant-test'],
+                    state: 'YY',
+                    transcriptIssuer: 'example-records',
+                },
+                'tenant-c': { ...validTenants['tenant-test'], state: 'ZZ' },
+            });
+            expect(getTranscriptIssuersForProfile('records-profile')).toEqual([
+                {
+                    issuer: expect.objectContaining({ key: 'example-records' }),
+                    states: ['XX', 'YY'],
+                },
+            ]);
+            expect(getTranscriptIssuersForProfile('other-profile')).toEqual([
+                { issuer: expect.objectContaining({ key: 'default' }), states: ['ZZ'] },
+            ]);
+            expect(getTranscriptIssuersForProfile('unknown-profile')).toEqual([]);
+            expect(getTranscriptIssuersForProfile('')).toEqual([]);
         });
 
         it('returns no default on invalid registry JSON', () => {

@@ -18,6 +18,7 @@ import type {
     EntryRecord,
     EntryVersion,
     HcpV1Store,
+    StoredCredentialLink,
     StoredEvent,
     StoredGrant,
     StoredOAuthClient,
@@ -30,17 +31,23 @@ export const HCP_V1_LABELS = [
     'HcpV1EntryRef',
     'HcpV1Grant',
     'HcpV1Event',
+    'HcpV1CredentialLink',
     'HcpV1OAuthClient',
     'HcpV1RefreshToken',
 ] as const;
 
-const SCHEMA_QUERIES = [
+/**
+ * The schema the store relies on. refFor's MERGE and the audit log are only safe once
+ * these uniqueness constraints exist, so no read or write runs before all of them do.
+ */
+export const HCP_V1_SCHEMA_QUERIES = [
     'CREATE CONSTRAINT hcp_v1_entry_id IF NOT EXISTS FOR (n:HcpV1ContextEntry) REQUIRE n.id IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_entry_version IF NOT EXISTS FOR (n:HcpV1EntryVersion) REQUIRE (n.entryId, n.version) IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_ref_entry IF NOT EXISTS FOR (n:HcpV1EntryRef) REQUIRE (n.grantId, n.entryId) IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_ref IF NOT EXISTS FOR (n:HcpV1EntryRef) REQUIRE (n.grantId, n.ref) IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_grant_id IF NOT EXISTS FOR (n:HcpV1Grant) REQUIRE n.grantId IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_event_id IF NOT EXISTS FOR (n:HcpV1Event) REQUIRE n.eventId IS UNIQUE',
+    'CREATE CONSTRAINT hcp_v1_credential_link IF NOT EXISTS FOR (n:HcpV1CredentialLink) REQUIRE (n.subjectDid, n.sourceKey) IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_oauth_client_id IF NOT EXISTS FOR (n:HcpV1OAuthClient) REQUIRE n.clientId IS UNIQUE',
     'CREATE CONSTRAINT hcp_v1_refresh_token_hash IF NOT EXISTS FOR (n:HcpV1RefreshToken) REQUIRE n.tokenHash IS UNIQUE',
     'CREATE INDEX hcp_v1_refresh_family IF NOT EXISTS FOR (n:HcpV1RefreshToken) ON (n.familyId)',
@@ -49,27 +56,42 @@ const SCHEMA_QUERIES = [
     'CREATE INDEX hcp_v1_version_subject IF NOT EXISTS FOR (n:HcpV1EntryVersion) ON (n.subjectDid)',
     'CREATE INDEX hcp_v1_grant_subject IF NOT EXISTS FOR (n:HcpV1Grant) ON (n.subjectDid, n.status)',
     'CREATE INDEX hcp_v1_event_subject IF NOT EXISTS FOR (n:HcpV1Event) ON (n.subjectDid, n.timestamp)',
-];
+] as const;
+
+const SCHEMA_ATTEMPTS = 5;
 
 let schemaReady: Promise<void> | undefined;
 
 /**
- * Idempotent; competing cold starts may race on DDL, which is tolerated.
- * TODO(before real users): create these in a migration, not lazily (README).
+ * Creates the v1 schema, once per process. The Docker entry runs it after the brain's other
+ * schema and its migration (so their DDL doesn't race), and every store read and write waits
+ * for it, so a Lambda, which has no boot step, creates it on its first request. It rejects
+ * if any statement fails and doesn't keep the failure: the next call tries again. A deadlock
+ * or other transient error retries the statement, and a peer that created the same rule
+ * first counts as done.
  */
-const ensureSchema = (): Promise<void> => {
+export const ensureHcpV1Schema = (): Promise<void> => {
     schemaReady ??= (async (): Promise<void> => {
         const session = neogma.driver.session();
         try {
-            for (const query of SCHEMA_QUERIES) {
-                try {
-                    await session.executeWrite(tx => tx.run(query));
-                } catch (error) {
-                    if (
-                        (error as { code?: string } | null)?.code !==
-                        'Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists'
-                    )
-                        throw error;
+            for (const query of HCP_V1_SCHEMA_QUERIES) {
+                for (let attempt = 1; ; attempt++) {
+                    try {
+                        await session.executeWrite(tx => tx.run(query));
+                        break;
+                    } catch (error) {
+                        const { code, retriable } = (error ?? {}) as {
+                            code?: string;
+                            retriable?: boolean;
+                        };
+                        if (code === 'Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists')
+                            break;
+                        const transient =
+                            retriable === true ||
+                            code === 'Neo.TransientError.Transaction.DeadlockDetected';
+                        if (!transient || attempt === SCHEMA_ATTEMPTS) throw error;
+                        await new Promise(resolve => setTimeout(resolve, 100 * attempt));
+                    }
                 }
             }
         } finally {
@@ -83,7 +105,7 @@ const ensureSchema = (): Promise<void> => {
 };
 
 const write = async <T>(fn: (tx: ManagedTransaction) => Promise<T>): Promise<T> => {
-    await ensureSchema();
+    await ensureHcpV1Schema();
     const session = neogma.driver.session();
     try {
         return await session.executeWrite(fn);
@@ -93,7 +115,7 @@ const write = async <T>(fn: (tx: ManagedTransaction) => Promise<T>): Promise<T> 
 };
 
 const read = async <T>(fn: (tx: ManagedTransaction) => Promise<T>): Promise<T> => {
-    await ensureSchema();
+    await ensureHcpV1Schema();
     const session = neogma.driver.session();
     try {
         return await session.executeRead(fn);
@@ -111,6 +133,24 @@ const str = (value: unknown): string => value as string;
 const strOrNull = (value: unknown): string | null => (value as string | undefined) ?? null;
 const num = (value: unknown): number =>
     typeof value === 'number' ? value : (value as { toNumber(): number }).toNumber();
+
+const linkProps = (l: StoredCredentialLink): Props => ({ ...l });
+
+const toLink = (p: Props): StoredCredentialLink => ({
+    subjectDid: str(p.subjectDid),
+    sourceKey: str(p.sourceKey),
+    state: str(p.state) as StoredCredentialLink['state'],
+    entryId: strOrNull(p.entryId),
+    sourceUris: Array.isArray(p.sourceUris)
+        ? p.sourceUris.map(String)
+        : p.sourceUri
+          ? [str(p.sourceUri)]
+          : [],
+    forgetUri: strOrNull(p.forgetUri),
+    profileId: str(p.profileId),
+    createdAt: str(p.createdAt),
+    updatedAt: str(p.updatedAt),
+});
 
 const headerProps = (h: EntryHeader): Props => ({
     id: h.id,
@@ -419,6 +459,46 @@ export const createNeo4jHcpV1Store = (): HcpV1Store => ({
         });
     },
 
+    async commitReissue(replacement, issued, predecessorId, at, superseded): Promise<boolean> {
+        return write(async tx => {
+            const locked = await tx.run(
+                `MATCH (g:HcpV1Grant {grantId: $predecessorId})
+                SET g._lock = coalesce(g._lock, 0) + 1
+                RETURN g.status AS status`,
+                { predecessorId }
+            );
+            if (locked.records[0]?.get('status') !== 'active') return false;
+            await tx.run(`CREATE (g:HcpV1Grant) SET g = $grant`, {
+                grant: grantProps(replacement),
+            });
+            await recordIn(tx, issued);
+            const source = replacement.source;
+            const active = await tx.run(
+                `MATCH (g:HcpV1Grant {subjectDid: $subjectDid, status: 'active'}) RETURN g`,
+                { subjectDid: replacement.subjectDid }
+            );
+            const earlier = active.records
+                .map(row => toGrant(props(row.get('g'))))
+                .filter(
+                    g =>
+                        g.grantId !== replacement.grantId &&
+                        g.client.id === replacement.client.id &&
+                        g.source.type === 'consentflow' &&
+                        source.type === 'consentflow' &&
+                        g.source.contractUri === source.contractUri
+                );
+            for (const g of earlier) {
+                await tx.run(
+                    `MATCH (g:HcpV1Grant {grantId: $grantId})
+                    SET g.status = 'revoked', g.statusChangedAt = $at`,
+                    { grantId: g.grantId, at }
+                );
+                await recordIn(tx, superseded(g));
+            }
+            return true;
+        });
+    },
+
     async appendEvent(event): Promise<void> {
         await write(tx => recordIn(tx, event));
     },
@@ -472,11 +552,51 @@ export const createNeo4jHcpV1Store = (): HcpV1Store => ({
                 'HcpV1ContextEntry',
                 'HcpV1Grant',
                 'HcpV1Event',
+                'HcpV1CredentialLink',
                 'HcpV1RefreshToken',
             ])
                 await tx.run(`MATCH (n:${label} {subjectDid: $subjectDid}) DETACH DELETE n`, {
                     subjectDid,
                 });
+        });
+    },
+
+    async getCredentialLink(subjectDid, sourceKey): Promise<StoredCredentialLink | null> {
+        const result = await read(tx =>
+            tx.run(
+                `MATCH (l:HcpV1CredentialLink {subjectDid: $subjectDid, sourceKey: $sourceKey}) RETURN l`,
+                { subjectDid, sourceKey }
+            )
+        );
+        const node = result.records[0]?.get('l');
+        return node ? toLink(props(node)) : null;
+    },
+
+    async listCredentialLinks(subjectDid): Promise<StoredCredentialLink[]> {
+        const result = await read(tx =>
+            tx.run(`MATCH (l:HcpV1CredentialLink {subjectDid: $subjectDid}) RETURN l`, {
+                subjectDid,
+            })
+        );
+        return result.records.map(r => toLink(props(r.get('l'))));
+    },
+
+    async putCredentialLink(link, expected): Promise<boolean> {
+        return write(tx => putLinkIn(tx, link, expected));
+    },
+
+    async insertEntryWithCredentialLink({ header, current }, event, link, expected) {
+        return write(async tx => {
+            // Link first: a lost compare-and-set stores nothing. A failure in any
+            // later statement rolls the whole transaction back, link included.
+            if (!(await putLinkIn(tx, link, expected))) return false;
+            await tx.run(
+                `CREATE (e:HcpV1ContextEntry) SET e = $header
+                CREATE (v:HcpV1EntryVersion) SET v = $version`,
+                { header: headerProps(header), version: versionProps(current) }
+            );
+            await recordIn(tx, event);
+            return true;
         });
     },
 
@@ -586,3 +706,43 @@ const toRefreshToken = (p: Props): StoredRefreshToken => ({
     replacedByHash: strOrNull(p.replacedByHash),
     revokedReason: strOrNull(p.revokedReason),
 });
+
+/**
+ * Compare-and-set of a credential link inside `tx`. `expected` null means create only
+ * if absent; otherwise update only when the stored entryId is `expected.entryId`.
+ */
+async function putLinkIn(
+    tx: ManagedTransaction,
+    link: StoredCredentialLink,
+    expected: { entryId: string | null } | null
+): Promise<boolean> {
+    if (expected === null) {
+        // MERGE under the unique constraint: of two racing creates, one writes.
+        const result = await tx.run(
+            `MERGE (l:HcpV1CredentialLink {subjectDid: $link.subjectDid, sourceKey: $link.sourceKey})
+            ON CREATE SET l = $link, l.created = true
+            WITH l, coalesce(l.created, false) AS created
+            REMOVE l.created
+            RETURN created`,
+            { link: linkProps(link) }
+        );
+        return Boolean(result.records[0]?.get('created'));
+    }
+    // Lock the link first, then check its entryId (as rotateRefreshToken does): a
+    // concurrent re-add waits on the lock and then sees the winner's entryId. Without
+    // the lock both could pass the check before either wrote.
+    const locked = await tx.run(
+        `MATCH (l:HcpV1CredentialLink {subjectDid: $subjectDid, sourceKey: $sourceKey})
+        SET l._lock = coalesce(l._lock, 0) + 1
+        RETURN l.entryId AS entryId`,
+        { subjectDid: link.subjectDid, sourceKey: link.sourceKey }
+    );
+    const row = locked.records[0];
+    if (!row || (row.get('entryId') ?? null) !== expected.entryId) return false;
+    await tx.run(
+        `MATCH (l:HcpV1CredentialLink {subjectDid: $link.subjectDid, sourceKey: $link.sourceKey})
+        SET l = $link`,
+        { link: linkProps(link) }
+    );
+    return true;
+}

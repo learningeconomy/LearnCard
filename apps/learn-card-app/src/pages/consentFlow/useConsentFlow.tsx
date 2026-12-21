@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import {
     useModal,
     useContract,
@@ -27,7 +27,7 @@ export const useConsentFlow = (
     app?: LaunchPadAppListItem,
     contractUri?: string
 ) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const { newModal, closeAllModals } = useModal({
         desktop: ModalTypes.Cancel,
         mobile: ModalTypes.Cancel,
@@ -71,7 +71,7 @@ export const useConsentFlow = (
                 consentedContract?.status === 'suspended')
         ) {
             closeAllModals();
-            history.push(`/consent-flow/review?uri=${encodeURIComponent(contract.uri)}`);
+            navigate(`/consent-flow/review?uri=${encodeURIComponent(contract.uri)}`);
             return;
         }
         if (contract?.needsGuardianConsent && !hasConsented) {
@@ -113,10 +113,11 @@ export const useConsentFlow = (
     ) => {
         try {
             setUpdatingTerms(true);
+            // LC-2462: only Privacy & data saves through here, and it never changes how
+            // long the consent lasts, so expiresAt is left out and the expiry stays.
             await updateTermsMutation({
                 terms,
                 oneTime: shareDuration.oneTimeShare,
-                expiresAt: shareDuration.customDuration,
                 beforeSubmit,
             });
         } finally {

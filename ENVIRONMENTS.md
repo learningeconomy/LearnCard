@@ -157,6 +157,16 @@ ship to `lca-backend` only.
 `fly.mcp.toml` (the MCP server) is deployed by the separate `deploy-ai-passport-mcp` job,
 not this backend job.
 
+## AI Passport MCP Staging (Fly) Deploys
+
+`fly.mcp.staging.toml` ships to the Fly app `mcp-learncard-staging` from the
+`deploy-ai-passport-mcp-staging` job. It is separate from the production MCP job. On a push to
+`main` it runs when the repo variable `MCP_STAGING_DEPLOY_ENABLED` is `true` and Nx marks
+`ai-passport-backend` affected, or when `deploy.yml` changed. Manual dispatch (target `staging`,
+`deploy-ai-passport-mcp`) works regardless. Environment `ai-passport-mcp-staging` holds
+`FLY_API_TOKEN` and the `MCP_*` vars. Names, reasons and the drift guard:
+[MCP-STAGING.md](./services/ai-passport-backend/MCP-STAGING.md#ci-deploy).
+
 ## Environment Variables
 
 For the shared Infisical workflow and generated `.env` files, see [environment-variables.md](./environment-variables.md).

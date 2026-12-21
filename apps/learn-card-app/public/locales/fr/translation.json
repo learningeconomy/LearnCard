@@ -1,4 +1,74 @@
 {
+    "apiTokenScopes": {
+        "referrer": "Intégration des orientations",
+        "referrerDescription": "Envoyez des orientations, consultez les demandes et lisez les résultats autorisés par le consentement.",
+        "contractDataRead": "Données du contrat (lecture)",
+        "contractDataReadDescription": "Lisez les résultats consentis ; ne permet pas de consulter les demandes.",
+        "custom": "Autorisations personnalisées",
+        "customDescription": "Saisissez uniquement les autorisations nécessaires à ce jeton, séparées par des espaces.",
+        "invalid": "Utilisez des autorisations valides au format ressource:action, séparées par des espaces."
+    },
+    "wagePresentation": {
+        "unitWithCurrency": "{{unit}} · {{currency}}",
+        "sourceLabel": "Source : {{source}}",
+        "sourceUnavailable": "Source indisponible.",
+        "sourceLink": "Données ou méthodologie",
+        "wageData": "Données salariales : {{year}}",
+        "areaLabel": "Zone : {{area}}",
+        "currencyLabel": "Devise : {{currency}}",
+        "personalPayDisclaimer": "Ces chiffres décrivent les salaires de cette profession et ne prédisent pas votre salaire. La rémunération varie selon le lieu, l’expérience et l’employeur.",
+        "occupationWages": "Salaires par profession",
+        "annualUnavailable": "Données sur les salaires annuels indisponibles.",
+        "hourlyUnavailable": "Données sur les salaires horaires indisponibles.",
+        "topPayLocations": "Lieux aux salaires les plus élevés",
+        "loadingLocations": "Recherche des lieux aux salaires les plus élevés…",
+        "locationPercentile90": "Salaires au 90e percentile",
+        "comparisonUnavailable": "Le pourcentage de comparaison avec le marché est indisponible.",
+        "annualScale": "Salaires annuels, en milliers",
+        "hourlyScale": "Salaires horaires",
+        "comparisonBelowP10": "Votre salaire est inférieur au salaire du 10e percentile indiqué pour {{occupation}}.",
+        "comparisonAboveP90": "Votre salaire est supérieur au salaire du 90e percentile indiqué pour {{occupation}}.",
+        "comparisonEstimate": "Votre salaire est estimé supérieur à {{percent}} % des salaires pour {{occupation}}.",
+        "comparisonCurrencyUnavailable": "La comparaison personnalisée est indisponible, car la devise des salaires publiés n’est pas vérifiée comme étant l’USD. Le salaire du profil est saisi en USD.",
+        "comparisonExactPercentile": "Votre salaire correspond au salaire publié au {{percentile}}e percentile pour {{occupation}}.",
+        "comparisonTiedPercentiles": "Votre salaire correspond aux salaires identiques publiés aux {{lower}}e–{{upper}}e percentiles pour {{occupation}}.",
+        "comparisonReportedGroup": "le groupe professionnel indiqué",
+        "comparisonWageGroup": "Métier sélectionné : {{occupation}}. Les salaires concernent {{group}}.",
+        "comparisonWageGroupUnknown": "Métier sélectionné : {{occupation}}. L’intitulé du groupe professionnel couvert par les salaires publiés est indisponible.",
+        "comparisonDescription": "Comparaison salariale pour {{occupation}}. Votre salaire : {{value}} {{unit}}. 10e percentile : {{lower}} ; médiane : {{median}} ; 90e percentile : {{upper}}, {{unit}}. {{comparison}} Devise des salaires de la profession : {{currency}}.",
+        "viewPercentiles": "Voir tous les percentiles",
+        "percentileValue": "{{percentile}} : {{value}} {{unit}}",
+        "chartStemDescription": "La hauteur des traits sépare les marqueurs ; elle ne représente pas une mesure.",
+        "percentile10": "10e percentile",
+        "percentile25": "25e percentile",
+        "percentileMedian": "Médiane",
+        "percentile75": "75e percentile",
+        "percentile90": "90e percentile",
+        "chartDescription": "Percentiles salariaux pour {{occupation}}, {{unit}}. Zone : {{area}}. Données salariales : {{year}}.",
+        "areaUnavailable": "Zone indisponible",
+        "yearUnavailable": "Année de référence indisponible",
+        "chartInconsistent": "Les percentiles publiés sont incohérents ; le graphique est indisponible.",
+        "chartEqual": "Les percentiles disponibles ont le même salaire ; les valeurs figurent ci-dessous.",
+        "chartInsufficient": "Les valeurs percentiles sont insuffisantes pour tracer un graphique.",
+        "medianHelp": "À propos du salaire médian",
+        "middle80Label": "80 % centraux des salaires",
+        "rangeWithUnit": "De {{lower}} à {{upper}} {{unit}}",
+        "medianAnnual": "Salaire annuel médian",
+        "medianHourly": "Salaire horaire médian",
+        "perYear": "par an",
+        "perHour": "par heure",
+        "medianDefinition": "Au moins la moitié des travailleurs gagne un salaire inférieur ou égal à la médiane, et au moins la moitié gagne un salaire supérieur ou égal.",
+        "middle80": "80 % centraux des salaires : de {{lower}} à {{upper}} {{unit}}",
+        "percentiles": "Du 10e au 90e percentile",
+        "rangeDefinition": "Les valeurs inférieure et supérieure représentent les salaires indiqués aux 10e et 90e percentiles pour cette profession.",
+        "currencyUnavailable": "Devise indisponible.",
+        "unavailable": "Informations salariales indisponibles.",
+        "medianUnavailable": "Salaire médian indisponible.",
+        "rangeUnavailable": "Intervalle des 80 % centraux indisponible.",
+        "amountWithUnit": "{{value}} {{unit}}",
+        "sectionTitle": "Salaires : {{occupation}}",
+        "compactTitle": "Fourchette salariale"
+    },
     "referralOutcomes": {
         "add": "Ajouter un résultat",
         "count": "Résultats sélectionnés : {{count}}",
@@ -22,20 +92,103 @@
     },
     "classlinkPersonalEmail": {
         "title": "Ajoutez une adresse e-mail personnelle",
-        "body": "Pour conserver votre compte après votre départ de l’école.",
         "email": "Adresse e-mail personnelle",
         "code": "Code à 6 chiffres",
         "send": "Envoyer le code",
         "sending": "Envoi en cours…",
-        "verify": "Vérifier",
-        "verifying": "Vérification en cours…",
+        "verifying": "Vérification…",
         "skip": "Pas maintenant",
-        "success": "Adresse e-mail personnelle ajoutée.",
-        "schoolError": "Utilisez une adresse personnelle, pas celle de votre école",
-        "conflictError": "Cette adresse e-mail est déjà utilisée par un autre compte.",
-        "codeError": "Code incorrect ou expiré. Veuillez réessayer.",
-        "limitError": "Trop de codes demandés. Veuillez réessayer plus tard.",
-        "error": "Une erreur est survenue. Veuillez réessayer."
+        "success": "Adresse ajoutée",
+        "codeError": "Ce code n’a pas fonctionné. Consultez votre dernier e-mail ou demandez-en un nouveau.",
+        "limitError": "Trop de tentatives. Attendez environ 10 minutes, puis réessayez.",
+        "error": "Une erreur est survenue. Réessayez.",
+        "checkEmail": "Consultez vos e-mails",
+        "sentTo": "Nous avons envoyé un code à {{email}}.",
+        "changeEmail": "Utiliser une autre adresse",
+        "resend": "Renvoyer le code",
+        "resendIn": "Renvoyer dans {{seconds}} s"
+    },
+    "classlinkKeepAccount": {
+        "title": "Conservez votre compte après l’école",
+        "body": "Ajoutez une adresse e-mail personnelle pour vous connecter. Elle continuera de fonctionner après l’école.",
+        "storedNote": "Vous vous connecterez avec cette adresse. Vous pouvez la modifier à tout moment.",
+        "notNow": "Pas maintenant",
+        "notAllowed": "Vous ne pouvez pas ajouter d’adresse e-mail personnelle pour le moment.",
+        "emailRejected": "Utilisez une adresse personnelle où vous recevez vos e-mails, pas celle de votre école.",
+        "sharedEmail": "Cette adresse est déjà utilisée par un autre compte. Essayez-en une autre.",
+        "methodTitle": "Encore une étape",
+        "methodBody": "Ajoutez une clé d’accès pour vous connecter sur un nouvel appareil.",
+        "addPasskey": "Ajouter une clé d’accès",
+        "addPhrase": "Enregistrer une phrase de récupération",
+        "doneTitle": "Tout est prêt",
+        "doneBody": "Connectez-vous avec {{email}} à tout moment. Sur un nouvel appareil, vous saisirez aussi votre code PIN. D’autres appareils peuvent vous demander de vous reconnecter.",
+        "remove": "Supprimer",
+        "removeConfirm": "Ne plus vous connecter avec {{email}} ? Vous vous connecterez avec votre connexion scolaire, et d’autres appareils peuvent vous demander de vous reconnecter.",
+        "removeAction": "Ne plus l’utiliser",
+        "removing": "Suppression…",
+        "sectionTitle": "Votre compte",
+        "banner": {
+            "title": "Conservez votre compte après l’école",
+            "emailBody": "Ajoutez une adresse e-mail personnelle pour vous connecter après l’école.",
+            "action": "Ajouter un e-mail",
+            "snoozeAria": "Me le rappeler plus tard",
+            "pinBody": "Créez un code PIN pour vous connecter sur un nouvel appareil.",
+            "pinAction": "Créer un code PIN",
+            "pinLockedBody": "Votre code PIN est verrouillé. Choisissez-en un nouveau pour vous connecter sur un nouvel appareil.",
+            "confirmPinBody": "Saisissez votre code PIN pour finir de configurer votre adresse de connexion.",
+            "confirmPinAction": "Saisir le code PIN",
+            "confirmEmailBody": "Confirmez votre adresse de connexion pour finaliser sa configuration."
+        },
+        "reason": {
+            "disabled": "L’ajout d’une adresse e-mail personnelle n’est pas encore disponible.",
+            "districtOff": "Votre école n’a pas activé les adresses e-mail personnelles.",
+            "studentsExcluded": "Votre école ne permet pas aux élèves d’ajouter une adresse e-mail personnelle.",
+            "statusUnknown": "Nous n’avons pas pu vérifier votre compte. Réessayez plus tard.",
+            "belowMinimumAge": "Vous n’avez pas encore l’âge requis pour ajouter une adresse e-mail personnelle.",
+            "ageUnknown": "Votre école doit vérifier votre âge avant que vous puissiez ajouter une adresse e-mail personnelle.",
+            "approvalRequired": "Un parent ou tuteur doit d’abord donner son accord."
+        },
+        "pinTitle": "Créez un code PIN",
+        "pinBody": "Vous saisirez ce code PIN quand vous vous connecterez sur un nouvel appareil.",
+        "doneBodyMethod": "Connectez-vous avec {{email}} à tout moment. Sur un nouvel appareil, vous utiliserez aussi votre méthode de récupération. D’autres appareils peuvent vous demander de vous reconnecter.",
+        "doneBodyNoEmail": "Sur un nouvel appareil, connectez-vous, puis saisissez votre code PIN. D’autres appareils peuvent vous demander de vous reconnecter.",
+        "doneBodyMethodNoEmail": "Sur un nouvel appareil, connectez-vous, puis utilisez votre méthode de récupération. D’autres appareils peuvent vous demander de vous reconnecter.",
+        "done": "Terminé",
+        "celebrateBody": "Vous pouvez maintenant vous connecter avec votre adresse e-mail personnelle.",
+        "titleTranscript": "Conservez votre relevé de notes après votre diplôme",
+        "titleLogin": "Conservez votre compte",
+        "saved": "Enregistré",
+        "methodBodyPhrase": "Enregistrez une phrase de récupération pour vous connecter sur un nouvel appareil.",
+        "rowLabel": "Adresse de connexion",
+        "rowAdd": "Ajouter",
+        "rowDifferent": "Utiliser une autre adresse",
+        "removeCancel": "Annuler",
+        "blockedOk": "OK",
+        "addBirthDate": "Ajouter la date de naissance",
+        "rowNeedsBirthDate": "Nécessite votre date de naissance",
+        "confirmPinTitle": "Saisissez votre code PIN",
+        "confirmPinBody": "Saisissez votre code PIN pour terminer. Si vous l’oubliez, nous écrirons à {{email}}.",
+        "confirmPinNewInstead": "Vous l’avez oublié ? Choisissez un nouveau code PIN",
+        "confirmRetypeEmail": "Saisissez votre adresse de connexion pour confirmer",
+        "confirmRetypeEmailMismatch": "Ce n’est pas votre adresse de connexion.",
+        "confirmPinThrottled": "Trop d’essais. Réessayez plus tard.",
+        "pinMismatch": "Ce code PIN ne correspond pas. Réessayez.",
+        "samePinRejected": "Choisissez un nouveau code PIN pour terminer.",
+        "finishOnSignInEmail": "Pour terminer, connectez-vous avec {{email}} sur cet appareil.",
+        "rowSchoolAlsoWorks": "L’adresse scolaire fonctionne aussi",
+        "finishing": "Finalisation…",
+        "cannotRemovePlaceholder": "C’est avec cette adresse que vous vous connectez. Vous pouvez passer à une autre adresse.",
+        "finishRowTitle": "Finalisez votre adresse de connexion",
+        "confirmPinBodyRetype": "Saisissez votre code PIN pour terminer.",
+        "newPinBody": "Choisissez un nouveau code PIN pour terminer. Si vous l’oubliez, nous écrirons à {{email}}.",
+        "useCurrentPin": "Utiliser mon code PIN actuel",
+        "finishFailed": "Votre adresse de connexion a été modifiée, mais nous n’avons pas pu terminer votre connexion sur cet appareil. Réessayez.",
+        "signOut": "Se déconnecter",
+        "confirmEmailTitle": "Confirmez votre adresse de connexion",
+        "confirmEmailBody": "Saisissez l’adresse avec laquelle vous vous connectez pour finaliser sa configuration.",
+        "confirmEmailAction": "Confirmer",
+        "recentSignInRequired": "Pour votre sécurité, reconnectez-vous avant de modifier votre adresse e-mail de connexion.",
+        "signInAgain": "Se reconnecter"
     },
     "transcriptOptIn": {
         "title": "Obtenez votre relevé de notes de {{state}}",
@@ -54,6 +207,8 @@
         "requestingFrom": "Demande en cours auprès des registres scolaires de {{state}}…",
         "takingAWhile": "Cela peut prendre un certain temps. Nous vous préviendrons dès qu'il sera là.",
         "addedToAccount": "Ajouté à votre compte",
+        "arrived": "Arrivé",
+        "addingToPassport": "Votre relevé de notes est arrivé. Ajout à votre Passeport en cours…",
         "updated": "Mis à jour le {{date}}",
         "viewTranscript": "Voir le Relevé",
         "arrivedTitle": "Votre relevé de notes est arrivé",
@@ -64,7 +219,19 @@
         "checkManually": "Il vous attend peut-être déjà dans vos notifications. Ouvrez-le là-bas pour l'ajouter à votre compte, ou vérifiez à nouveau.",
         "checkAgain": "Vérifier à Nouveau",
         "openNotifications": "Ouvrir les Notifications",
-        "autoAcceptFailed": "Nous n'avons pas pu ajouter votre relevé de notes automatiquement. Vous pouvez l'accepter ici."
+        "autoAcceptFailed": "Nous n'avons pas pu ajouter votre relevé de notes automatiquement. Vous pouvez l'accepter ici.",
+        "requestAgain": "Demander à Nouveau",
+        "unconfirmed": {
+            "title": "Nous n'avons pas pu confirmer votre relevé de notes",
+            "body": "Nous avons reçu un document de votre école, mais nous n'avons pas pu le confirmer. Contactez votre école ou réessayez.",
+            "banner": "Nous n'avons pas pu confirmer le document de votre école"
+        },
+        "retrying": "Nous récupérons votre relevé de notes auprès de votre école. Nous vous préviendrons.",
+        "addedToPassportToast": "Votre relevé de notes a été ajouté à votre Passeport.",
+        "checking": "Vérification…",
+        "notHereYet": "Pas encore arrivé. Nous continuons à surveiller.",
+        "checkFailed": "Nous n'avons pas pu vérifier pour le moment. Réessayez dans un instant.",
+        "staleRequestAgain": "Toujours rien après une journée ? Votre école ne l'a peut-être pas encore envoyé. Vous pouvez le demander à nouveau."
     },
     "consentUpdate": {
         "summary": {
@@ -355,6 +522,7 @@
     },
     "clrTranscript": {
         "credits": {
+            "sectionTitle": "Crédits",
             "earnedNotSuppliedAria": "Crédits obtenus non renseignés",
             "earnedNotSupplied": "Obtenus —",
             "earnedQuantity": "{{value}} obtenus",
@@ -509,6 +677,49 @@
         "enterDisplayName": "Saisissez au moins un nom d’affichage.",
         "webhookUrl": "URL du webhook"
     },
+    "recognitionConnect": {
+        "heading": "Connecter Recognition",
+        "primaryProfileRequired": "Utilisez votre profil LearnCard principal pour continuer.",
+        "switchToPrimaryProfile": "Passer au profil principal",
+        "switchingProfile": "Changement de profil…",
+        "switchProfileError": "Impossible de changer de profil. Réessayez.",
+        "profileRequired": "Configurez votre profil LearnCard avant de connecter une application de chat.",
+        "personalTitle": "Vous envoyez le badge",
+        "personalDescription": "{{app}} peut préparer des badges depuis votre compte LearnCard personnel. Vous vérifiez et confirmez chaque envoi dans LearnCard.",
+        "personalAllow": "Connecter les badges personnels",
+        "personalChatDescription": "Connectez {{app}} pour envoyer des badges personnels depuis votre compte LearnCard. Vous confirmerez chaque envoi dans le chat. LearnCard configurera une autorité de signature si nécessaire.",
+        "personalTemplatesOptIn": "Autoriser cette application à concevoir, enregistrer et retrouver mes modèles de badges personnels.",
+        "personalChatAllow": "Connecter l’envoi de badges",
+        "loadMoreOrganizations": "Afficher plus d’organisations",
+        "loadMoreBadges": "Afficher plus de badges",
+        "description": "{{app}} peut préparer des nominations pour le badge que vous choisissez. Une personne examine et approuve chaque nomination avant que son destinataire puisse accepter le badge.",
+        "sessionAwardHeading": "Gagnez un badge dans le chat",
+        "sessionAwardDescription": "{{app}} peut vous proposer le badge « {{badge}} » de {{organization}} si vous remplissez les critères. Vous décidez de l’accepter ou non.",
+        "allowSessionAward": "Autoriser les propositions de badges",
+        "sessionDesignHeading": "Gagnez de nouveaux badges dans le chat",
+        "sessionDesignChatApp": "Application de chat",
+        "sessionDesignIssuer": "Émetteur des badges",
+        "sessionDesignDescription": "L’application de chat peut créer des badges de cet émetteur et vous les proposer lorsque vous démontrez une compétence dans le chat. Elle envoie à LearnCard un court résumé de ce que vous avez démontré. LearnCard conserve ce résumé avec la proposition de badge. Vous choisissez les badges que vous souhaitez accepter.",
+        "sessionDesignWeeklyLimit": "Votre limite hebdomadaire de propositions de badges",
+        "allowSessionDesign": "Autoriser la création et les propositions de badges",
+        "allowNominations": "Autoriser la préparation de nominations",
+        "invalidRequest": "Ce lien de connexion est invalide ou a expiré. Recommencez depuis votre application de chat.",
+        "loading": "Chargement de la demande de connexion…",
+        "loadError": "Impossible de charger cette demande. Réessayez ou lancez une nouvelle demande depuis votre application de chat.",
+        "organization": "Organisation",
+        "chooseOrganization": "Choisissez une organisation",
+        "noOrganizations": "Aucune organisation n’est disponible pour ce compte.",
+        "badge": "Badge de reconnaissance",
+        "chooseBadge": "Choisissez un badge",
+        "loadingBadges": "Chargement des badges…",
+        "badgesError": "Impossible de charger les badges de cette organisation. Réessayez.",
+        "noBadges": "Cette organisation n’a aucun badge publié disponible pour Recognition.",
+        "decisionError": "Impossible de terminer la connexion. Réessayez ou lancez une nouvelle demande depuis votre application de chat.",
+        "allow": "Autoriser",
+        "deny": "Ne pas autoriser",
+        "connecting": "Connexion…",
+        "returning": "Retour…"
+    },
     "common": {
         "tryAgain": "Réessayer",
         "share": "Partager",
@@ -625,7 +836,8 @@
             "pathways": "Parcours"
         },
         "settings": "Paramètres",
-        "closeMenu": "Fermer le menu"
+        "closeMenu": "Fermer le menu",
+        "openMenu": "Ouvrir le menu"
     },
     "myAssistant": {
         "schedules": {
@@ -1232,6 +1444,7 @@
             "noCredentialsEarned": "Aucun justificatif obtenu pour l'instant",
             "keepExploring": "Continuez à explorer {{appName}} ! Les justificatifs que vous obtenez apparaîtront ici."
         },
+        "aiDisabledLocked": "Les fonctionnalités d’IA sont désactivées pour ce compte et ne peuvent pas être activées.",
         "aiDisabledMinor": "Les fonctionnalités IA ne sont pas disponibles pour les utilisateurs de moins de 18 ans.",
         "aiDisabledPrivacy": "Les fonctionnalités IA sont actuellement désactivées. Vous pouvez les activer dans Confidentialité et données depuis votre profil.",
         "actions": {
@@ -1485,11 +1698,15 @@
     },
     "login": {
         "classlink": {
+            "signingIn": "Connexion avec ClassLink en cours…",
+            "signingInWaiting": "Encore un instant, la connexion est en cours…",
+            "signingInLongWait": "Cela prend un peu plus de temps que d’habitude. Merci de votre patience !",
             "cancelled": "La connexion avec ClassLink a été annulée.",
             "expired": "Ce lien de connexion a expiré. Veuillez réessayer.",
             "failed": "Nous n'avons pas pu vous connecter avec ClassLink. Veuillez réessayer.",
             "timedOut": "La connexion avec ClassLink a pris trop de temps. Veuillez réessayer.",
-            "unavailable": "La connexion scolaire est temporairement indisponible. Veuillez réessayer dans quelques minutes."
+            "unavailable": "La connexion scolaire est temporairement indisponible. Veuillez réessayer dans quelques minutes.",
+            "personalEmailHint": "Vous avez quitté votre école ? Connectez-vous avec votre adresse e-mail personnelle."
         },
         "welcome": {
             "heading": "Bienvenue sur {{brand}}",
@@ -1975,6 +2192,7 @@
             "deleteForever": "Supprimer pour toujours",
             "loading": "Chargement...",
             "deleting": "Suppression du compte...",
+            "cleanupPending": "La suppression de votre compte est incomplète. Réessayez pour la terminer.",
             "recentLoginRequired": "Une connexion récente est requise !",
             "reauthenticateHere": "Réauthentifiez-vous ici",
             "fallbackPhrase": "SUPPRIMER"
@@ -2370,6 +2588,7 @@
         "aiLearningData": "Données d'apprentissage IA",
         "privacyData": {
             "shareData": "Partagez vos données {{brand}}",
+            "hcpReconnect": "{{app}} ne peut pas encore utiliser {{categories}}. Reconnectez-vous à {{app}} pour l'ajouter.",
             "cannotRead": "Cette application ne peut lire aucun justificatif de votre {{brand}}.",
             "liveSyncDescription": "L'activation de la <0>synchronisation en direct</0> partagera automatiquement tous les justificatifs au fur et à mesure que vous les recevez. Si elle est désactivée, vous pouvez partager de façon sélective des catégories et des justificatifs spécifiques du portefeuille à tout moment",
             "sharePersonalData": "Partagez vos données personnelles",
@@ -2384,6 +2603,8 @@
             "notRequesting": "ne demande à lire ni à écrire quoi que ce soit dans votre {{brand}}",
             "viewPersonal": "voir votre {{fields}}",
             "viewCredentials": "<0>voir et accéder aux justificatifs</0> que vous choisissez de partager",
+            "viewHcp": "voir vos informations : {{categories}}",
+            "suggestHcp": "suggérer des ajouts à vos informations : {{categories}}",
             "sendCredentials": "vous envoyer des justificatifs",
             "developerPrivacyPolicy": "Politique de confidentialité du développeur"
         },
@@ -2424,6 +2645,11 @@
             "pinResetRequired": {
                 "title": "Définissez un nouveau PIN de récupération",
                 "body": "Votre ancien PIN de récupération ne peut plus être utilisé depuis la récupération de votre compte. Définissez un nouveau PIN à 6 chiffres pour rétablir la récupération automatique."
+            },
+            "pinLocked": {
+                "title": "Votre code PIN est bloqué",
+                "body": "Il a été mal saisi trop de fois. Définissez un nouveau code PIN pour qu’il vous permette de nouveau de revenir.",
+                "action": "Définir un nouveau code PIN"
             },
             "useInstead": "Utiliser mon code PIN de récupération",
             "incorrect": "PIN incorrect. Il vous reste {{attempts}} tentatives.",
@@ -2702,12 +2928,15 @@
             "lostSchoolLogin": "Je n’ai plus accès à mon adresse scolaire ou à ma connexion",
             "title": "Restaurer votre compte",
             "emailDescription": "Saisissez l’adresse personnelle de récupération vérifiée auparavant.",
+            "emailDescriptionSchool": "Saisissez l’e-mail de récupération que vous avez ajouté.",
             "recoveryEmailLabel": "Adresse de récupération",
             "recoveryEmailPlaceholder": "vous@exemple.com",
             "sendCode": "Envoyer le code de récupération",
             "sendingCode": "Envoi du code...",
             "checkEmail": "Consultez vos e-mails",
             "codeDescription": "Saisissez le code à 6 chiffres envoyé à votre adresse de récupération.",
+            "noCodeHint": "Pas de code ? Nous ne pouvons l’envoyer que si cette adresse est l’adresse de récupération d’un compte doté d’une méthode de récupération, comme une clé d’accès, une phrase de récupération ou un code PIN. Vérifiez aussi vos courriers indésirables.",
+            "noCodeHintSchool": "Rien reçu ? Vérifiez vos courriers indésirables. Comptes scolaires : si aucun code n’arrive, demandez de l’aide à votre école.",
             "codeLabel": "Code de récupération",
             "verifyCode": "Vérifier le code",
             "chooseMethod": "Vérifier votre compte",
@@ -2722,7 +2951,8 @@
             "tooManyAttempts": "Trop de tentatives incorrectes. Réessayez plus tard.",
             "invalidCode": "Ce code est incorrect ou a expiré. Demandez un nouveau code et réessayez.",
             "invalidRecoveryMethod": "Cette méthode n’a pas permis de vérifier votre compte. Essayez-en une autre.",
-            "successDescriptionKept": "Votre compte est associé à votre nouvel identifiant. Vos autres appareils et méthodes de récupération fonctionnent toujours."
+            "successDescriptionKept": "Votre compte est associé à votre nouvel identifiant. Vos autres appareils et méthodes de récupération fonctionnent toujours.",
+            "signInInsteadSchool": "Vous avez ajouté une adresse personnelle ? Connectez-vous simplement avec elle."
         },
         "cancel": {
             "invalidLink": {
@@ -2772,7 +3002,12 @@
         "addAnotherMethod": "Ajouter une autre méthode",
         "fullyProtected": "Votre compte est entièrement protégé.",
         "added": "Ajouté",
+        "setupReason": {
+            "noWayBackIn": "Ajoutez un moyen de vous reconnecter pour accéder à votre compte sur un nouvel appareil.",
+            "sharedContact": "Votre e-mail scolaire est désormais aussi utilisé par un autre compte, nous ne pouvons donc plus y envoyer de codes. Ajoutez une clé d’accès ou une phrase de récupération pour garder l’accès."
+        },
         "escrowHold": {
+            "sharedSchoolContact": "Votre e-mail scolaire est aussi utilisé par un autre compte, nous ne pouvons donc pas y envoyer de code. Connectez-vous avec votre PIN, votre clé d’accès ou votre phrase de récupération.",
             "title": "Était-ce vous ?",
             "body": "Quelqu'un a commencé à récupérer votre compte {{timeAgo}}.",
             "finishesIn": "La récupération se terminera {{when}}, sauf si vous l'arrêtez.",
@@ -2897,6 +3132,86 @@
             "codeShared": "Si vous utilisez aussi {{sender}} avec ce compte, votre code peut provenir de {{sender}} au lieu de {{brand}}.",
             "updatesShared": "Si vous utilisez aussi {{sender}} avec ce compte, certains e-mails concernant cette demande peuvent provenir de {{sender}} au lieu de {{brand}}."
         }
+    },
+    "recognition": {
+        "personalSend": {
+            "sendEmail": "Envoyer le badge par e-mail",
+            "emailDisclosure": "LearnCard signe le badge en votre nom. Si aucun service de signature n’est configuré, l’envoi de ce badge établit le service de LearnCard comme service par défaut. Les personnes qui ont déjà un compte peuvent accepter le badge dans leur boîte de réception. Les autres reçoivent un lien par e-mail.",
+            "emailPending": "L’envoi de l’e-mail a été demandé. Le destinataire peut l’ouvrir pour voir les prochaines étapes dans LearnCard.",
+            "emailLimit": "Vous avez atteint votre limite quotidienne d’envoi de badges par e-mail. Lancez un nouvel envoi après la réinitialisation de la limite.",
+            "emailRetry": "Nous n’avons pas pu confirmer l’envoi de cet e-mail. Vous pouvez réessayer d’envoyer le même badge en toute sécurité.",
+            "signingUnavailable": "Votre compte a besoin d’une autorité de signature principale pour envoyer ce badge par e-mail.",
+            "title": "Vérifiez votre badge",
+            "fromYou": "Vous envoyez le badge",
+            "issuer": "Vous figurerez comme émetteur du badge.",
+            "recipient": "Envoyer à",
+            "badge": "Badge à envoyer",
+            "send": "Envoyer le badge",
+            "sending": "Envoi du badge…",
+            "loading": "Préparation de votre badge…",
+            "sent": "Badge envoyé. Le destinataire peut l’accepter dans LearnCard.",
+            "unknown": "Nous n’avons pas pu confirmer l’envoi du badge. Consultez votre activité dans LearnCard avant d’en envoyer un autre.",
+            "unavailable": "Cette proposition de badge est indisponible. Connectez-vous au compte LearnCard associé à la conversation, puis ouvrez une nouvelle proposition.",
+            "error": "Nous n’avons pas pu lancer l’envoi. Rouvrez la proposition dans LearnCard pour réessayer."
+        },
+        "approvalSettings": {
+            "selectionLimit": "Retirez une sélection pour en choisir une autre.",
+            "sessionSelectionLimit": "Désélectionnez votre choix actuel pour en faire un autre.",
+            "criteria": "Critères",
+            "recipientName": "{{name}} (@{{profileId}})",
+            "pageTitle": "Reconnaissance",
+            "title": "Paramètres d’approbation des nominations planifiées",
+            "sessionTitle": "Paramètres des badges en conversation",
+            "appliesToNew": "Les modifications s’appliquent aux nouvelles nominations planifiées.",
+            "appliesToSession": "Ces paramètres s’appliquent aux prochaines nominations issues de cette connexion de discussion.",
+            "open": "Ouvrir la page des paramètres",
+            "requireHuman": "Exiger une approbation humaine",
+            "automaticExplanation": "Choisissez les badges et les personnes admissibles à l’approbation automatique. Les autres nominations sont soumises à examen. Les destinataires décident s’ils souhaitent réclamer leur badge.",
+            "templates": "Modèles de badges",
+            "untitled": "Badge sans nom",
+            "removeTemplate": "Modèle indisponible (retirez-le pour enregistrer)",
+            "removeRecipient": "@{{profileId}} (retirez ce destinataire pour enregistrer)",
+            "publishTemplate": "Publiez un modèle de badge pour le rendre disponible ici.",
+            "recipients": "Destinataires admissibles",
+            "openFridayReview": "Ouvrez un lot de nominations planifiées dans LearnCard pour choisir les destinataires admissibles.",
+            "openSessionReview": "Ouvrez une nomination de cette session dans LearnCard pour confirmer le destinataire.",
+            "chooseNewRecipients": "Choisissez de nouveaux destinataires dans un lot de nominations planifiées.",
+            "chooseSessionRecipient": "Choisissez le destinataire de la nomination de la session.",
+            "weeklyLimit": "Nombre maximal de badges par semaine",
+            "weeklyLimitHint": "Saisissez un nombre de 1 à {{limit}}.",
+            "saving": "Enregistrement…",
+            "save": "Enregistrer les paramètres",
+            "saved": "Les paramètres d’approbation des nominations planifiées ont été enregistrés.",
+            "reloadOutcome": "Nous n’avons pas pu confirmer les paramètres actuels. Rechargez-les et vérifiez vos choix avant d’enregistrer.",
+            "reload": "Recharger les paramètres",
+            "loading": "Chargement des paramètres d’approbation des nominations planifiées…",
+            "loadError": "Impossible de charger les paramètres d’approbation.",
+            "retry": "Réessayer",
+            "unavailableFromReview": "Les paramètres d’approbation ne sont pas disponibles depuis cet examen.",
+            "unavailableAccount": "Les paramètres d’approbation ne sont pas disponibles pour ce compte.",
+            "loadMore": "Charger plus de modèles de badges",
+            "loadingMore": "Chargement des modèles de badges…",
+            "catalogError": "Impossible de charger d’autres modèles de badges. Réessayez.",
+            "reviewBadge": "Confirmer les détails du badge {{badge}}",
+            "reviewRecipient": "Confirmer l’identité de @{{profileId}}",
+            "confirmed": "Confirmé pour cet enregistrement",
+            "newTemplateReview": "Confirmez les détails du badge avant d’enregistrer.",
+            "changedTemplateReview": "L’approbation automatique utilise la version du badge déjà confirmée jusqu’à ce que vous confirmiez ces détails.",
+            "newRecipientReview": "Confirmez le destinataire avant d’enregistrer.",
+            "changedRecipientReview": "Confirmez le destinataire actuel avant d’utiliser ce compte pour l’approbation automatique.",
+            "recipientNeedsBatch": "Ouvrez un lot de nominations planifiées pour confirmer le destinataire actuel."
+        },
+        "approvedAutomatically": "Approuvée automatiquement",
+        "automaticApprovals": "Nominations planifiées de badges approuvées automatiquement",
+        "backToNotifications": "Retour aux notifications",
+        "claimBadge": "Récupérer le badge",
+        "claimError": "Impossible d’ouvrir la demande de badge. Réessayez.",
+        "claimReady": "Votre badge est prêt",
+        "claimUnavailable": "Vous ne pouvez pas récupérer ce badge.",
+        "openingClaim": "Ouverture de la demande de badge…",
+        "reviewNomination": "Examiner la nomination",
+        "reviewPending": "Une nomination de badge est prête pour validation",
+        "viewApprovals": "Voir les approbations"
     },
     "alerts": {
         "announcement": "Annonce",
@@ -3902,6 +4217,7 @@
             "deleteCredentialError": "Erreur lors de la suppression de l'accréditation : impossible de localiser l'ID d'enregistrement.",
             "shareLinkCopied": "Lien de partage copié dans le presse-papiers",
             "shareLinkCopyFailed": "Impossible de copier le lien de partage",
+            "clrEndorsementsUnavailable": "Votre lien fonctionne, mais les recommandations des réalisations incluses n’ont pas pu être ajoutées.",
             "shareLinkGenerationFailed": "Nous n’avons pas pu créer de lien de partage. Réessayez.",
             "templateIdCopied": "ID de modèle copié dans le presse-papiers",
             "templateIdCopyFailed": "Impossible de copier l'ID de modèle",
@@ -4036,21 +4352,15 @@
         "findingCareerData": "Recherche de données de carrière...",
         "careerDataNotFound": "Nous n'avons pas encore trouvé de données de carrière pour ce titre.",
         "addTitleForCareerData": "Ajoutez un titre professionnel pour voir les données de carrière ici.",
-        "averageSalaries": "Salaires moyens",
         "chooseRole": "Choisir un rôle",
         "findingSalaryData": "Recherche de données salariales...",
         "salaryDataNotFound": "Nous n'avons pas encore trouvé de données salariales pour ce titre.",
         "average": "moyenne",
         "range": "Fourchette : {{min}} - {{max}}",
-        "aboutCount": "Environ {{count}} {{title}} dans le monde",
         "career": "Carrière",
         "yourMarketComparison": "Votre comparaison de marché",
         "findingMarketData": "Recherche de données de marché...",
         "addSalaryToCompare": "Ajoutez votre salaire pour voir comment vous vous comparez au marché.",
-        "makeMoreThan": "Il semble que vous gagnez plus que {{percent}}% des autres {{title}} sur le marché.",
-        "marketLow": "MINIMUM DU MARCHÉ",
-        "marketAvg": "MOYENNE DU MARCHÉ",
-        "marketHigh": "MAXIMUM DU MARCHÉ",
         "salaryComparisonAria": "Comparaison salariale pour {{title}}. Votre salaire est {{salary}}. La fourchette du marché est de {{low}} à {{high}}, avec une moyenne de {{avg}}. Vous êtes au-dessus de {{percent}}% des autres {{titlePlural}} sur le marché.",
         "qualitativeFactors": "Facteurs qualitatifs",
         "findingQualitativeData": "Recherche de données qualitatives...",
@@ -4080,7 +4390,6 @@
         "moreRoles": "Plus de rôles",
         "noAdditionalRoles": "Aucun rôle supplémentaire disponible pour le moment.",
         "loadingMoreRoles": "Chargement d'autres rôles...",
-        "salaryNotAvailable": "Salaire non disponible",
         "letsGo": "C'est parti !",
         "askAboutSkills": "Posez des questions sur vos compétences...",
         "exploreYourInsights": "Explorez vos Insights",
@@ -4237,6 +4546,19 @@
             "topicSelectionQuestion": "Sur quoi aimeriez-vous apprendre ?"
         },
         "checkingActiveSession": "Vérification des sessions...",
+        "skillCheck": {
+            "awaitingReview": "Vous avez réussi. Votre badge est en attente de validation.",
+            "notificationHint": "Vous recevrez une notification LearnCard quand il sera prêt.",
+            "numericAnswer": "Saisissez un nombre",
+            "checking": "Vérification de la disponibilité…",
+            "loadError": "Impossible de charger la vérification de la compétence.",
+            "send": "Envoyer pour validation du badge",
+            "sending": "Vérification de votre réponse…",
+            "sharing": "Si votre réponse démontre la compétence, la personne chargée de valider le badge recevra le résultat.",
+            "submitError": "Impossible d’envoyer votre réponse. Réessayez.",
+            "title": "Vérification facultative de la compétence",
+            "tryAgain": "Relisez votre réponse et réessayez."
+        },
         "finish": "Terminer",
         "finishSession": "Terminer la session",
         "hasCompleted": "a terminé avec succès",
@@ -4305,6 +4627,8 @@
     },
     "base": {
         "inAppMessages": {
+            "skip": "Passer",
+            "tourProgress": "{{current}} sur {{total}}",
             "next": "Suivant",
             "previous": "Précédent",
             "done": "Terminé",
@@ -4614,6 +4938,26 @@
         }
     },
     "endorsement": {
+        "child": {
+            "title": "Recommandations",
+            "count": "Recommandations : {{count}}",
+            "wholeRecordTitle": "Recommandations pour l’ensemble du dossier d’apprentissage",
+            "requested": "<0>{{name}}</0> vous a demandé de recommander un seul élément de son dossier d’apprentissage.",
+            "partOf": "Fait partie de {{title}}",
+            "issuedBy": "Délivré par {{issuer}}",
+            "supportingEvidence": "Justificatifs",
+            "unavailable": "Vous ne pouvez pas demander de recommandation pour cet élément.",
+            "view": "Voir la recommandation",
+            "entryActions": "Actions pour la recommandation de {{name}}",
+            "show": "Afficher la recommandation",
+            "hide": "Masquer la recommandation",
+            "delete": "Supprimer la recommandation…",
+            "confirmDelete": "Supprimer la recommandation de {{name}} ?",
+            "unknownEndorser": "Auteur de la recommandation inconnu",
+            "saveFailed": "Impossible de mettre à jour cette recommandation. Réessayez.",
+            "publishFailed": "Recommandation acceptée. Impossible de confirmer sa visibilité dans les liens. Vérifiez la visibilité depuis l’élément.",
+            "loadFailed": "Impossible de charger les recommandations. Réessayez."
+        },
         "optional": "Facultatif",
         "button": {
             "request": "Demander une recommandation"
@@ -4675,10 +5019,12 @@
         "request": {
             "header": {
                 "title": "Demande de recommandation",
-                "text": "Envoyez une demande à quelqu'un qui peut se porter garant de votre {{categoryType}}, <0>{{title}}</0>."
+                "text": "Envoyez une demande à quelqu'un qui peut se porter garant de votre {{categoryType}}, <0>{{title}}</0>.",
+                "childText": "Envoyez une demande à quelqu’un qui peut attester de <0>{{title}}</0>."
             },
             "options": {
                 "howToSend": "Comment souhaitez-vous l'envoyer ?",
+                "childDisclosure": "Ce lien partage cette attestation et le titre de son dossier d’apprentissage, mais pas le reste du dossier.",
                 "copyLink": "Copier le lien",
                 "generating": "Génération...",
                 "getCode": "Obtenir le code",
@@ -4749,6 +5095,7 @@
             "confirm": "Oui, supprimer"
         },
         "viewRequest": {
+            "dismiss": "Ignorer",
             "ok": "OK",
             "errorOpening": "Nous n’avons pas pu ouvrir cette attestation. Veuillez réessayer."
         }
@@ -8679,7 +9026,7 @@
                     "contractSelectedTitle": "Contrat Sélectionné",
                     "copyUriButton": "Copier l'URI",
                     "copiedButton": "Copié !",
-                    "saveContractWarning": "Important : Enregistrez cette URI de Contrat — vous en aurez besoin pour envoyer des certificats plus tard.",
+                    "saveContractWarning": "Enregistrez cette URI de contrat pour demander le consentement de vos utilisateurs.",
                     "continueButton": "Continuer"
                 },
                 "redirectHandlerStep": {
@@ -8712,7 +9059,7 @@
                     "statusWarning": "Aucun jeton API trouvé",
                     "statusReadyHint": "Prêt à l'emploi",
                     "statusSelectHint": "Sélectionnez un jeton à utiliser dans votre code",
-                    "statusWarningHint": "Créez-en un pour continuer",
+                    "statusWarningHint": "Vous pouvez créer un jeton plus tard.",
                     "tokenNameLabel": "Nom du Jeton",
                     "tokenNamePlaceholder": "ex., Serveur de Production",
                     "permissionsLabel": "Autorisations",
@@ -8741,8 +9088,8 @@
                     "createdFromGuide": "Créé à partir du guide de connexion de site Web"
                 },
                 "sendCredentialsStep": {
-                    "title": "Créer des modèles de credentials",
-                    "description": "Créez des modèles de credentials que vous émettrez aux utilisateurs qui se connectent à votre application. Les modèles sont enregistrés et réutilisables pour plusieurs émissions.",
+                    "title": "Modèles de certificats (facultatif)",
+                    "description": "Aucun modèle n’est nécessaire pour demander des certificats existants. Pour en émettre, créez un modèle réutilisable maintenant ou plus tard dans l’onglet Modèles du tableau de bord.",
                     "step2Title": "Envoyer les Certificats par API",
                     "step2Desc": "Utilisez la méthode <0>send</0> pour émettre des certificats aux utilisateurs connectés à votre application :",
                     "step2Info": "Ce que cela fait : Émet le certificat de votre modèle vers l'utilisateur et l'écrit dans votre contrat de flux de consentement — tout en un seul appel.",
@@ -8771,20 +9118,20 @@
                     "didDesc": "L'identifiant décentralisé (DID) de l'utilisateur. Utilisez-le pour lui envoyer des certificats.",
                     "vpDesc": "Un VP JWT contenant un certificat délégué. Cela prouve que l'utilisateur a autorisé votre application à agir en son nom pour ce contrat.",
                     "exampleCallback": "Exemple d'URL de rappel que votre serveur recevra :",
-                    "step3Title": "Tester la Livraison de Certificats",
-                    "step3Desc": "Après avoir reçu le rappel, exécutez la commande send depuis votre backend pour émettre un certificat :",
+                    "step3Title": "Tester la livraison de certificats (facultatif)",
+                    "step3Desc": "Si votre contrat autorise l’émission, utilisez un modèle enregistré et le DID du destinataire reçu lors du rappel pour tester la livraison :",
                     "step3Verify": "Vérifier : Le destinataire devrait voir le certificat dans son portefeuille LearnCard. Vérifiez l'onglet Connexions du tableau de bord pour confirmer la livraison.",
                     "backButton": "Retour",
                     "continueButton": "Continuer vers la Mise en Ligne"
                 },
                 "goLive": {
                     "title": "Prêt à Connecter !",
-                    "description": "Vous avez configuré tout le nécessaire pour le partage de données basé sur le consentement. Activez votre intégration pour commencer à connecter avec les utilisateurs.",
-                    "completedItems0": "Contrat de flux de consentement créé",
-                    "completedItems1": "Gestionnaire de redirection configuré",
-                    "completedItems2": "Accès API configuré",
-                    "completedItems3": "Modèles de certificats créés",
-                    "completedItems4": "Intégration du flux de consentement testée"
+                    "description": "Activez votre intégration pour ouvrir le tableau de bord. Vous pourrez y ajouter des modèles de certificats à tout moment.",
+                    "completedItems0": "Contrat de consentement sélectionné",
+                    "completedItems1": "Instructions de redirection consultées",
+                    "completedItems2": "Instructions de configuration de l’API consultées",
+                    "completedItems3": "Modèles de certificats enregistrés",
+                    "completedItems4": "Instructions de test consultées"
                 },
                 "noIntegration": "Veuillez sélectionner une intégration dans le menu déroulant de l'en-tête pour continuer."
             },
@@ -8911,7 +9258,239 @@
             "courseCatalog": {
                 "noIntegration": "Veuillez sélectionner une intégration dans le menu déroulant pour continuer."
             },
+            "referrals": {
+                "participants": {
+                    "title": "Qui participe",
+                    "ownerRequired": "Passez au profil de l’organisation partenaire pour configurer l’orientation. Utilisez votre profil personnel pour tester le parcours.",
+                    "managedReferrerHint": "Choisissez un organisme géré directement par votre compte.",
+                    "createReferrer": "Créer un organisme orienteur",
+                    "createReferrerHint": "Un organisme sera créé dans l’environnement actuel et ajouté à ce brouillon.",
+                    "createAndAddReferrer": "Créer et ajouter l’organisme",
+                    "creatingReferrer": "Création de l’organisme…",
+                    "createReferrerFailed": "Impossible de créer l’organisme. Vérifiez que l’identifiant du profil est disponible, puis réessayez.",
+                    "lock": "La liste des destinataires est verrouillée dès le premier consentement, même si la personne le retire par la suite."
+                },
+                "sharing": {
+                    "title": "Ce qui est partagé"
+                },
+                "launch": {
+                    "title": "Mise en service",
+                    "integrationGuide": "Guide d’intégration des orientations"
+                },
+                "preview": {
+                    "title": "Aperçu pour la personne orientée",
+                    "hint": "Les exemples se mettent à jour pendant la configuration.",
+                    "invite": "Invitation",
+                    "consent": "Consentement",
+                    "outcome": "Résultat",
+                    "partnerPlaceholder": "Organisme partenaire",
+                    "referrerPlaceholder": "Organisme orienteur",
+                    "outcomePlaceholder": "Justificatif de résultat",
+                    "outcomeDescription": "Cet exemple montre le type de justificatif qu’une personne peut recevoir après une orientation et qui pourrait le lui délivrer.",
+                    "issuerPlaceholder": "Émetteur du résultat"
+                },
+                "form": {
+                    "intro": "Configurez une orientation et prévisualisez ce que la personne verra à chaque étape.",
+                    "steps": "Étapes de configuration de l’orientation",
+                    "participantsHint": "Choisissez qui gère l’orientation et qui peut envoyer des invitations.",
+                    "sharingHint": "Choisissez les données à demander et qui émet le résultat.",
+                    "programName": "Nom du programme",
+                    "search": "Recherchez ou saisissez un identifiant de profil",
+                    "searching": "Recherche de profils…",
+                    "partner": "Organisme partenaire",
+                    "partnerHint": "Le partenaire est propriétaire du contrat de consentement.",
+                    "useMyProfile": "Utiliser mon profil",
+                    "referrers": "Organismes orienteurs",
+                    "referrersHint": "Les organismes orienteurs envoient des invitations et peuvent recevoir les données autorisées.",
+                    "referrer": "Organisme orienteur {{number}}",
+                    "removeReferrer": "Retirer l’organisme orienteur {{number}}",
+                    "addReferrer": "Ajouter un organisme orienteur",
+                    "personalData": "Données personnelles",
+                    "profileData": "Champs de profil supplémentaires",
+                    "required": "Obligatoire",
+                    "requiredField": "Rendre le champ {{field}} obligatoire",
+                    "fields": {
+                        "name": "Nom complet",
+                        "email": "Adresse e-mail",
+                        "phone": "Numéro de téléphone",
+                        "birthDate": "Date de naissance",
+                        "country": "Pays de résidence",
+                        "avatar": "Photo de profil"
+                    },
+                    "outcomeCategory": "Catégorie du résultat",
+                    "chooseCategory": "Choisissez une catégorie",
+                    "outcomeIssuer": "Émetteur du résultat",
+                    "partnerDefault": "Utiliser le partenaire par défaut",
+                    "outcomeRequired": "Rendre cette catégorie de résultat obligatoire",
+                    "outcomeLock": "Si vous changez l’émetteur du résultat après le consentement, les personnes devront peut-être donner leur accord à nouveau.",
+                    "delivery": "Options de transmission",
+                    "readable": "Activer la transmission lisible",
+                    "selectedFields": "Sélection : {{count}}",
+                    "webhookEnv": "Variable d’environnement du webhook",
+                    "webhookEnvReplacesUrl": "La saisie d’une variable d’environnement remplace l’URL du webhook importée.",
+                    "incomplete": "Vérifiez les organismes, le résultat et les options de transmission avant de continuer.",
+                    "invalidParticipants": "Saisissez un nom de programme et des identifiants de profil valides pour le partenaire et chaque organisme orienteur. Utilisez un profil distinct pour chaque organisme.",
+                    "import": "Importer une configuration",
+                    "importing": "Importation de la configuration…",
+                    "importError": "Choisissez un fichier YAML ou JSON contenant un seul programme d’orientation compatible.",
+                    "hidePreview": "Masquer l’aperçu"
+                },
+                "live": {
+                    "intro": "Vérifiez votre configuration en préproduction avant d’inviter des personnes.",
+                    "local": "En local",
+                    "staging": "Préproduction",
+                    "production": "En production",
+                    "review": "Examiner la configuration",
+                    "checkHint": "Vérifiez le contrat, le service de signature et la transmission pour cet environnement.",
+                    "checkSetup": "Vérifier la configuration",
+                    "checking": "Vérification de la configuration…",
+                    "download": "Télécharger le fichier YAML",
+                    "apply": "Appliquer dans {{environment}}",
+                    "applying": "Application de la configuration…",
+                    "planCreate": "Cette configuration créera un contrat d’orientation.",
+                    "planUpdate": "Cette configuration mettra à jour le contrat d’orientation existant.",
+                    "planFrozen": "La liste des destinataires est verrouillée. Utilisez un nouveau nom de programme pour configurer d’autres destinataires.",
+                    "planUnchanged": "Le contrat d’orientation existant correspond à cette configuration.",
+                    "reconsent": "Je comprends que {{count}} personnes devront donner leur consentement à nouveau.",
+                    "productionReview": "Avant d’appliquer la configuration ici, testez-la en préproduction.",
+                    "checklist": "Liste de vérification",
+                    "contract": "Contrat créé",
+                    "signing": "Signature des résultats",
+                    "readable": "Transmission lisible",
+                    "webhook": "Webhook vérifié",
+                    "testers": "Accès de test activé",
+                    "ready": "Prêt",
+                    "pending": "En attente",
+                    "optional": "Facultatif",
+                    "sendWebhookTest": "Envoyer un événement de test",
+                    "sendTestReferral": "M’envoyer une orientation de test",
+                    "sendingTest": "Envoi du test…",
+                    "testSent": "Invitation de test envoyée. Passez à votre profil personnel et ouvrez Confidentialité et données pour la consulter.",
+                    "handoff": "URI du contrat",
+                    "cliSetup": "Configuration et transmission via la CLI",
+                    "wrongOwner": "Passez au profil du partenaire avant de vérifier cette configuration.",
+                    "environmentMismatch": "Le réseau actif ne correspond pas à cet environnement. Passez au réseau correspondant avant de vérifier ou de modifier la configuration.",
+                    "unmanagedReferrer": "Ajoutez les organismes orienteurs manquants comme organismes gérés par votre compte. Suivez le guide de configuration de la CLI.",
+                    "invalidFields": "Certains champs demandés ne sont pas configurés dans cet environnement.",
+                    "webhookFailed": "L’événement de test n’a pas pu être transmis. Vérifiez le webhook et réessayez.",
+                    "testFailed": "L’invitation de test n’a pas pu être envoyée. Vérifiez les profils de préproduction et réessayez.",
+                    "checkFailed": "La configuration n’a pas abouti. Vérifiez-la et réessayez."
+                },
+                "locks": {
+                    "afterConsent": "Se verrouille dès que la première personne accepte.",
+                    "locked": "Verrouillé après le premier consentement, même si la personne le retire par la suite.",
+                    "reconsentHint": "Une modification des informations demandées ou des résultats peut nécessiter un nouveau consentement. Vérifiez les personnes concernées avant de l’appliquer.",
+                    "newProgram": "Les destinataires ou l’émetteur du résultat sont verrouillés. Créez un autre programme pour les modifier."
+                },
+                "readiness": {
+                    "enableTesters": "Comment activer les comptes de test",
+                    "unchecked": "À vérifier",
+                    "testers": "Tests activés pour ce compte",
+                    "enableReadable": "Activer la livraison lisible",
+                    "enablingReadable": "Activation de la livraison lisible…",
+                    "delegation": "J’autorise LearnCard à transmettre les résultats lisibles au nom de ces organismes orienteurs.",
+                    "readableFailed": "Impossible d’activer la livraison lisible. Vérifiez les organismes orienteurs puis réessayez.",
+                    "readableMismatch": "Le réglage actuel de livraison lisible diffère de ce brouillon. Vérifiez les organismes orienteurs avant de continuer.",
+                    "readableLocked": "La livraison lisible doit être activée avant le premier consentement.",
+                    "replaceRecipient": "La configuration de livraison d’un ou de plusieurs destinataires nécessite un autre profil destinataire.",
+                    "enableSigning": "Configurer la signature des résultats",
+                    "enablingSigning": "Configuration de la signature…",
+                    "signingFailed": "Impossible de configurer la signature. Vérifiez que vous gérez le profil de l’émetteur puis réessayez.",
+                    "enableWebhook": "Activer la livraison par webhook",
+                    "webhookHint": "Indiquez l’URL HTTPS de chaque destinataire dans la fiche d’intégration. La variable d’environnement sert à la configuration en ligne de commande.",
+                    "webhookRequired": "Configurez un webhook par organisme orienteur pour vérifier tout le parcours."
+                },
+                "selfTest": {
+                    "title": "Tester avec votre propre compte",
+                    "intro": "Envoyez et acceptez une invitation, puis partagez un résultat en préproduction. Vérifiez ensuite que chaque destinataire configuré a reçu l’événement correspondant.",
+                    "unavailable": "Vérifiez d’abord le contrat, la signature, l’accès aux tests et la livraison demandée en préproduction.",
+                    "lockWarning": "L’acceptation de ce test compte comme un premier consentement et verrouille les destinataires et l’émetteur du résultat du contrat de préproduction.",
+                    "loadTemplates": "Choisir un justificatif de test",
+                    "loadingTemplates": "Chargement des justificatifs…",
+                    "template": "Justificatif de test",
+                    "chooseTemplate": "Sélectionnez un modèle publié",
+                    "noTemplates": "Créez un modèle publié de la catégorie du résultat sous le profil de l’émetteur, puis vérifiez à nouveau.",
+                    "accept": "Invitation envoyée. Passez à votre profil personnel, ouvrez Confidentialité et données, acceptez l’orientation puis revenez ici.",
+                    "confirmOutcome": "L’émission n’a pas encore été confirmée. Choisissez Vérifier la progression pour vérifier le même résultat. Pour recommencer, ouvrez la connexion de cette orientation depuis votre profil personnel dans Confidentialité et données → Applications & services connectés. Choisissez Révoquer l'accès, puis Oui, révoquer l'accès. Revenez ici et choisissez Effacer la progression.",
+                    "share": "Dans votre profil personnel, ouvrez Alertes et choisissez Réclamer sur le résultat proposé. Dans Confidentialité et données → Applications & services connectés, ouvrez cette orientation et choisissez Modifier les autorisations pour partager le résultat. Revenez au profil du partenaire pour vérifier la progression.",
+                    "setupChanged": "Le contrat vérifié ou un destinataire a changé. Vérifiez de nouveau la configuration. Révoquez la connexion de test dans votre profil personnel avant de relancer un test.",
+                    "rollout": "Dans l’environnement de test LaunchDarkly, activez les orientations pour le profil du partenaire et votre profil de test personnel.",
+                    "webhooksRequired": "Configurez et vérifiez un webhook pour chaque organisation prescriptrice avant de lancer le test complet.",
+                    "returnToPartner": "Revenez au profil du partenaire pour vérifier la progression du test.",
+                    "openAlerts": "Ouvrir les alertes",
+                    "waitWebhook": "Le résultat a été partagé. En attente d’un accusé de réception des destinataires configurés.",
+                    "complete": "Test terminé. Votre profil personnel a accepté l’invitation et partagé le résultat.",
+                    "ended": "Ce test n’est plus actif. Effacez sa progression pour lancer un nouveau test.",
+                    "openPrivacy": "Ouvrir Confidentialité et données",
+                    "checkProgress": "Vérifier la progression",
+                    "reset": "Effacer la progression",
+                    "existingConsent": "Votre profil personnel a déjà un consentement actif pour ce contrat. Retirez-le dans Confidentialité et données pour lancer un nouveau test.",
+                    "templateUnavailable": "Le modèle sélectionné est indisponible. Choisissez un modèle publié par l’émetteur du résultat.",
+                    "signerUnavailable": "La signature de l’émetteur est indisponible. Vérifiez sa configuration avant de continuer.",
+                    "failed": "Impossible de confirmer cette étape. Vérifiez la configuration de préproduction et réessayez.",
+                    "webhookFailed": "Un destinataire n’a pas confirmé la réception du résultat. Vérifiez le webhook de l’intégration et l’historique des livraisons.",
+                    "webhooksVerified": "Les webhooks de tous les organismes orienteurs ont confirmé ce résultat."
+                },
+                "promotion": {
+                    "unverified": "La vérification a expiré ou la configuration de préproduction a changé. Rouvrez la vérification de production depuis la préproduction.",
+                    "preparing": "Vérification du test…",
+                    "enabled": "Activée",
+                    "disabled": "Désactivée",
+                    "promote": "Passer en production",
+                    "stagingHint": "Terminez le test en préproduction avec un webhook par organisme orienteur pour ouvrir la vérification de production.",
+                    "reviewProduction": "Examiner les changements de production",
+                    "linkedDraft": "Ce brouillon a été chargé depuis un lien. Vérifiez les organisations qui orientent les participants et celle qui délivre le résultat avant la mise en production.",
+                    "productionHint": "Comparez la configuration de préproduction au contrat de production. Connectez-vous au profil partenaire de production pour la vérifier et l’appliquer. Configurez les accès et les URL de réception séparément en production.",
+                    "setting": "Paramètre",
+                    "proposed": "Proposition de préproduction",
+                    "none": "Aucun",
+                    "permissions": "Autorisations demandées",
+                    "startStaging": "Pour créer ce contrat en production, terminez le test en préproduction et ouvrez la vérification depuis cet environnement."
+                },
+                "handoff": {
+                    "connectionDetails": "Détails de connexion",
+                    "title": "Transmission de l’intégration",
+                    "recipient": "Organisation à l’origine de l’orientation",
+                    "network": "Réseau",
+                    "customNetwork": "Réseau personnalisé",
+                    "generate": "Créer le dossier de transmission",
+                    "generating": "Création du dossier de transmission…",
+                    "once": "Enregistrez ces identifiants dans votre gestionnaire de secrets avant de fermer cette carte.",
+                    "token": "Jeton d’API",
+                    "webhookSecret": "Secret de signature du webhook",
+                    "webhookExisting": "Cette intégration dispose déjà d’un secret de signature. Utilisez votre copie enregistrée ou renouvelez-le.",
+                    "webhookPaused": "Les événements du contrat sont en pause. Réactivez leur envoi au destinataire actuel.",
+                    "webhookReceiver": "Afficher l’adresse du destinataire",
+                    "enableWebhook": "Réactiver le webhook",
+                    "enablingWebhook": "Réactivation du webhook…",
+                    "enableWebhookFailed": "Impossible de réactiver le webhook. Vérifiez ses paramètres actuels avant de réessayer.",
+                    "webhookMissing": "Configurez le webhook de l’organisation pour inclure un secret de signature.",
+                    "webhookFailed": "Le jeton d’API est prêt. Vérifiez la configuration du webhook avant de réessayer.",
+                    "retryWebhook": "Réessayer la configuration du webhook",
+                    "rotate": "Renouveler le secret du webhook",
+                    "rotating": "Renouvellement du secret du webhook…",
+                    "rotateConfirm": "Je mettrai à jour le système destinataire sous 24 heures, avant l’expiration de l’ancien secret.",
+                    "rotationFailed": "Impossible de confirmer le renouvellement. Vérifiez le webhook avant de réessayer.",
+                    "createFailed": "Impossible de créer le dossier de transmission. Vérifiez le contrat et l’organisation sélectionnée, puis réessayez.",
+                    "cleanupFailed": "Impossible de confirmer la révocation du jeton d’API. Révoquez cette autorisation avant de réessayer.",
+                    "copy": "Copier le dossier de transmission",
+                    "copying": "Copie du dossier de transmission…",
+                    "copied": "Dossier de transmission copié.",
+                    "copyFailed": "Impossible de copier le dossier de transmission. Vous pouvez le télécharger.",
+                    "download": "Télécharger le dossier de transmission",
+                    "dismiss": "Fermer le dossier de transmission",
+                    "checkingWebhook": "Vérification du webhook…",
+                    "webhookUrl": "URL du webhook (facultatif)",
+                    "webhookUrlHint": "Utilisez l’adresse HTTPS du destinataire sur ce réseau. Les URL de webhook existantes sont conservées.",
+                    "webhookUrlInvalid": "Saisissez une URL de webhook HTTPS valide, sans identifiants ni fragment."
+                }
+            },
             "useCases": {
+                "referrals": {
+                    "title": "Orientations",
+                    "subtitle": "Configurer une orientation",
+                    "description": "Reliez un organisme orienteur à un partenaire, puis testez le consentement et les résultats en préproduction."
+                },
                 "issueCredentials": {
                     "title": "Émettre des credentials",
                     "subtitle": "Donner des badges aux utilisateurs",
@@ -10362,6 +10941,8 @@
         "preview": "Aperçu",
         "preparing": "Préparation de l’aperçu…",
         "previewTitle": "Vérifiez avant de publier",
+        "endorsementsUnavailable": "Certaines recommandations n’ont pas pu être ajoutées aux éléments. Vous pouvez quand même publier le lien sans elles.",
+        "retryingEndorsements": "Ajout des recommandations…",
         "previewHint": "Voici exactement ce que verra le destinataire. Rien n’est encore publié.",
         "previewHeading": "Aperçu du destinataire",
         "edit": "Modifier",
@@ -10611,6 +11192,7 @@
         "signatureUnconfirmed": "La signature n’a pas pu être confirmée",
         "credentialExpired": "Expiré",
         "notYetValid": "Pas encore valide",
+        "validFromDate": "Valide à partir du {{date}}",
         "recordsExpired": "Relevés expirés : {{count}}",
         "recordsNotYetValid": "Relevés pas encore valides : {{count}}",
         "revoked": "Révoqué",
@@ -10648,7 +11230,13 @@
         "publisherDetails": "Détails de l’organisme de publication",
         "includedRecordAttention": "Des relevés inclus nécessitent une attention particulière",
         "signatureCheckFailedExplanation": "La signature de ce relevé n’a pas pu être validée. Celle de l’organisme de publication est vérifiée séparément.",
-        "verificationIncompleteExplanation": "Cette vérification n’a pas pu aboutir. Vérifiez votre connexion et réessayez."
+        "verificationIncompleteExplanation": "Cette vérification n’a pas pu aboutir. Vérifiez votre connexion et réessayez.",
+        "fallback": {
+            "untitled": "Dossier d'apprentissage",
+            "issuedBy": "Délivré par {{issuer}}",
+            "notice": "Nous n'avons pas pu afficher ce dossier en entier, voici donc un résumé. Tout son contenu reste enregistré.",
+            "records": "Dossiers de cette attestation"
+        }
     },
     "schoolConnect": {
         "signInFirst": "Connectez-vous, puis reconnectez votre école.",
@@ -10717,6 +11305,113 @@
         "loadingTitle": "Préparation de votre demande",
         "loadingDescription": "Vérification des informations que vous pouvez partager.",
         "returnToApp": "Revenir à l’application"
+    },
+    "myInfo": {
+        "progress": "{{filled}}/8 domaines remplis",
+        "progressHint": "Ajoutez 2 éléments à un domaine pour le remplir.",
+        "progressLabel": "{{filled}} domaines remplis sur 8",
+        "hub": {
+            "summary": "{{count}} éléments enregistrés dans {{areas}} domaines",
+            "summaryOneArea": "{{count}} éléments enregistrés dans 1 domaine",
+            "summaryOne": "1 élément enregistré dans 1 domaine",
+            "suggestionsWaiting": "{{count}} suggestions vous attendent",
+            "suggestionsWaitingOne": "1 suggestion vous attend",
+            "review": "Voir mes infos"
+        },
+        "suggestionsTitle": "Propositions",
+        "suggestionsCount": "{{count}} nouvelles",
+        "suggestedFor": "{{app}} a suggéré ceci pour {{area}}",
+        "seenBy": "Visible par {{apps}}",
+        "seenByNone": "Non partagé",
+        "addPlaceholder": "Dites-lui quelque chose de vrai sur vous",
+        "add": "Ajouter",
+        "addLabel": "Ajouter à {{area}}",
+        "private": "Privé",
+        "privateStatus": "Désactivé pour toutes les apps jusqu’à ce que vous l’activiez",
+        "chipAdded": "Ajouté",
+        "chipAddedLabel": "{{text}}, déjà ajouté",
+        "chipPrefilled": "Ajouté au champ. Appuyez sur Ajouter pour l’enregistrer.",
+        "duplicate": "Ceci figure déjà dans {{area}}.",
+        "saved": "Enregistré dans vos infos",
+        "count": "{{count}} éléments",
+        "countOne": "1 élément",
+        "countFilled": "{{count}} éléments, rempli",
+        "area": {
+            "howITalk": {
+                "title": "Comment j’aime échanger",
+                "subtitle": "Style, format et langue"
+            },
+            "goalsLimits": {
+                "title": "Objectifs et limites",
+                "subtitle": "Ce que je vise et mon temps"
+            },
+            "howILearn": {
+                "title": "Comment j’apprends",
+                "subtitle": "Ce que je maîtrise, mon rythme et mes préférences"
+            },
+            "myWork": {
+                "title": "Mon travail",
+                "subtitle": "Poste, outils et façon de travailler"
+            },
+            "whatICareAbout": {
+                "title": "Ce qui compte pour moi",
+                "subtitle": "Valeurs et limites de contenu"
+            },
+            "mySchedule": {
+                "title": "Mon emploi du temps",
+                "subtitle": "Disponibilités et règles d’agenda"
+            },
+            "whereIAm": {
+                "title": "Où je suis",
+                "subtitle": "Lieux et limites de déplacement"
+            },
+            "accessWellbeing": {
+                "title": "Accessibilité et bien-être",
+                "subtitle": "Besoins d’accessibilité — privés par défaut"
+            }
+        },
+        "chip": {
+            "howITalk": {
+                "1": "Des réponses courtes et faciles à parcourir",
+                "2": "Des exemples avant la théorie",
+                "3": "Ma langue maternelle est…"
+            },
+            "goalsLimits": {
+                "1": "Cette année, je veux…",
+                "2": "J’ai environ 20 minutes par jour",
+                "3": "Ma priorité en ce moment est…"
+            },
+            "howILearn": {
+                "1": "J’apprends mieux en pratiquant",
+                "2": "Je débute en…",
+                "3": "Je connais déjà…"
+            },
+            "myWork": {
+                "1": "Je travaille comme…",
+                "2": "J’utilise Slack et Google Docs tous les jours",
+                "3": "Mon équipe est…"
+            },
+            "whatICareAbout": {
+                "1": "Merci d’éviter…",
+                "2": "J’accorde beaucoup d’importance à…",
+                "3": "Ne suggère jamais…"
+            },
+            "mySchedule": {
+                "1": "Je suis généralement libre…",
+                "2": "Ne planifie rien avant…",
+                "3": "Mon fuseau horaire est…"
+            },
+            "whereIAm": {
+                "1": "J’habite à…",
+                "2": "Je vais souvent à …",
+                "3": "Garde les suggestions près de…"
+            },
+            "accessWellbeing": {
+                "1": "Un texte plus grand m’aide",
+                "2": "J’utilise un lecteur d’écran",
+                "3": "Donne-moi plus de temps pour…"
+            }
+        }
     },
     "hcp": {
         "title": "Applis qui peuvent voir vos infos",
@@ -10788,7 +11483,10 @@
             "emptyTitle": "Aucune activité",
             "emptyBody": "Quand vous ou une appli utilisez vos infos, cela apparaît ici.",
             "appSuggested": "{{app}} a suggéré une info pour {{categories}}",
-            "youAccepted": "Vous avez accepté une suggestion pour {{categories}}"
+            "youAccepted": "Vous avez accepté une suggestion pour {{categories}}",
+            "youAddedFromCredential": "Vous avez ajouté une info d'un justificatif à {{categories}}",
+            "credentialRevoked": "Une info d'un justificatif révoqué a été retirée de vos {{categories}}",
+            "credentialDeleted": "Vous avez supprimé un justificatif, son info a donc été retirée de vos {{categories}}"
         },
         "access": {
             "title": "Vos informations",
@@ -10817,15 +11515,12 @@
             "badBody": "Demandez un nouveau lien à l'appli et réessayez.",
             "unverified": "N'autorisez que les applis en qui vous avez confiance. LearnCard ne peut pas confirmer qui a créé ce lien.",
             "offeredBy": "Proposé par le compte LearnCard de {{owner}}.",
-            "appIdLabel": "ID de l'app",
-            "scopesLabel": "Accès demandé",
             "oauthPurpose": "Utiliser vos infos dans {{app}}",
-            "clientHostLabel": "Site de l'app",
             "nameLabel": "Se présente comme",
+            "clientHostLabel": "Site de l'app",
             "redirectHostLabel": "Vous renvoie vers",
             "localhostWarning": "Cette app s'exécute sur cet appareil. Autorisez-la seulement si vous avez lancé cette connexion vous-même.",
-            "ongoingOptIn": "Garder l'accès jusqu'à ce que je l'arrête",
-            "ongoingNote": "{{app}} garde l'accès jusqu'à ce que vous l'arrêtiez dans Apps avec accès."
+            "selfAsserted": "N'importe qui peut choisir ce nom, et LearnCard ne l'a pas vérifié."
         },
         "error": {
             "title": "Un problème est survenu",
@@ -10838,6 +11533,25 @@
             "title": "Configurez d'abord votre profil",
             "body": "Vos informations sont liées à votre profil LearnCard. Configurez-le, puis revenez ici.",
             "setUp": "Configurer le profil"
+        },
+        "credentials": {
+            "addToMyInfo": "Ajouter à Mes infos",
+            "added": "Ajouté à Mes infos",
+            "alreadyAdded": "Déjà dans Mes infos",
+            "cantAdd": "Ce justificatif ne peut pas être ajouté à Mes infos",
+            "addFailed": "Impossible d'ajouter ce justificatif. Réessayez.",
+            "confirmHealth": "Ce justificatif contient des infos de santé. Ajouter à Mes infos ? Les apps autorisées à voir vos infos de santé pourraient le voir.",
+            "suggestionsTitle": "Suggestions issues de vos justificatifs",
+            "suggestionsBody": "Rien n'est ajouté tant que vous ne choisissez pas Ajouter.",
+            "backfillOne": "Un de vos justificatifs pourrait aller dans Mes infos.",
+            "backfill": "{{count}} de vos justificatifs pourraient aller dans Mes infos.",
+            "review": "Voir",
+            "notNow": "Plus tard",
+            "add": "Ajouter",
+            "fromCredential": "Issu d'un justificatif",
+            "fromNamedCredential": "Issu de votre justificatif : {{name}}",
+            "suspended": "Le justificatif d'origine est suspendu. Les apps peuvent encore voir cette info jusqu'à ce que vous la retiriez.",
+            "forgetPending": "Vous avez supprimé un justificatif, mais Mes infos n'a pas encore pu retirer les infos qui en proviennent. Nous continuons d'essayer. En attendant, les apps avec lesquelles vous partagez Mes infos peuvent encore les voir. Pour les retirer maintenant, utilisez Retirer sur les entrées ci-dessous marquées comme provenant d'un justificatif."
         }
     }
 }

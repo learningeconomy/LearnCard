@@ -40,7 +40,7 @@ Preference reads and updates check the authenticated profile's current birth dat
 
 Age-restricted reads stay off even if saving a correction fails; a later read attempts the repair again. Other preference values remain readable.
 
-PostHog, Userflow, Firebase collection and optional Sentry replay/tracing remain off until both account preferences and tenant analytics policy resolve. Web Firebase is not initialized merely to disable collection. Turning Usage Analytics off stops optional collection immediately, including queued PostHog retries and Sentry replay uploads. An initialized Userflow session must be replaced by a fresh document before another session starts, including after account/profile changes, so messages from the retired session cannot be delivered under a new identity or permission.
+PostHog, Firebase collection and optional Sentry replay/tracing remain off until both account preferences and tenant analytics policy resolve. Web Firebase is not initialized merely to disable collection. Turning Usage Analytics off stops optional collection immediately, including queued PostHog retries and Sentry replay uploads.
 
 Necessary security error reporting remains separate from Usage Analytics. LaunchDarkly still supplies feature flags, but its optional analytics events and diagnostics are disabled.
 
@@ -92,6 +92,16 @@ If another tab is finishing the same claim, **Check for my credential** looks up
 If you're signed out, **Accept** opens the sign-in prompt. **Close** returns to the original preview without starting a claim.
 
 Incoming transcripts opened from **Alerts** use the same transcript layout as **Passport → Studies**, including verification of the publisher and signed records inside the transcript. Review the transcript before selecting **Accept**; after accepting, open it from Studies to inspect the same records.
+
+### Requesting an Endorsement for One Item
+
+Open a learning record in **Passport → Studies**, choose an item, then select **Request Endorsement**. Requests are available for independently signed credentials that have an ID and name you as the sole learner. An unsigned item, an achievement definition without its own credential, or an item that cannot be matched to your account can’t be endorsed this way.
+
+Send the link to someone who can vouch for that item. It contains the selected item, its evidence, and the learning record’s title, not the rest of the record. They can review the item and sign in to send their own statement.
+
+Open the endorsement in **Alerts** to approve or dismiss it. Approved endorsements are listed under **Endorsements** in the item details, separate from any endorsement of the entire record. The learning record shows a count beside each endorsed item. Use the **…** menu beside an endorser to hide, show, or delete their endorsement. On supported shared links, viewers only see and count visible endorsements. Hiding an endorsement doesn’t recall copies viewers already saved.
+
+When you create or update a private link, the preview warns you if some item endorsements couldn’t be included. Select **Try again** to include them, or publish the link without them. Large records can include endorsement updates beyond the first 250 signed items. Older links may stop showing endorsement updates if you create many links; the credential itself remains available on those links.
 
 ### Receiving Credentials from a Website
 

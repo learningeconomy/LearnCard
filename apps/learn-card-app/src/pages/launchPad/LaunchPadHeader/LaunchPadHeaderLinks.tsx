@@ -1,6 +1,7 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 
+import { getAiFeatureGateMessage } from '../../../components/ai-feature-gate/aiFeatureGateMessage';
 import * as m from '../../../paraglide/messages.js';
 
 import {
@@ -66,11 +67,9 @@ const LaunchPadHeaderLinks: React.FC = () => {
                 ) : (
                     <button
                         onClick={() => {
-                            const msg =
-                                reason === 'disabled_minor'
-                                    ? m['launchpad.aiDisabledMinor']()
-                                    : m['launchpad.aiDisabledPrivacy']();
-                            presentToast(msg, { type: ToastTypeEnum.Error });
+                            presentToast(getAiFeatureGateMessage(reason), {
+                                type: ToastTypeEnum.Error,
+                            });
                         }}
                         className="relative flex flex-col items-center justify-center p-4 rounded-3xl flex-1 xxs:p-1 max-h-[133px] min-h-[133px] opacity-50"
                     >

@@ -7,6 +7,7 @@ import type {
     EventFilter,
     EventPosition,
     HcpV1Store,
+    StoredCredentialLink,
     StoredEvent,
     StoredGrant,
     StoredOAuthClient,
@@ -33,6 +34,9 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
     const oauthClients = new Map<string, StoredOAuthClient>();
     const refreshTokens = new Map<string, StoredRefreshToken>();
     const events: StoredEvent[] = [];
+    const links = new Map<string, StoredCredentialLink>();
+    const linkKey = (subjectDid: string, sourceKey: string): string =>
+        `${subjectDid}\u0000${sourceKey}`;
 
     /**
      * Mirrors the Neo4j unique constraint on eventId. Every lifecycle method checks
@@ -183,6 +187,33 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
             return true;
         },
 
+        async commitReissue(replacement, issued, predecessorId, at, superseded): Promise<boolean> {
+            const predecessor = grants.get(predecessorId);
+            if (!predecessor || predecessor.status !== 'active') return false;
+            if (grants.has(replacement.grantId)) throw new Error('duplicate grant id');
+            checkEvent(issued);
+            const source = replacement.source;
+            const earlier = [...grants.values()].filter(
+                g =>
+                    g.grantId !== replacement.grantId &&
+                    g.subjectDid === replacement.subjectDid &&
+                    g.status === 'active' &&
+                    g.client.id === replacement.client.id &&
+                    g.source.type === 'consentflow' &&
+                    source.type === 'consentflow' &&
+                    g.source.contractUri === source.contractUri
+            );
+            const events = earlier.map(superseded);
+            events.forEach(checkEvent);
+            grants.set(replacement.grantId, clone(replacement));
+            events.push(clone(issued));
+            for (const [i, g] of earlier.entries()) {
+                grants.set(g.grantId, { ...g, status: 'revoked', statusChangedAt: at });
+                events.push(clone(events[i]!));
+            }
+            return true;
+        },
+
         async appendEvent(event): Promise<void> {
             checkEvent(event);
             events.push(clone(event));
@@ -222,6 +253,34 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
                 if (token.subjectDid === subjectDid) refreshTokens.delete(hash);
             for (let i = events.length - 1; i >= 0; i -= 1)
                 if (events[i]!.subjectDid === subjectDid) events.splice(i, 1);
+            for (const [key, link] of [...links])
+                if (link.subjectDid === subjectDid) links.delete(key);
+        },
+
+        async getCredentialLink(subjectDid, sourceKey): Promise<StoredCredentialLink | null> {
+            const link = links.get(linkKey(subjectDid, sourceKey));
+            return link ? clone(link) : null;
+        },
+
+        async listCredentialLinks(subjectDid): Promise<StoredCredentialLink[]> {
+            return [...links.values()].filter(l => l.subjectDid === subjectDid).map(clone);
+        },
+
+        async putCredentialLink(link, expected): Promise<boolean> {
+            return writeLink(link, expected);
+        },
+
+        async insertEntryWithCredentialLink(entry, event, link, expected): Promise<boolean> {
+            // Check everything that can fail before changing anything, so a failure
+            // leaves no entry without its link and no link without its entry.
+            if (!linkMatches(link, expected)) return false;
+            if (headers.has(entry.header.id)) throw new Error('duplicate entry id');
+            checkEvent(event);
+            writeLink(link, expected);
+            headers.set(entry.header.id, clone(entry.header));
+            versions.set(entry.header.id, [clone(entry.current)]);
+            events.push(clone(event));
+            return true;
         },
 
         async saveOAuthClient(client): Promise<void> {
@@ -276,4 +335,18 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
             return changed;
         },
     };
+
+    function linkMatches(link: StoredCredentialLink, expected: { entryId: string | null } | null) {
+        const stored = links.get(linkKey(link.subjectDid, link.sourceKey));
+        return !(expected === null ? stored : !stored || stored.entryId !== expected.entryId);
+    }
+
+    function writeLink(
+        link: StoredCredentialLink,
+        expected: { entryId: string | null } | null
+    ): boolean {
+        if (!linkMatches(link, expected)) return false;
+        links.set(linkKey(link.subjectDid, link.sourceKey), clone(link));
+        return true;
+    }
 };

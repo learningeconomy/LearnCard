@@ -6,9 +6,9 @@ A LearnCard holder continuity bundle is a ZIP file with readable metadata and en
 
 Required readable entries:
 
--   `manifest.json` — inventory, hashes, warnings, and encryption metadata.
--   `README.md` — human-readable recovery notes.
--   `BUNDLE_SPEC.md` — this format description.
+- `manifest.json` — inventory, hashes, warnings, and encryption metadata.
+- `README.md` — human-readable recovery notes.
+- `BUNDLE_SPEC.md` — this format description.
 
 Sensitive entries use JSON encryption envelopes produced by `@learncard/sss-key-manager` `encryptWithPassword`: Argon2id key derivation and AES-GCM authenticated encryption. The ZIP itself is not password encrypted.
 
@@ -20,21 +20,21 @@ LearnCard's live wallet protects the key with 2-of-4 Shamir Secret Sharing (devi
 
 Consequences:
 
--   Anyone who obtains both the bundle and its password gains complete control of the wallet, bypassing SSS entirely.
--   The `keys/recovery-phrase.txt.enc` entry is derived from the current SSS recovery share. It is provided for reference and is **not** independently sufficient to recover the key on its own; recovery from a bundle uses the exported seed.
--   Treat the bundle like a password-vault backup: store it offline, use a strong unique password, and rotate the wallet if the bundle is exposed.
+- Anyone who obtains both the bundle and its password gains complete control of the wallet, bypassing SSS entirely.
+- The `keys/recovery-phrase.txt.enc` entry is derived from the current SSS recovery share. It is provided for reference and is **not** independently sufficient to recover the key on its own; recovery from a bundle uses the exported seed.
+- Treat the bundle like a password-vault backup: store it offline, use a strong unique password, and rotate the wallet if the bundle is exposed.
 
 ## Paths
 
--   `keys/recovery-phrase.txt.enc`
--   `keys/private-key-seed.txt.enc`
--   `keys/jwks.json.enc`
--   `keys/did-document.json`
--   `credentials/<sha256>.json.enc`
--   `presentations/<sha256>.json.enc`
--   `index-records/<sha256>.json.enc`
--   `consent-records/<sha256>.json.enc`
--   `status-cache/<sha256>.json.enc`
+- `keys/recovery-phrase.txt.enc`
+- `keys/private-key-seed.txt.enc`
+- `keys/jwks.json.enc`
+- `keys/did-document.json`
+- `credentials/<sha256>.json.enc`
+- `presentations/<sha256>.json.enc`
+- `index-records/<sha256>.json.enc`
+- `consent-records/<sha256>.json.enc`
+- `status-cache/<sha256>.json.enc`
 
 Debug exports MAY use plaintext payloads by setting `encrypt: false`; production exports MUST encrypt sensitive payloads.
 
@@ -48,7 +48,7 @@ Each credential or presentation entry MAY reference an encrypted `index-record` 
 
 ## Restore vs import
 
-`restoreLearnCardFromBundle(...)` decrypts `keys/private-key-seed.txt.enc` and passes that seed to `initLearnCard(...)`. It recreates the original wallet identity; it does not upload payloads or recreate index records.
+`restoreLearnCardFromBundle(...)` decrypts `keys/private-key-seed.txt.enc` and passes that seed to `initLearnCard(...)`. It preserves the Ed25519 key and DID; secp256k1 and Ethereum identifiers are re-derived from the seed and may differ from wallets created before the HKDF change; it does not upload payloads or recreate index records.
 
 `importLearnCardBundle(...)` decrypts credential and presentation payloads, uploads them to the target wallet's LearnCloud store, and recreates index records from the encrypted `index-record` companions.
 

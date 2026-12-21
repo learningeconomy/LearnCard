@@ -2,6 +2,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { v4 as uuidv4 } from 'uuid';
 import { environment } from '@environment';
+import { getDidWeb } from '@learncard/helpers';
 
 import { t, didAndChallengeRoute, authorizedDidRoute } from '@routes';
 
@@ -16,8 +17,10 @@ import {
 } from '@learncard/types';
 import { sendPushNotification } from '@helpers/pushNotifications.helpers';
 import { isDidOwnerOfNotification } from '@helpers/notifications.helpers';
+import { linkTranscriptDelivery } from '@helpers/transcriptDeliveryLink.helpers';
 import {
     createNotification,
+    isRecognitionNotification,
     isManagedCredentialRefreshNotification,
     upsertConsentFlowContractUpdateNotification,
     upsertCredentialRefreshNotification,
@@ -295,6 +298,29 @@ export const notificationsRouter = t.router({
         .mutation(async ({ input, ctx }) => {
             const notificationType = input.type as string;
 
+            if (isRecognitionNotification(input)) {
+                // Recognition notices originate from the signed-in network service root,
+                // with the organization and recipient named in that same network.
+                const serviceDomain = /^did:web:([^:]+)$/.exec(ctx.user?.did ?? '')?.[1];
+                if (
+                    !ctx.user?.isHolderVerified ||
+                    !serviceDomain ||
+                    typeof input.from === 'string' ||
+                    !input.from.profileId ||
+                    input.from.did !== getDidWeb(serviceDomain, input.from.profileId) ||
+                    !input.to.profileId ||
+                    input.to.did !== getDidWeb(serviceDomain, input.to.profileId) ||
+                    (input.type === 'RECOGNITION_AUTOMATIC_APPROVALS' &&
+                        input.to.profileId !== input.from.profileId)
+                ) {
+                    console.warn('recognition.notification.rejected', {
+                        type: input.type,
+                        reason: 'invalid_authorization',
+                    });
+                    throw new TRPCError({ code: 'FORBIDDEN' });
+                }
+            }
+
             // Handle APP_LISTING_WITHDRAWN specially - delete the original submission notification
             if (notificationType === 'APP_LISTING_WITHDRAWN' && input.data?.metadata?.listingId) {
                 const listingId = String(input.data.metadata.listingId);
@@ -359,6 +385,9 @@ export const notificationsRouter = t.router({
 
                 if (!refreshResult) return false;
 
+                // Never throws; runs only once the delivery is durably stored.
+                await linkTranscriptDelivery(input, ctx.user);
+
                 if (refreshResult.created) {
                     await recordE2ePushAttempt(input);
 
@@ -384,6 +413,10 @@ export const notificationsRouter = t.router({
             const creationResult = await createNotification(input);
 
             if (!creationResult) return false;
+
+            // Link a transcript issuer's delivery to the student's request (no-op for anything
+            // else). Never throws, so it cannot fail ingest; runs after durable storage.
+            await linkTranscriptDelivery(input, ctx.user);
 
             if (creationResult.created && !isReferralUpdateNotification(input)) {
                 try {

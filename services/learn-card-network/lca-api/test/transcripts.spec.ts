@@ -145,6 +145,23 @@ describe('transcript requests', () => {
         expect(status.latest?.requestId).toBe(stored?.jti);
         expect(result.requestId).toBe(stored?.jti);
         expect(status.latest?.receivedAt).toBeUndefined();
+        expect(status.latest?.deliveredAt).toBeUndefined();
+        expect(status.latest?.deliveredCredentialUri).toBeUndefined();
+        // Records which issuer the request went to, so only its deliveries are linked.
+        expect(stored?.issuerKey).toBe('default');
+    });
+    it('exposes the delivery the server linked to the request', async () => {
+        await caller().request({ consent: true });
+        const deliveredAt = new Date();
+        await getTranscriptRequestsCollection().updateOne(
+            {},
+            { $set: { deliveredAt, deliveredCredentialUri: 'lc:network:example:credential:1' } }
+        );
+        expect((await caller().getStatus()).latest).toMatchObject({
+            status: 'requested',
+            deliveredAt: deliveredAt.toISOString(),
+            deliveredCredentialUri: 'lc:network:example:credential:1',
+        });
     });
     it('prefers the district issuer override', async () => {
         config.tenants['tenant-test']!.transcriptIssuer = 'district-issuer';
@@ -444,11 +461,11 @@ describe('transcript requests', () => {
             success: true,
         });
     });
-    it('fails a request when the issuer was definitely not reached', async () => {
+    it('fails a request on a TLS or other non-network error', async () => {
         vi.mocked(axios.post).mockRejectedValue(
-            Object.assign(new Error('connect ECONNREFUSED'), {
+            Object.assign(new Error('unable to verify the first certificate'), {
                 isAxiosError: true,
-                code: 'ECONNREFUSED',
+                code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
             })
         );
         await expect(caller().request({ consent: true })).rejects.toMatchObject({
@@ -456,6 +473,108 @@ describe('transcript requests', () => {
         });
         expect(await getTranscriptRequestsCollection().findOne({})).toMatchObject({
             status: 'failed',
+        });
+    });
+
+    describe('when the issuer is unreachable or busy', () => {
+        const unreachable = () =>
+            Object.assign(new Error('connect ECONNREFUSED private-jwt'), {
+                isAxiosError: true,
+                code: 'ECONNREFUSED',
+            });
+
+        const unavailable: [string, () => void][] = [
+            [
+                'unreachable before sending',
+                () => vi.mocked(axios.post).mockRejectedValue(unreachable()),
+            ],
+            ...[502, 503, 504, 429].map((status): [string, () => void] => [
+                `answering ${status}`,
+                () => vi.mocked(axios.post).mockResolvedValue({ status, headers: {}, data: {} }),
+            ]),
+        ];
+        it.each(unavailable)(
+            'keeps the request pending and schedules a retry when %s',
+            async (_case, arrange) => {
+                const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+                arrange();
+                const before = Date.now();
+                const result = await caller().request({ consent: true });
+                expect(result).toMatchObject({ status: 'requested', retrying: true });
+                const row = await getTranscriptRequestsCollection().findOne({});
+                expect(row).toMatchObject({
+                    status: 'requested',
+                    issuerResponseCode: 'retrying',
+                    issuerRetry: { attempts: 1, nextAttemptAt: expect.any(Date) },
+                });
+                expect(row!.issuerRetry!.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(
+                    before + 30_000
+                );
+                expect(warn).toHaveBeenCalledWith(
+                    'transcripts.request.issuer_retry_scheduled',
+                    expect.anything()
+                );
+                expect(String(JSON.stringify(warn.mock.calls))).not.toMatch(/private/);
+                expect((await caller().getStatus()).latest).toMatchObject({
+                    status: 'requested',
+                    retrying: true,
+                });
+            }
+        );
+
+        it("honors the issuer's Retry-After within bounds", async () => {
+            vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            vi.mocked(axios.post).mockResolvedValue({
+                status: 503,
+                headers: { 'retry-after': '120' },
+                data: {},
+            });
+            const before = Date.now();
+            await caller().request({ consent: true });
+            const row = await getTranscriptRequestsCollection().findOne({});
+            const delay = row!.issuerRetry!.nextAttemptAt.getTime() - before;
+            expect(delay).toBeGreaterThanOrEqual(120_000);
+            expect(delay).toBeLessThan(125_000);
+        });
+
+        it('dedupes a new request while the retry is pending, even past ten minutes', async () => {
+            vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            vi.mocked(axios.post).mockResolvedValue({ status: 503, headers: {}, data: {} });
+            const first = await caller().request({ consent: true });
+            await getTranscriptRequestsCollection().updateMany(
+                {},
+                { $set: { requestedAt: new Date(Date.now() - 20 * 60_000) } }
+            );
+            const again = await caller().request({
+                consent: true,
+                replaceRequestId: first.requestId,
+            });
+            expect(again.requestId).toBe(first.requestId);
+            expect(axios.post).toHaveBeenCalledTimes(1);
+        });
+
+        it("does not use up the student's budget, but caps raw attempts", async () => {
+            vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            vi.mocked(axios.post).mockResolvedValue({ status: 503, headers: {}, data: {} });
+            // Each pending retry is ended as failed so the next request is not deduped.
+            for (let i = 0; i < 15; i++) {
+                expect((await caller().request({ consent: true })).retrying).toBe(true);
+                await getTranscriptRequestsCollection().updateMany(
+                    {},
+                    { $set: { status: 'failed' }, $unset: { issuerRetry: '' } }
+                );
+            }
+            expect(await cache.node.keys('transcripts:budget:*')).toEqual([]);
+            await expect(caller().request({ consent: true })).rejects.toMatchObject({
+                code: 'TOO_MANY_REQUESTS',
+            });
+            expect(axios.post).toHaveBeenCalledTimes(15);
+        });
+
+        it('counts accepted requests against the budget', async () => {
+            await caller().request({ consent: true });
+            const [key] = await cache.node.keys('transcripts:budget:*');
+            expect(await cache.node.get(key!)).toBe('1');
         });
     });
     it('deduplicates sequential requests but permits a request after ten minutes', async () => {
@@ -468,6 +587,20 @@ describe('transcript requests', () => {
         );
         await caller().request({ consent: true });
         expect(axios.post).toHaveBeenCalledTimes(2);
+    });
+    it("replaces only the caller's own latest request inside the dedupe window", async () => {
+        const first = await caller().request({ consent: true });
+        // Any other ID is ignored: the latest request is returned as before.
+        expect(await caller().request({ consent: true, replaceRequestId: 'someone-else' })).toEqual(
+            first
+        );
+        expect(axios.post).toHaveBeenCalledTimes(1);
+
+        const second = await caller().request({ consent: true, replaceRequestId: first.requestId });
+        expect(second.requestId).not.toBe(first.requestId);
+        expect(second.status).toBe('requested');
+        expect(axios.post).toHaveBeenCalledTimes(2);
+        expect((await caller().getStatus()).latest?.requestId).toBe(second.requestId);
     });
     it('deduplicates simultaneous calls with an atomic expiring lock', async () => {
         const results = await Promise.allSettled(
@@ -486,14 +619,14 @@ describe('transcript requests', () => {
         });
         expect(axios.post).not.toHaveBeenCalled();
     });
-    it('fails closed when Redis cannot count the issuer budget', async () => {
+    it('fails closed when Redis cannot count the attempt', async () => {
         const realEval = cache.node.eval.bind(cache.node);
         let budgetResult: () => Promise<unknown> = async () => {
             throw new Error('private-cache-details');
         };
-        // The lock is taken, then the budget count fails (e.g. a failover mid-request).
+        // The lock is taken, then the attempt count fails (e.g. a failover mid-request).
         vi.spyOn(cache.node, 'eval').mockImplementation((async (...args: unknown[]) =>
-            String(args[2]).startsWith('transcripts:budget:')
+            String(args[2]).startsWith('transcripts:attempts:')
                 ? budgetResult()
                 : (realEval as (...a: unknown[]) => Promise<unknown>)(...args)) as never);
         await expect(caller().request({ consent: true })).rejects.toMatchObject({
@@ -503,6 +636,18 @@ describe('transcript requests', () => {
         budgetResult = async () => null;
         await expect(caller().request({ consent: true })).rejects.toMatchObject({
             code: 'INTERNAL_SERVER_ERROR',
+        });
+        expect(axios.post).not.toHaveBeenCalled();
+    });
+    it('fails closed when Redis cannot read the issuer budget', async () => {
+        const realGet = cache.node.get.bind(cache.node);
+        vi.spyOn(cache.node, 'get').mockImplementation((async (key: string) => {
+            if (key.startsWith('transcripts:budget:')) throw new Error('private-cache-details');
+            return realGet(key);
+        }) as never);
+        await expect(caller().request({ consent: true })).rejects.toMatchObject({
+            code: 'INTERNAL_SERVER_ERROR',
+            cause: undefined,
         });
         expect(axios.post).not.toHaveBeenCalled();
     });

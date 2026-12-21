@@ -86,7 +86,7 @@ jobs:
 
             - name: Download untrusted proof data
               if: steps.artifact.outputs.found == 'true'
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   name: lc-proof-media-${{ github.event.workflow_run.id }}
                   run-id: ${{ github.event.workflow_run.id }}

@@ -2,6 +2,27 @@
 
 This reference details the errors, rate limits, and validation rules enforced by the LearnCard Network API and SDK.
 
+## Diagnosing a failed request
+
+For Network API requests handled by the service, the `X-Request-Id` response header identifies the request in server logs. When asking for help, include this ID, the HTTP status, and the time and time zone of the request. Some failures before the request reaches the service may not include this header. Do not share API tokens, authorization headers, recipient information, or request bodies.
+
+For example, a Google Apps Script integration can retain these fields from an existing `HTTPResponse` without logging its body:
+
+```javascript
+function getFailureDetails(response) {
+    const headers = response.getAllHeaders();
+    const requestIdHeader = Object.keys(headers).find(key => key.toLowerCase() === 'x-request-id');
+
+    return {
+        timestamp: new Date().toISOString(),
+        status: response.getResponseCode(),
+        requestId: requestIdHeader ? headers[requestIdHeader] : undefined,
+    };
+}
+```
+
+Set `muteHttpExceptions: true` on the request to receive an `HTTPResponse` for non-success statuses. Record the details only when a request fails, and check which rows have already succeeded before retrying a batch.
+
 ## Rate Limits
 
 The LearnCard Network enforces fixed-window rate limits to prevent abuse. When a limit is exceeded, the API returns a `TOO_MANY_REQUESTS` (HTTP 429) error.
@@ -12,6 +33,10 @@ The LearnCard Network enforces fixed-window rate limits to prevent abuse. When a
 | **80 requests**  | Per minute | Semantic skill searches (`skill-semantic-search-rate`)                                    |
 | **10 requests**  | Per hour   | App notifications, per user per app, sent via the SDK (`app-notif-rate`)                  |
 | **60 requests**  | Per hour   | App notifications, per app, sent via the server-to-server route (`app-notif-server-rate`) |
+| **500 requests** | Per hour   | Contract requests, per contract and sender (`contract-request-rate`)                      |
+| **10,000 items** | Per hour   | Inbox batch items, per issuer; configurable default (`INBOX_BATCH_ITEMS_PER_HOUR`)        |
+
+The inbox-batch limit counts items, not batch HTTP requests. Set `INBOX_BATCH_ITEMS_PER_HOUR` to a positive integer to override the default of 10,000. Replaying an identical batch request ID within its retry window returns the existing batch without charging the quota again.
 
 App counters are also capped at **50 keys** per user per app (`MAX_COUNTER_KEYS_PER_USER_PER_APP`).
 

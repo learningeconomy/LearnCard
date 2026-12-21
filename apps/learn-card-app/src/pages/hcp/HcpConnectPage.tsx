@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { IonContent, IonPage } from '@ionic/react';
-import { useHistory, useLocation } from 'react-router-dom';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
+import { useLocation, useNavigate } from 'react-router';
 
 import { ModalTypes, useConsentedContracts, useContract, useModal } from 'learn-card-base';
 import { useHcpChange } from 'learn-card-base/hcp/useHcp';
@@ -27,7 +27,7 @@ const ContractConsent: React.FC<{ contractUri: string; client: string | null }> 
     contractUri,
     client,
 }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const { data: details, isPending } = useContract(contractUri);
     const { data: consented, isLoading: consentLoading } = useConsentedContracts();
     const { newModal } = useModal({
@@ -47,7 +47,7 @@ const ContractConsent: React.FC<{ contractUri: string; client: string | null }> 
     const open = useCallback(() => {
         if (!details) return;
         if (needsReview) {
-            history.push(`/consent-flow/review?uri=${encodeURIComponent(details.uri)}`);
+            navigate(`/consent-flow/review?uri=${encodeURIComponent(details.uri)}`);
             return;
         }
         newModal(
@@ -58,13 +58,13 @@ const ContractConsent: React.FC<{ contractUri: string; client: string | null }> 
                 disableRedirect
                 hcpClient={client}
                 hcpConnect
-                successCallback={() => history.replace('/hcp?tab=apps')}
-                onCloseCallback={() => history.replace('/hcp')}
+                successCallback={() => navigate('/hcp?tab=apps', { replace: true })}
+                onCloseCallback={() => navigate('/hcp', { replace: true })}
             />,
             {},
             { desktop: ModalTypes.FullScreen, mobile: ModalTypes.FullScreen }
         );
-    }, [details, needsReview, record, client, history, newModal]);
+    }, [details, needsReview, record, client, navigate, newModal]);
 
     const hcp = details?.contract.hcp;
     const ready = !!hcp && (!client || hcp.agents.includes(client)) && !consentLoading;
@@ -94,13 +94,13 @@ const ContractConsent: React.FC<{ contractUri: string; client: string | null }> 
 /** `/hcp/connect?...`: an app asks to see some of the person's info. */
 const HcpConnectPage: React.FC = () => {
     const location = useLocation();
-    const history = useHistory();
+    const navigate = useNavigate();
     const change = useHcpChange();
     const parsed = useMemo(() => parseConsentLink(location.search), [location.search]);
 
     return (
-        <IonPage>
-            <IonContent fullscreen>
+        <AppPage>
+            <AppContent fullscreen>
                 <div className="font-poppins mx-auto w-full max-w-[480px] px-5 pt-[max(24px,calc(var(--ion-safe-area-top,0px)+12px))] pb-14">
                     <HcpHeader title={m['hcp.connect.heading']()} />
                     <HcpProfileGate>
@@ -124,16 +124,19 @@ const HcpConnectPage: React.FC = () => {
                                             kind: 'allow',
                                             input: grantRequestFor(parsed.request, new Date()),
                                         },
-                                        { onSuccess: () => history.replace('/hcp?tab=apps') }
+                                        {
+                                            onSuccess: () =>
+                                                navigate('/hcp?tab=apps', { replace: true }),
+                                        }
                                     )
                                 }
-                                onDeny={() => history.replace('/hcp')}
+                                onDeny={() => navigate('/hcp', { replace: true })}
                             />
                         )}
                     </HcpProfileGate>
                 </div>
-            </IonContent>
-        </IonPage>
+            </AppContent>
+        </AppPage>
     );
 };
 

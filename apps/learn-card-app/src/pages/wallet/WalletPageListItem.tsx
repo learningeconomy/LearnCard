@@ -1,5 +1,5 @@
 import React from 'react';
-import { IonSpinner } from '@ionic/react';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 
 import * as m from '../../paraglide/messages.js';
 
@@ -69,7 +69,7 @@ const WalletPageListItem: React.FC<WalletPageListItemProps> = ({
         >
             {loading ? (
                 <div className="flex items-center gap-[5px]">
-                    <IonSpinner
+                    <AppSpinner
                         name="crescent"
                         role="status"
                         aria-label={m['common.loading']()}
@@ -96,6 +96,7 @@ const WalletPageListItem: React.FC<WalletPageListItemProps> = ({
 
     return (
         <button
+            data-iam-anchor={`wallet.category.${categoryType.toLowerCase().replaceAll(' ', '-')}`}
             type="button"
             onClick={() => handleItemClick(categoryType)}
             className={`flex gap-[10px] w-full rounded-[15px] p-[10px] shadow-bottom-2-6 border-[3px] border-white text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 ${

@@ -1,5 +1,25 @@
 # @learncard/mcp
 
+## 1.1.1
+
+### Patch Changes
+
+- [#2320](https://github.com/learningeconomy/LearnCard/pull/2320) [`c2015b2a9d4f90de5e8e65b91f4385789b3c85c8`](https://github.com/learningeconomy/LearnCard/commit/c2015b2a9d4f90de5e8e65b91f4385789b3c85c8) Thanks [@goblincore](https://github.com/goblincore)! - Let an enrolled learner authorize session badge offers through the existing staging Recognition connector. LearnCard limits the connection to the provider's approved badge and lets the learner decide whether to claim it.
+
+## 1.1.0
+
+### Minor Changes
+
+- [#2224](https://github.com/learningeconomy/LearnCard/pull/2224) [`85310a5b883bfb9fb251e9ea137a28af91b09814`](https://github.com/learningeconomy/LearnCard/commit/85310a5b883bfb9fb251e9ea137a28af91b09814) Thanks [@goblincore](https://github.com/goblincore)! - Allow hosts to register authenticated MCP App HTML resources and link them to tool results.
+
+### Patch Changes
+
+- [#2216](https://github.com/learningeconomy/LearnCard/pull/2216) [`ac4c6ed0abcfe7cdf04eda39ec68f411998f3ca2`](https://github.com/learningeconomy/LearnCard/commit/ac4c6ed0abcfe7cdf04eda39ec68f411998f3ca2) Thanks [@goblincore](https://github.com/goblincore)! - Treat omitted MCP tool arguments as an empty object so clients can use tools with default inputs.
+
+- [#2206](https://github.com/learningeconomy/LearnCard/pull/2206) [`822f3d93f26eb7e53d34bdb9c068f140bd217d2c`](https://github.com/learningeconomy/LearnCard/commit/822f3d93f26eb7e53d34bdb9c068f140bd217d2c) Thanks [@goblincore](https://github.com/goblincore)! - Allow hosts to set a fetch policy for upstream requests and preserve the configured OAuth issuer identifier in MCP discovery.
+
+    Support an explicit MCP origin allowlist, return HTTP 405 for unsupported GET streams, and skip tool dispatch when a client disconnects during bearer verification.
+
 ## 1.0.0
 
 ### Major Changes

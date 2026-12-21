@@ -229,7 +229,6 @@ const main = async () => {
 
         observability: {
             launchDarklyClientId: 'TODO_LAUNCHDARKLY_CLIENT_ID',
-            userflowToken: 'TODO_USERFLOW_TOKEN',
         },
 
         links: {},
@@ -428,9 +427,7 @@ const main = async () => {
     log.info('');
     log.info(`  1. ${bold('Fill in TODO values')} in config.json:`);
     log.info(`     ${dim(configPath)}`);
-    log.info(
-        `     Look for ${yellow('TODO_*')} placeholders (Firebase keys, LaunchDarkly, Userflow)`
-    );
+    log.info(`     Look for ${yellow('TODO_*')} placeholders (Firebase keys, LaunchDarkly)`);
     log.info('');
     log.info(`  2. ${bold('Add branding assets')} to the assets/branding/ directory:`);
     log.info(`     ${dim('• app-icon.png       — App icon (1024×1024)')}`);

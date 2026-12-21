@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 
+import { HCP_OAUTH_DEPLOYMENTS } from '../../config/hcpOAuthDeployment';
+
 import {
     DEFAULT_CONSENT_PATH,
     TENANT_MCP_PATH,
@@ -187,5 +189,75 @@ describe('HCP_OAUTH_TENANTS', () => {
         );
         expect(isProductionTenant(tenants[0]!)).toBe(true);
         expect(isProductionTenant({ issuer: 'http://127.0.0.1:18767' })).toBe(false);
+    });
+});
+
+describe('HCP OAuth deployments and the serverless.yml auth domains', () => {
+    const manifest = parse(
+        readFileSync(new URL('../../../serverless.yml', import.meta.url), 'utf8')
+    );
+    const authDomains = (key: string): string[] =>
+        (manifest.custom.hcpAuthDomains[key] as { domainName: string }[]).map(
+            domain => domain.domainName
+        );
+
+    it('learncard-staging serves auth.staging.network.learncard.com, consent on staging.learncard.ai', () => {
+        const { config, stageKey } = HCP_OAUTH_DEPLOYMENTS['learncard-staging']!;
+        expect(stageKey).toBe('dev');
+        expect(parseHcpOAuthTenants(config.HCP_OAUTH_TENANTS, { nodeEnv: 'production' })).toEqual([
+            {
+                host: 'auth.staging.network.learncard.com',
+                issuer: 'https://auth.staging.network.learncard.com',
+                resource: 'https://auth.staging.network.learncard.com/mcp',
+                consentOrigin: 'https://staging.learncard.ai',
+                consentPath: DEFAULT_CONSENT_PATH,
+            },
+        ]);
+        // The alias serverless.yml declares for service lcn-brain-service, stage dev.
+        expect(config.HCP_OAUTH_KMS_KEY_ID).toBe('alias/lcn-brain-service-dev-hcp-oauth-signing');
+        expect(manifest.resources.Resources.HcpOAuthSigningKeyAlias.Properties.AliasName).toBe(
+            'alias/${self:service}-${self:provider.stage}-hcp-oauth-signing'
+        );
+    });
+
+    it('customDomains is keyed by HCP_OAUTH_DEPLOYMENT and falls back to no domains', () => {
+        expect(manifest.custom.customDomains).toBe(
+            "${self:custom.hcpAuthDomains.${env:HCP_OAUTH_DEPLOYMENT, 'off'}, self:custom.noDomains}"
+        );
+        expect(manifest.custom.noDomains).toEqual([]);
+        expect(Object.keys(manifest.custom.hcpAuthDomains).sort()).toEqual(
+            Object.keys(HCP_OAUTH_DEPLOYMENTS).sort()
+        );
+    });
+
+    it.each(Object.keys(HCP_OAUTH_DEPLOYMENTS))(
+        'every tenant host of %s has a custom domain on that deploy, and no extras',
+        deployment => {
+            const hosts = parseHcpOAuthTenants(
+                HCP_OAUTH_DEPLOYMENTS[deployment]!.config.HCP_OAUTH_TENANTS,
+                { nodeEnv: 'production' }
+            ).map(tenant => tenant.host);
+            expect(authDomains(deployment).sort()).toEqual(hosts.sort());
+        }
+    );
+
+    it('the signing key is P-384 and its grants pin ECDSA_SHA_384', () => {
+        const resources = manifest.resources.Resources;
+        expect(resources.HcpOAuthSigningKey).toBeUndefined();
+        const key = resources.HcpOAuthSigningKeyP384;
+        expect(key.Properties).toMatchObject({ KeySpec: 'ECC_NIST_P384', KeyUsage: 'SIGN_VERIFY' });
+        expect(key.DeletionPolicy).toBe('Retain');
+        const signStatements = [
+            ...key.Properties.KeyPolicy.Statement,
+            ...resources.HcpOAuthSigningKeyPolicy.Properties.PolicyDocument.Statement,
+        ].filter((statement: { Action: string }) => statement.Action === 'kms:Sign');
+        expect(signStatements).toHaveLength(2);
+        for (const statement of signStatements)
+            expect(statement.Condition).toEqual({
+                StringEquals: { 'kms:SigningAlgorithm': 'ECDSA_SHA_384' },
+            });
+        expect(resources.HcpOAuthSigningKeyAlias.Properties.TargetKeyId).toEqual({
+            Ref: 'HcpOAuthSigningKeyP384',
+        });
     });
 });

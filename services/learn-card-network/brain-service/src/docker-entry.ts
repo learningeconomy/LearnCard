@@ -27,6 +27,9 @@ import {
 
 import { migrateLegacyConsentFlowContracts } from '@helpers/consentflow-legacy-migration.helpers';
 import { neogma } from '@instance';
+import { modelSchemaInitialization, waitForModelIndexes } from '@models';
+import { ensureHcpOAuthSchema, ensureHcpV1Schema } from './hcp';
+import { initializeDockerGraph } from '@helpers/docker-graph-startup.helpers';
 import { appRouter, type AppRouter, createContext } from './app';
 import { publicShareLinkCacheControlHeaders } from './routes';
 import { registerPublicShareLinkNoStore } from './public-share-link-http';
@@ -268,9 +271,21 @@ server.register(campaignUnsubscribeFastifyPlugin);
 
 (async () => {
     try {
-        // Complete the idempotent legacy backfill before accepting traffic. Every
-        // replica can safely run it; Neo4j node locks serialize first-time writes.
-        await migrateLegacyConsentFlowContracts();
+        // Do not compile the legacy backfill while this process is still creating
+        // schema rules or Neo4j is populating their indexes. It remains mandatory
+        // before accepting traffic, and is safe to retry if peer schema changes race it.
+        await initializeDockerGraph({
+            schemaInitialization: modelSchemaInitialization,
+            waitForIndexes: waitForModelIndexes,
+            migrateLegacyContracts: migrateLegacyConsentFlowContracts,
+        });
+        // HCP's own schema step, after the steps above so its DDL doesn't race the migration.
+        // Required before serving: a failure stops startup instead of serving without it.
+        await ensureHcpV1Schema();
+        // The HCP OAuth client lock constraint: required before serving (a failure stops
+        // startup, unlike the best-effort index list above), after the migration so the
+        // DDL doesn't race it.
+        await ensureHcpOAuthSchema();
         await server.listen({ host: '0.0.0.0', port: Number(environment.PORT || 3000) });
 
         try {

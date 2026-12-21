@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { PendingContractRequests } from '../contract-requests/ContractRequest';
 import { ContractAudience } from '../contract-requests/ContractAudience';
 import { AddReferralOutcomeButton } from '../contract-requests/AddReferralOutcomeButton';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('manage-data-sharing-modal');
 
-import { IonSpinner } from '@ionic/react';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 import {
     ChevronLeft,
     ChevronRight,
@@ -38,6 +38,7 @@ import { useAiConsentToggle } from '../../hooks/useAiConsentToggle';
 import { useContractProfileFieldLabel } from '../../hooks/useContractProfileFieldLabel';
 import TransP from '../../i18n/TransP';
 import { buildPermissionText } from './consentSummary';
+import { categoryName } from '../../pages/hcp/hcpModel';
 import { hasOpenNewOptionsWindow } from '@learncard/helpers';
 
 type ManageDataSharingModalProps = {
@@ -155,7 +156,7 @@ const ManageDataSharingModal: React.FC<ManageDataSharingModalProps> = ({ onClose
         return (
             <div className="bg-white rounded-[20px] p-8 min-w-[350px] max-w-[450px]">
                 <div className="flex flex-col items-center justify-center min-h-[200px]">
-                    <IonSpinner name="crescent" className="w-8 h-8 mb-4" />
+                    <AppSpinner name="crescent" className="w-8 h-8 mb-4" />
                     <p className="text-grayscale-600">{m['dataSharing.loading']()}</p>
                 </div>
             </div>
@@ -247,7 +248,7 @@ export const ConsentedContractRow: React.FC<ConsentedContractRowProps> = ({
     onUpdate,
 }) => {
     const { closeModal, newModal } = useModal();
-    const history = useHistory();
+    const navigate = useNavigate();
     // Contract details are already in the record
     const contractDetails = contract.contract;
 
@@ -265,7 +266,7 @@ export const ConsentedContractRow: React.FC<ConsentedContractRowProps> = ({
 
         if (hasPendingUpdate) {
             closeModal();
-            history.push(`/consent-flow/review?uri=${encodeURIComponent(contractDetails.uri)}`);
+            navigate(`/consent-flow/review?uri=${encodeURIComponent(contractDetails.uri)}`);
             return;
         }
         newModal(
@@ -601,7 +602,8 @@ const PermissionsList: React.FC<{ contract: ConsentedContract }> = ({ contract }
               .map(([category]) => category)
         : [];
 
-    const hasReadCategories = acceptedReadCategories.length > 0;
+    const hcpCategories = contract.terms?.hcp?.categories ?? [];
+    const hasReadCategories = acceptedReadCategories.length > 0 || hcpCategories.length > 0;
     const hasWriteCategories = acceptedWriteCategories.length > 0;
     const outcomeCount = contract.terms?.outcomes?.length ?? 0;
 
@@ -646,6 +648,14 @@ const PermissionsList: React.FC<{ contract: ConsentedContract }> = ({ contract }
                                 </span>
                             );
                         })}
+                        {hcpCategories.map(category => (
+                            <span
+                                key={`hcp:${category}`}
+                                className="inline-flex items-center gap-1 px-2 py-1 bg-white text-cyan-700 rounded-full text-xs font-medium border border-cyan-200"
+                            >
+                                {categoryName(category)}
+                            </span>
+                        ))}
                     </div>
                 ) : !outcomeCount ? (
                     <p className="text-xs text-cyan-600 italic">

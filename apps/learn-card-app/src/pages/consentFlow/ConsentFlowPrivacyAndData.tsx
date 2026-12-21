@@ -16,7 +16,7 @@ import { useBrandingConfig } from 'learn-card-base/config/TenantConfigProvider';
 import useConsentFlow from './useConsentFlow';
 import useGuardianGate from '../../hooks/useGuardianGate';
 
-import { IonToggle } from '@ionic/react';
+import { AppToggle } from 'learn-card-base/ui/controls/AppToggle';
 import ConsentFlowFooter from './ConsentFlowFooter';
 import ConsentFlowReadSharing from './ConsentFlowReadSharing';
 import ConsentFlowWriteSharing from './ConsentFlowWriteSharing';
@@ -25,9 +25,17 @@ import PrivacyAndDataHeader from './PrivacyAndDataHeader';
 import { ContractAudience } from '../../components/contract-requests/ContractAudience';
 import { AddReferralOutcomeButton } from '../../components/contract-requests/AddReferralOutcomeButton';
 import ConsentFlowVerifiableDataSharingItem from './ConsentFlowVerifiableDataSharingItem';
-import ConsentFlowHcpAccess from './ConsentFlowHcpAccess';
-import { allowHcpFromTerms } from 'learn-card-base/hcp/allowFromTerms';
-import { chosenHcpCategories, hasHcpSection, needsHcpChoice } from './hcpTerms';
+import ConsentFlowHcpAccess, { type GrantedHcpAccess } from './ConsentFlowHcpAccess';
+import { useHcpGrants } from 'learn-card-base/hcp/useHcp';
+import { earliestEnd } from 'learn-card-base/hcp/grantDuration';
+import { categoryName } from '../hcp/hcpModel';
+import { allowHcpFromTerms, categoriesTheAppCannotUse } from 'learn-card-base/hcp/allowFromTerms';
+import {
+    chosenHcpCategories,
+    hasHcpSection,
+    isOAuthClientContract,
+    needsHcpChoice,
+} from './hcpTerms';
 
 import { curriedStateSlice } from '@learncard/helpers';
 import * as m from '../../paraglide/messages.js';
@@ -60,6 +68,39 @@ type ConsentFlowPrivacyAndDataProps = {
 };
 
 // Based on ConsentFlowEditAccess
+/**
+ * LC-2462: the HCP box, with how long each app's access lasts rather than the contract's most.
+ * Each grant's effective end is the earliest of its own end, the person's consent expiry and
+ * the contract's expiry, so a persistent grant under an expiring consent shows that end.
+ */
+const HcpAccessAsGranted: React.FC<React.ComponentProps<typeof ConsentFlowHcpAccess>> = props => {
+    const grants = useHcpGrants('active');
+    const { consentedContract } = useConsentFlow(props.contractDetails);
+    const grantedAccess = ((): GrantedHcpAccess => {
+        if (grants.isError) return { status: 'error' };
+        if (grants.isPending || !grants.data) return { status: 'loading' };
+        return {
+            status: 'grants',
+            grants: grants.data
+                .filter(
+                    grant =>
+                        grant.source.type === 'consentflow' &&
+                        grant.source.contractUri === props.contractDetails.uri
+                )
+                .map(grant => ({
+                    clientId: grant.client.id,
+                    name: grant.client.name,
+                    expiresAt: earliestEnd(
+                        grant.expiresAt,
+                        consentedContract?.expiresAt,
+                        props.contractDetails.expiresAt
+                    ),
+                })),
+        };
+    })();
+    return <ConsentFlowHcpAccess {...props} grantedAccess={grantedAccess} />;
+};
+
 const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
     contractDetails,
     app,
@@ -100,6 +141,8 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
     const hasDirectUri = !!propTermsUri;
     const updatingTerms = hasDirectUri ? directUpdatingTerms : hookUpdatingTerms;
 
+    // LC-2462: saving here changes what is shared, not for how long. Leave expiresAt out so
+    // the consent keeps its expiry; a blank one would clear it.
     const updateTerms = hasDirectUri
         ? async (
               terms: ConsentFlowTerms,
@@ -109,17 +152,13 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
               await directUpdateTerms({
                   terms,
                   oneTime: shareDuration.oneTimeShare,
-                  expiresAt: shareDuration.customDuration,
                   beforeSubmit,
               });
           }
         : hookUpdateTerms;
+    const shareDuration = { oneTimeShare: false, customDuration: '' };
 
     const [terms, setTerms] = useImmer(initialTerms);
-    const [shareDuration, setShareDuration] = useState<{
-        oneTimeShare: boolean;
-        customDuration: string;
-    }>({ oneTimeShare: false, customDuration: '' });
 
     const [loadingShareAllCredentials, setLoadingShareAllCredentials] = useState(false);
     const updateSlice = curriedStateSlice(setTerms);
@@ -413,7 +452,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                                         </p>
                                     </label>
 
-                                    <IonToggle
+                                    <AppToggle
                                         mode="ios"
                                         className="[--background:white]"
                                         color="emerald-700"
@@ -476,7 +515,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                                     </p>
                                 </label>
 
-                                <IonToggle
+                                <AppToggle
                                     mode="ios"
                                     className="[--background:white]"
                                     color="emerald-700"
@@ -508,7 +547,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                 )}
 
                 {hasHcpSection(contractDetails.contract) && (
-                    <ConsentFlowHcpAccess
+                    <HcpAccessAsGranted
                         contractDetails={contractDetails}
                         terms={terms}
                         setTerms={setTerms}
@@ -548,7 +587,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                                         </p>
                                     </label>
 
-                                    <IonToggle
+                                    <AppToggle
                                         mode="ios"
                                         className="[--background:white]"
                                         color="emerald-700"
@@ -596,6 +635,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                 onActionButtonClick={async () => {
                     if (isPostConsent && isUpdated) {
                         try {
+                            let needsReconnect = false;
                             await guardedAction(async () => {
                                 await updateTerms(terms, shareDuration, () =>
                                     guardedAction(() => {})
@@ -606,11 +646,41 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                                     initialTerms,
                                     contractDetails.contract
                                 );
-                                const added = chosenHcpCategories(
-                                    terms,
-                                    contractDetails.contract
-                                ).some(category => !before.includes(category));
-                                if (added) {
+                                const chosen = chosenHcpCategories(terms, contractDetails.contract);
+                                const added = chosen.filter(category => !before.includes(category));
+                                if (added.length > 0 && isOAuthClientContract(contractDetails)) {
+                                    // LC-2461: an OAuth app stays connected on the grant from its
+                                    // sign-in, which already follows the terms for what it asked
+                                    // for. A category it did not ask for stays off for it, and the
+                                    // person is told to reconnect it.
+                                    const wallet = await initWallet();
+                                    const unusable = await categoriesTheAppCannotUse(wallet, {
+                                        contractUri: contractDetails.uri,
+                                        categories: added,
+                                    });
+                                    if (unusable.length > 0) {
+                                        const kept = chosen.filter(
+                                            category => !unusable.includes(category)
+                                        );
+                                        await updateTerms(
+                                            { ...terms, hcp: { categories: kept } },
+                                            shareDuration,
+                                            () => guardedAction(() => {})
+                                        );
+                                        setTerms(draft => {
+                                            draft.hcp = { categories: kept };
+                                        });
+                                        needsReconnect = true;
+                                        presentToast(
+                                            m['consentFlow.privacyData.hcpReconnect']({
+                                                app: contractDetails.name,
+                                                categories: unusable.map(categoryName).join(', '),
+                                            }),
+                                            { type: ToastTypeEnum.Error, hasDismissButton: true }
+                                        );
+                                        return;
+                                    }
+                                } else if (added.length > 0) {
                                     // Only agents the person already connected: editing terms
                                     // here must not reach the contract's other agents.
                                     await allowHcpFromTerms(await initWallet(), {
@@ -620,6 +690,7 @@ const ConsentFlowPrivacyAndData: React.FC<ConsentFlowPrivacyAndDataProps> = ({
                                     void queryClient.invalidateQueries({ queryKey: ['hcp'] });
                                 }
                             });
+                            if (needsReconnect) return;
                             presentToast('Successfully updated!', {
                                 type: ToastTypeEnum.Success,
                             });

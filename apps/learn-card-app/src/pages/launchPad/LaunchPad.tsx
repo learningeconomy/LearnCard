@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import queryString from 'query-string';
-import { useHistory, useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 
+import { getAiFeatureGateMessage } from '../../components/ai-feature-gate/aiFeatureGateMessage';
 import * as m from '../../paraglide/messages.js';
 import { TransP } from '../../i18n/TransP';
 
@@ -14,7 +15,6 @@ import { useFlags } from 'launchdarkly-react-client-sdk';
 import useAppConnectModal from '../../hooks/useConnectAppModal';
 import { useConsentFlowByUri } from '../consentFlow/useConsentFlow';
 
-import { IonPage, IonContent } from '@ionic/react';
 import LaunchPadHeader from './LaunchPadHeader/LaunchPadHeader';
 import LaunchPadBecomeAnApp from './LaunchPadBecomeAnApp';
 import LaunchPadAppListItem from './LaunchPadAppListItem';
@@ -38,6 +38,7 @@ import AppStoreListItem from './AppStoreListItem';
 import { AppStoreListSkeleton } from './AppStoreListItemSkeleton';
 import FeaturedCarousel from './FeaturedCarousel';
 import { NavBarLaunchPadIcon } from '../../components/svgs/NavBarLaunchPadIcon';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 const LaunchPad: React.FC = () => {
     const flags = useFlags();
@@ -60,7 +61,7 @@ const LaunchPad: React.FC = () => {
         })[tab]();
 
     const { isAiEnabled, reason } = useAiFeatureGate();
-    const history = useHistory();
+    const navigate = useNavigate();
     const { search } = useLocation();
     const {
         connectTo,
@@ -158,7 +159,7 @@ const LaunchPad: React.FC = () => {
             showBackdrop: false,
             onDidDismiss: dismissInfo => {
                 if (dismissInfo.detail.role === 'backdrop') {
-                    history.push('/launchpad');
+                    navigate('/launchpad');
                 }
             },
         });
@@ -175,7 +176,7 @@ const LaunchPad: React.FC = () => {
         if (contractDetails && !suppressContractModal && !consentedContractLoading) {
             const searchParams = new URLSearchParams(window.location.search);
             searchParams.set('suppressContractModal', 'true');
-            history.push({
+            navigate({
                 search: searchParams.toString(),
             });
             openConsentFlowModal();
@@ -284,10 +285,10 @@ const LaunchPad: React.FC = () => {
     }, [embedUrlParam, appNameParam, appImageParam]);
 
     return (
-        <IonPage className="bg-white">
+        <AppPage className="bg-white">
             <MainHeader customClassName="bg-linear-to-b/srgb from-white to-white/70 border-b border-white backdrop-blur-[5px] md:bg-white md:border-none md:bg-none md:backdrop-blur-none" />
             <GenericErrorBoundary>
-                <IonContent
+                <AppContent
                     fullscreen
                     scrollY={true}
                     color="grayscale-100"
@@ -327,9 +328,7 @@ const LaunchPad: React.FC = () => {
                                             AI Apps Unavailable
                                         </p>
                                         <p className="text-sm text-amber-800">
-                                            {reason === 'disabled_minor'
-                                                ? 'AI features are disabled for users under 18.'
-                                                : 'AI features are currently disabled. Adults can enable AI features in Privacy & Data settings.'}
+                                            {getAiFeatureGateMessage(reason)}
                                         </p>
                                     </div>
                                 </div>
@@ -612,9 +611,9 @@ const LaunchPad: React.FC = () => {
                             )}
                         </div>
                     </div>
-                </IonContent>
+                </AppContent>
             </GenericErrorBoundary>
-        </IonPage>
+        </AppPage>
     );
 };
 

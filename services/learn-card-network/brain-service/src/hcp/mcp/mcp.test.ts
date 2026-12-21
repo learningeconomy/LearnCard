@@ -4,9 +4,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 
 import { createGrant, revokeGrant } from '../v1/service/grants';
-import { createEntry } from '../v1/service/entries';
+import { acceptSuggestion, createEntry, withdrawEntry } from '../v1/service/entries';
+import { categoryAccess, grantResourceBody } from './grant-resource';
 import {
     CLIENT_DID,
+    OTHER_CLIENT_DID,
     PURPOSE,
     SUBJECT_DID,
     entryInput,
@@ -440,5 +442,186 @@ describe('HCP MCP Unit 2 HTTP (bearer)', () => {
         expect(info.extra?.grantId).toBe('urn:uuid:g');
         expect(info.expiresAt).toBe(1_800_000_000);
         expect(info.scopes).toEqual(['hcp:general_preferences:read']);
+    });
+});
+
+describe('HCP MCP suggest-only is plain to an agent (LC-2461)', () => {
+    const harness = makeHarness();
+    const tools = createHcpMcpTools({ hcp: harness.deps });
+    const tool = (name: string) => tools.find(t => t.name === name)!;
+    const authFor = (did: string, grantId: string, scopes: string[]): AuthInfo => ({
+        token: 't',
+        clientId: 'c',
+        scopes,
+        extra: { did, grantId, subjectDid: SUBJECT_DID },
+    });
+    const BOTH = ['hcp:general_preferences:read', 'hcp:general_preferences:write'];
+    let suggester: AuthInfo;
+    let other: AuthInfo;
+    let writer: AuthInfo;
+
+    beforeAll(async () => {
+        const grant = await createGrant(
+            harness.deps,
+            subject,
+            grantInput({ actions: ['read', 'write'] })
+        );
+        suggester = authFor(CLIENT_DID, grant.grantId, BOTH);
+        const otherGrant = await createGrant(
+            harness.deps,
+            subject,
+            grantInput({ actions: ['read', 'write'], clientDid: OTHER_CLIENT_DID })
+        );
+        other = authFor(OTHER_CLIENT_DID, otherGrant.grantId, BOTH);
+        const direct = await createGrant(
+            harness.deps,
+            subject,
+            grantInput({
+                actions: ['read', 'write'],
+                canWrite: true,
+                clientDid: 'did:key:z6MkWriter',
+            })
+        );
+        writer = authFor('did:key:z6MkWriter', direct.grantId, BOTH);
+    });
+
+    const write = (auth: AuthInfo, extra: Record<string, unknown> = {}) =>
+        tool('hcp_createEntry').handler(
+            {
+                categories: ['general_preferences'],
+                content: 'Likes dark mode',
+                declarationType: 'person-declared',
+                sourceContext: 'mcp-test',
+                ...extra,
+            },
+            { authInfo: auth }
+        );
+
+    it('hcp://grant gives each category one plain access, next to the raw fields', async () => {
+        const body = await grantResourceBody(harness.deps, suggester);
+        expect(body.categories).toEqual([
+            { category: 'general_preferences', access: 'read' },
+            { category: 'general_preferences', access: 'suggest' },
+        ]);
+        // The raw fields are still there.
+        expect(body.canWrite).toBe(false);
+        expect(body.access[0]?.actions).toEqual(['read', 'write']);
+        expect((await grantResourceBody(harness.deps, writer)).categories).toEqual([
+            { category: 'general_preferences', access: 'read' },
+            { category: 'general_preferences', access: 'write' },
+        ]);
+        expect(
+            categoryAccess({
+                canWrite: false,
+                access: [
+                    {
+                        type: CONTEXT_ACCESS_DETAIL_TYPE,
+                        actions: ['read'],
+                        categories: ['health_context'],
+                        purposes: [{ code: PURPOSE, description: 'x' }],
+                    },
+                ],
+            })
+        ).toEqual([{ category: 'health_context', access: 'read' }]);
+    });
+
+    it('a write to a suggest-only category says it is a pending suggestion', async () => {
+        const body = (await write(suggester)).structuredContent as Record<string, unknown>;
+        expect(body).toMatchObject({ suggested: true, status: 'pending_suggestion' });
+        expect(String(body.note)).toMatch(/review/);
+        expect(String(body.note)).toMatch(/until they accept/);
+        // A grant that may write directly gets no pending status.
+        const direct = (await write(writer)).structuredContent as Record<string, unknown>;
+        expect(direct.status).toBeUndefined();
+        expect(direct.suggested).toBeUndefined();
+    });
+
+    it('the write tool says upfront what suggest-only means and how assertedBy is set', () => {
+        const description = tool('hcp_createEntry').description ?? '';
+        expect(description).toMatch(/suggestion/);
+        expect(description).toMatch(/reviews it in LearnCard/);
+        expect(description).toMatch(/won't show up in reads until they accept/);
+        expect(description).toMatch(/assertedBy defaults to this client's DID/);
+    });
+
+    it('a model-inferred write with no assertedBy defaults it to the client', async () => {
+        const result = await write(suggester, {
+            declarationType: 'model-inferred',
+            confidence: 'medium',
+        });
+        expect(result.isError).toBeFalsy();
+        const ref = (result.structuredContent as { ref: string }).ref;
+        const read = await tool('hcp_getEntry').handler(
+            { ref, purpose: PURPOSE },
+            { authInfo: suggester }
+        );
+        expect(read.structuredContent).toMatchObject({ status: 'pending_suggestion', ref });
+    });
+
+    it('reading its own pending suggestion by ref is a pending result with nothing else', async () => {
+        const created = (await write(suggester, { content: 'Secret-ish note' }))
+            .structuredContent as {
+            ref: string;
+        };
+        const read = await tool('hcp_getEntry').handler(
+            { ref: created.ref, purpose: PURPOSE },
+            { authInfo: suggester }
+        );
+        expect(read.isError).toBeFalsy();
+        expect(read.structuredContent).toEqual({
+            ref: created.ref,
+            status: 'pending_suggestion',
+            note: expect.stringMatching(/review/),
+        });
+    });
+
+    it('answers a ref that is not its own exactly like one that does not exist', async () => {
+        const theirs = (await write(other, { content: 'Other client note' })).structuredContent as {
+            ref: string;
+        };
+        const unknown = await tool('hcp_getEntry').handler(
+            { ref: 'urn:uuid:00000000-0000-4000-8000-00000000dead', purpose: PURPOSE },
+            { authInfo: suggester }
+        );
+        const notOwn = await tool('hcp_getEntry').handler(
+            { ref: theirs.ref, purpose: PURPOSE },
+            { authInfo: suggester }
+        );
+        expect(unknown.isError).toBe(true);
+        expect(notOwn).toEqual(unknown);
+        expect(notOwn.structuredContent).toMatchObject({ type: 'scope-denied' });
+    });
+
+    it('once the person accepts it, it reads as an entry; once dismissed, it is denied again', async () => {
+        const accepted = (await write(suggester, { content: 'Accept me' })).structuredContent as {
+            ref: string;
+        };
+        const dismissed = (await write(suggester, { content: 'Dismiss me' })).structuredContent as {
+            ref: string;
+        };
+        const suggestions = await harness.store.listEntries(SUBJECT_DID, { limit: 100 });
+        const entryIdOf = (text: string) =>
+            suggestions.find(r => r.current.content.value === text)!.header.id;
+        await acceptSuggestion(harness.deps, subject, {
+            entryId: entryIdOf('Accept me'),
+            version: 1,
+        });
+        const read = await tool('hcp_getEntry').handler(
+            { ref: accepted.ref, purpose: PURPOSE },
+            { authInfo: suggester }
+        );
+        expect(read.structuredContent).toMatchObject({
+            entry: { content: { value: 'Accept me' } },
+        });
+        expect(read.structuredContent).not.toHaveProperty('status');
+        await withdrawEntry(harness.deps, subject, {
+            entryId: entryIdOf('Dismiss me'),
+            reason: 'No thanks',
+        } as never);
+        const gone = await tool('hcp_getEntry').handler(
+            { ref: dismissed.ref, purpose: PURPOSE },
+            { authInfo: suggester }
+        );
+        expect(gone.structuredContent).toMatchObject({ type: 'scope-denied' });
     });
 });

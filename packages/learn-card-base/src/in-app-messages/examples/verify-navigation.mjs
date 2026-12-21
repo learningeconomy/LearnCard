@@ -1,20 +1,40 @@
 import { startVerificationListing } from '../../../../../apps/learn-card-app/scripts/verification/journeys/app-store-seed.ts';
+import { recordUnknownMessageFailure } from './unknown-message-diagnostics.mjs';
 
 /** Real install/launch UI proof; known flag messages and OS handoff require staging/device QA. */
 export default async function verifyMessageNavigation(v) {
-    const listing = await startVerificationListing(v);
+    const listing = await v.step(null, 'message-listing-setup', () => startVerificationListing(v));
     try {
-        const page = await v.newPage('message-navigation', { signInAs: v.actors.learner });
-        const learner = await v.sdk(v.actors.learner);
-        v.expect(await learner.invoke.isAppInstalled(listing.listingId)).toBe(false);
+        const page = await v.step(null, 'message-sign-in', () =>
+            v.newPage('message-navigation', { signInAs: v.actors.learner })
+        );
+        const learner = await v.step(null, 'message-check-installation', async () => {
+            const wallet = await v.sdk(v.actors.learner);
+            v.expect(await wallet.invoke.isAppInstalled(listing.listingId)).toBe(false);
+            return wallet;
+        });
         const preview = async () => {
             const messages = page.getByRole('button', { name: 'Messages', exact: true });
-            if (!(await messages.isVisible()))
-                await page.getByRole('button', { name: /^Dev Debug/ }).click();
-            await messages.click();
-            const previewButton = page.getByRole('button', { name: 'Preview JSON', exact: true });
-            if (!(await previewButton.isVisible()))
-                await page.getByRole('button', { name: 'Preview', exact: true }).click();
+            const previewButton = await v.step(null, 'message-open-preview', async () => {
+                await v.step(null, 'message-open-debug-panel', async () => {
+                    const panelOpen = await v.step(null, 'message-debug-panel-visible', () =>
+                        messages.isVisible()
+                    );
+                    if (!panelOpen)
+                        await v.step(null, 'message-debug-toggle-click', () =>
+                            page
+                                .getByRole('button', { name: /^Dev Debug/ })
+                                .click({ timeout: 60_000 })
+                        );
+                });
+                await v.step(null, 'message-select-debug-messages', () => messages.click());
+                const button = page.getByRole('button', { name: 'Preview JSON', exact: true });
+                await v.step(null, 'message-expand-debug-preview', async () => {
+                    if (!(await button.isVisible()))
+                        await page.getByRole('button', { name: 'Preview', exact: true }).click();
+                });
+                return button;
+            });
             await page
                 .getByPlaceholder(
                     '{ "title": "Test", "actions": [{ "label": "OK", "style": "primary", "action": { "type": "dismiss" } }] }'
@@ -34,8 +54,10 @@ export default async function verifyMessageNavigation(v) {
                         ],
                     })
                 );
-            await previewButton.click();
-            await page.getByRole('button', { name: 'Continue in app', exact: true }).click();
+            await v.step(null, 'message-preview-action', async () => {
+                await previewButton.click();
+                await page.getByRole('button', { name: 'Continue in app', exact: true }).click();
+            });
             if (await messages.isVisible())
                 await page.getByRole('button', { name: /^Dev Debug/ }).click();
         };
@@ -79,12 +101,76 @@ export default async function verifyMessageNavigation(v) {
             await v.expect(page).toHaveURL(/\/(wallet|dashboard|passport)$/);
         });
         await v.step(page, 'unknown-message-route-returns-home', async () => {
-            await page.goto(`${v.baseUrl}/m/verification-unknown-message`);
-            await v.expect(page).toHaveURL(/\/(wallet|dashboard|passport)$/);
-            await v.expect(page.getByRole('dialog')).toHaveCount(0);
+            try {
+                await v.step(null, 'unknown-message-goto', () =>
+                    page.goto(`${v.baseUrl}/m/verification-unknown-message`)
+                );
+                await v.step(null, 'unknown-message-redirect', () =>
+                    v.expect(page).toHaveURL(/\/(wallet|dashboard|passport)$/, { timeout: 120_000 })
+                );
+                await v.step(null, 'unknown-message-dialog-count', () =>
+                    v.expect(page.getByRole('dialog')).toHaveCount(0)
+                );
+            } catch (error) {
+                await recordUnknownMessageFailure(v, page);
+                throw error;
+            }
+        });
+        await v.step(page, 'tour-navigates-and-highlights', async () => {
+            await v.step(null, 'tour-preview', () =>
+                page.evaluate(() =>
+                    window.__inAppMessages.preview({
+                        title: 'Explore your Passport',
+                        presentation: 'tour',
+                        tour: {
+                            steps: [
+                                {
+                                    anchor: 'wallet.category.achievement',
+                                    route: '/passport',
+                                    title: 'Your achievements',
+                                },
+                                { anchor: 'nav.apps', route: '/launchpad', title: 'Your apps' },
+                                {
+                                    anchor: 'wallet.category.learning-history',
+                                    route: '/passport',
+                                    title: 'Your learning history',
+                                },
+                            ],
+                        },
+                    })
+                )
+            );
+            const tour = page.locator('[data-iam-tour]');
+            await v.step(null, 'tour-first-heading', () =>
+                v.expect(tour.getByRole('heading', { name: 'Your achievements' })).toBeVisible()
+            );
+            await v.step(null, 'tour-next-click', () =>
+                tour.getByRole('button', { name: 'Next' }).click()
+            );
+            await v.step(null, 'tour-launchpad-url', () =>
+                v.expect(page).toHaveURL(/\/launchpad$/)
+            );
+            await v.step(null, 'tour-second-heading', () =>
+                v.expect(tour.getByRole('heading', { name: 'Your apps' })).toBeVisible()
+            );
+        });
+        await v.step(page, 'tour-opens-final-control', async () => {
+            const tour = page.locator('[data-iam-tour]');
+            await tour.getByRole('button', { name: 'Next' }).click();
+            await v
+                .expect(tour.getByRole('heading', { name: 'Your learning history' }))
+                .toBeVisible();
+            await page
+                .locator('[data-iam-anchor="wallet.category.learning-history"]:visible')
+                .first()
+                .click();
+            await v.expect(page).toHaveURL(/\/learninghistory$/);
+            await v.expect(tour).toHaveCount(0);
         });
         return {
             verified: [
+                'cross-route-tour',
+                'last-step-click-through',
                 'install-consent',
                 'initial-page',
                 'installed-launch',

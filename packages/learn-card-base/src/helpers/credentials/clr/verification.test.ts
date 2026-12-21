@@ -3,6 +3,7 @@ import type { VerificationCheck } from '@learncard/types';
 import { normalizeClrCredential } from './normalize';
 import type { ClrJsonObject } from './types';
 import {
+    classifyVerificationProblems,
     createClrVerificationSnapshot,
     createVerificationBudget,
     isClrRecordConfirmed,
@@ -203,10 +204,10 @@ describe('CLR occurrence verification', () => {
     );
 
     it.each([
-        ['expiration error: Credential is expired', 'expired'],
-        ['expiration error: Credential is no longer valid', 'expired'],
-        ['expiration error: Credential is not valid yet', 'not-yet-valid'],
-    ] as const)('separates %s from proof and status', async (error, validity) => {
+        ['expiration error: Credential is expired', 'expired', false],
+        ['expiration error: Credential is no longer valid', 'expired', false],
+        ['expiration error: Credential is not valid yet', 'not-yet-valid', true],
+    ] as const)('separates %s from proof and status', async (error, validity, confirmed) => {
         const result = await verifyClrCredentialTree(
             collection([signed('child')]),
             async credential =>
@@ -217,6 +218,37 @@ describe('CLR occurrence verification', () => {
             validity,
             lifecycle: 'unchecked',
         });
+        // A future start date is a neutral note, not a failure; expiry still fails.
+        expect(isClrRecordConfirmed(result.records.child)).toBe(confirmed);
+    });
+
+    it('records the start date of a not-yet-valid credential', async () => {
+        const result = await verifyClrCredentialTree(
+            collection([{ ...signed('child'), validFrom: '2027-06-30T00:00:00Z' }]),
+            async credential =>
+                credential.id === 'child'
+                    ? { ...success, errors: ['expiration error: Credential is not valid yet'] }
+                    : success
+        );
+        expect(result.records.child.validFrom).toBe('2027-06-30T00:00:00Z');
+    });
+
+    it('still fails a not-yet-valid credential whose signature is bad', async () => {
+        const result = await verifyClrCredentialTree(
+            collection([signed('child')]),
+            async credential =>
+                credential.id === 'child'
+                    ? {
+                          checks: [],
+                          warnings: [],
+                          errors: [
+                              'signature error: Verification equation was not satisfied',
+                              'expiration error: Credential is not valid yet',
+                          ],
+                      }
+                    : success
+        );
+        expect(result.records.child.proof).toBe('invalid');
         expect(isClrRecordConfirmed(result.records.child)).toBe(false);
     });
 
@@ -399,5 +431,75 @@ describe('CLR occurrence verification', () => {
         const result = await checking;
         expect(result.outer.proof).toBe('unavailable');
         expect(publish).toHaveBeenCalledTimes(published);
+    });
+});
+
+describe('classifyVerificationProblems', () => {
+    it.each<[{ warnings: string[]; errors: string[] }, string]>([
+        [{ warnings: [], errors: [] }, 'clear'],
+        [{ warnings: [], errors: ['expiration error: Credential is not valid yet'] }, 'clear'],
+    ])('reads %j as %s', (result, verdict) => {
+        expect(classifyVerificationProblems(result).verdict).toBe(verdict);
+    });
+
+    it('notes a future start date without counting it as a problem', () => {
+        expect(
+            classifyVerificationProblems({
+                warnings: [],
+                errors: ['expiration error: Credential is not valid yet'],
+            })
+        ).toEqual({ verdict: 'clear', notYetValid: true });
+    });
+
+    it.each([
+        ['signature error: Verification equation was not satisfied', 'invalid-proof'],
+        ['invalid signature', 'invalid-proof'],
+        ['Credential is revoked', 'revoked'],
+        ['credential has been suspended', 'suspended'],
+        ['expiration error: Credential is expired', 'expired'],
+    ])('treats %s as definitive (%s)', (error, reason) => {
+        expect(classifyVerificationProblems({ warnings: [], errors: [error] })).toMatchObject({
+            verdict: 'definitive',
+            reason,
+        });
+    });
+
+    it('treats a set status bit as definitive even when proof checks passed', () => {
+        expect(
+            classifyVerificationProblems({
+                warnings: [],
+                errors: [],
+                status: [
+                    {
+                        entryType: 'BitstringStatusListEntry',
+                        statusPurpose: 'revocation',
+                        statusListCredential: 'https://status.example/list',
+                        statusListIndex: '7',
+                        isSet: true,
+                    },
+                ],
+            } as Parameters<typeof classifyVerificationProblems>[0])
+        ).toMatchObject({ verdict: 'definitive', reason: 'revoked' });
+    });
+
+    it.each([
+        'Unable to resolve DID',
+        'network error',
+        'Unable to fetch status list credential: timeout',
+        'Unknown context: https://contexts.example/v1',
+        'JSON-LD expansion failed: loading document failed',
+        'proof verification failed: unable to resolve DID',
+        'unrecognized verifier error',
+    ])('treats %s as inconclusive (retry later, never a rejection)', error => {
+        expect(classifyVerificationProblems({ warnings: [], errors: [error] }).verdict).toBe(
+            'inconclusive'
+        );
+    });
+
+    it('treats warnings alone as inconclusive', () => {
+        expect(
+            classifyVerificationProblems({ warnings: ['could not check status'], errors: [] })
+                .verdict
+        ).toBe('inconclusive');
     });
 });

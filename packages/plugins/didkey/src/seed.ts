@@ -30,3 +30,19 @@ export const didKeySeedToBytes = (key: string): { seed: string; seedBytes: Uint8
 
     return { seed, seedBytes: toUint8Array(seed) };
 };
+
+/**
+ * Rejects weak seeds when a new account or seed is being created.
+ *
+ * Deriving keys from an existing seed (`didKeySeedToBytes`, `getDidKeyPlugin`,
+ * `getEd25519DidKeyFromSeed`) deliberately accepts every well-formed hex seed, including the
+ * all-zero seed, so identities created before this check keep deriving the same keys and DIDs.
+ * Call this only where a brand-new seed is minted or accepted for a brand-new account.
+ */
+export const assertNewSeedIsStrong = (key: string): void => {
+    const { seedBytes } = didKeySeedToBytes(key);
+
+    if (seedBytes.every(byte => byte === 0)) {
+        throw new Error('New seeds must not be all zeroes!');
+    }
+};

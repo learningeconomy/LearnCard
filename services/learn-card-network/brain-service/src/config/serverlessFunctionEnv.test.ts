@@ -35,6 +35,59 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('brain-service serverless provider environment', () => {
+    it('defines a production-only denial-surge alarm without notification actions', () => {
+        const service = load(
+            readFileSync(new URL('../../serverless.yml', import.meta.url), 'utf8')
+        );
+        expect(service.resources.Conditions.SendDenialAlarmProduction).toEqual({
+            'Fn::Equals': ['${sls:stage}', 'production'],
+        });
+        const alarm = service.resources.Resources.SendDenialSurgeAlarm;
+        expect(alarm.Type).toBe('AWS::CloudWatch::Alarm');
+        expect(alarm.Condition).toBe('SendDenialAlarmProduction');
+        expect(alarm.Properties).toMatchObject({
+            Namespace: 'LearnCard/BrainApi',
+            MetricName: 'Denials',
+            Dimensions: [
+                { Name: 'stage', Value: 'production' },
+                { Name: 'operation', Value: 'boost.send' },
+            ],
+            Statistic: 'Sum',
+            Period: 300,
+            EvaluationPeriods: 3,
+            DatapointsToAlarm: 2,
+            Threshold: 20,
+            ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+            TreatMissingData: 'notBreaching',
+        });
+        expect(alarm.Properties).not.toHaveProperty('AlarmActions');
+        expect(alarm.Properties).not.toHaveProperty('OKActions');
+        expect(alarm.Properties).not.toHaveProperty('InsufficientDataActions');
+    });
+
+    it('logs approved gateway metadata with Lambda text format for embedded metrics', () => {
+        const service = load(
+            readFileSync(new URL('../../serverless.yml', import.meta.url), 'utf8')
+        );
+        expect(JSON.parse(service.provider.logs.httpApi.format)).toEqual({
+            requestId: '$context.requestId',
+            requestTimeEpoch: '$context.requestTimeEpoch',
+            method: '$context.httpMethod',
+            routeKey: '$context.routeKey',
+            status: '$context.status',
+            integrationStatus: '$context.integrationStatus',
+            integrationLatency: '$context.integrationLatency',
+            responseLatency: '$context.responseLatency',
+        });
+        expect(service.resources.extensions.HttpApiLogGroup.Properties.RetentionInDays).toBe(30);
+        expect(service.provider.httpApi.cors.exposedResponseHeaders).toContain('X-Request-Id');
+        for (const lambda of ['ApiLambdaFunction', 'TrpcLambdaFunction']) {
+            expect(service.resources.extensions[lambda].Properties.LoggingConfig.LogFormat).toBe(
+                'Text'
+            );
+        }
+    });
+
     it('binds readable delivery to its retained KMS key and never forwards the local wrapping key', () => {
         const service = load(
             readFileSync(new URL('../../serverless.yml', import.meta.url), 'utf8')
@@ -159,6 +212,36 @@ describe('brain-service serverless provider environment', () => {
         expect(result.NEO4J_PASSWORD).toBe('neo4j-password');
         expect(result.SHARE_LINK_REQUEST_HASH_SECRET).toBe('hash-secret');
         expect(result.RUNTIME_SECRETS_ID).toBeUndefined();
+    });
+
+    it('forwards Recognition fallback settings only for opted-in LearnCard staging', () => {
+        const recognition = {
+            RECOGNITION_OAUTH_ISSUER_URL: 'https://issuer.example/recognition/oauth',
+            RECOGNITION_RESOURCE_URL: 'https://recognition.example/',
+            RECOGNITION_PERSONAL_ARTWORK_ORIGIN: 'https://badges.example',
+            RECOGNITION_SITE_URL: 'https://learncard.example',
+            RECOGNITION_OAUTH_BROKER_KEY: 'fixture-broker',
+            RECOGNITION_OAUTH_SIGNING_KEY: 'fixture-signer',
+        };
+        const staging = { stage: 'dev' };
+        const env: NodeJS.ProcessEnv = { NODE_ENV: 'test', ...recognition };
+        expect(functions.provider({ options: staging, env })).toMatchObject(recognition);
+        const disabled = [
+            functions.provider({ options: staging, env: { NODE_ENV: 'test' } }),
+            functions.provider({ env }),
+            functions.provider({ options: { stage: 'production' }, env }),
+            functions.provider({
+                options: staging,
+                env: { ...env, CONFIG_TENANT: 'scout' },
+            }),
+            functions.provider({
+                options: staging,
+                env: { ...env, RUNTIME_SECRETS_ID: 'staging-bundle' },
+            }),
+        ];
+        for (const result of disabled) {
+            for (const key of Object.keys(recognition)) expect(result).not.toHaveProperty(key);
+        }
     });
 
     it('never forwards Sentry build credentials or non-secret allowlists as fallbacks', () => {

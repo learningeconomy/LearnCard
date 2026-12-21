@@ -7,6 +7,7 @@ import { QueryBuilder, BindParam } from 'neogma';
 import { neogma } from '@instance';
 import type { Transaction } from 'neo4j-driver';
 import type { ConsentFlowExternalGrantExpectation } from '@learncard/types';
+import { getSentEndorsementRequestIds } from '@learncard/helpers';
 import { v4 as uuid } from 'uuid';
 
 import {
@@ -27,6 +28,10 @@ import { getBoostIdForCredentialInstance } from '@accesslayer/credential/relatio
 import { DbTermsType } from 'types/consentflowcontract';
 import { TRPCError } from '@trpc/server';
 import { runAudienceMutation } from '@accesslayer/consentflowcontract/relationships/recipients';
+import {
+    referralSelfTestIssuanceAllowed,
+    type ReferralSelfTestIssuanceClaim,
+} from '@accesslayer/consentflowcontract/referral-self-test-issuance';
 
 export const createSentCredentialRelationship = async (
     issuer: CredentialIssuer,
@@ -37,13 +42,17 @@ export const createSentCredentialRelationship = async (
     integrationId?: string,
     transaction?: Transaction
 ): Promise<void> => {
-    const properties = flattenObject({
+    const properties: Record<string, unknown> = flattenObject({
         to: to.profileId,
         date: new Date().toISOString(),
         ...(metadata ? { metadata } : {}),
         ...(activityId ? { activityId } : {}),
         ...(integrationId ? { integrationId } : {}),
     });
+    // Keep the derived keys on the edge as a Neo4j list, outside caller-controlled metadata.
+    if (metadata?.type === 'endorsement') {
+        properties.endorsementRequestIds = getSentEndorsementRequestIds(metadata);
+    }
 
     // Always write the Profile -> CREDENTIAL_SENT -> Credential edge from the
     // issuer's owner profile. Many existing queries (getBoostRecipients, etc.)
@@ -257,6 +266,7 @@ export const createContractCredentialRelationships = async ({
     listingId,
     allowConsumedOneTime = false,
     forceSuggest = false,
+    referralSelfTestClaim,
 }: {
     issuer: CredentialIssuer;
     writerProfileId: string;
@@ -272,6 +282,7 @@ export const createContractCredentialRelationships = async ({
     allowConsumedOneTime?: boolean;
     /** The sender asked for a suggestion even where it could write (LC-2423). */
     forceSuggest?: boolean;
+    referralSelfTestClaim?: ReferralSelfTestIssuanceClaim;
 }): Promise<ContractWriteAction> => {
     const date = new Date().toISOString();
     const owner = getIssuerOwnerProfile(issuer);
@@ -281,6 +292,13 @@ export const createContractCredentialRelationships = async ({
             ...(listingId ? [listingId] : []),
         ]),
     ];
+    // Commit the test receipt with the suggestion, even if the response to the sender is lost.
+    const testClaimCheck = referralSelfTestClaim
+        ? `MATCH (attempt:ReferralSelfTestIssuance {id: $testId, ownerToken: $testOwnerToken, credentialId: $credentialId})
+           WHERE attempt.completedAt IS NULL AND $forceSuggest AND boost.status = 'LIVE'
+             AND boost.id = $testBinding.boostId AND issuer.profileId = $testBinding.issuerId
+             AND ${referralSelfTestIssuanceAllowed}`
+        : '';
     const result = await runAudienceMutation(
         new QueryBuilder(
             new BindParam({
@@ -296,6 +314,11 @@ export const createContractCredentialRelationships = async ({
                 listingIds,
                 allowConsumedOneTime,
                 forceSuggest,
+                ...(referralSelfTestClaim && {
+                    testId: referralSelfTestClaim.id,
+                    testOwnerToken: referralSelfTestClaim.ownerToken,
+                    testBinding: referralSelfTestClaim.binding,
+                }),
                 sent: flattenObject({
                     to: recipient.profileId,
                     date,
@@ -335,8 +358,9 @@ export const createContractCredentialRelationships = async ({
                 MATCH (credential:Credential {id:$credentialId}), (boost:Boost {id:$boostId}),
                     (issuer:Profile {profileId:$issuerId})
                 WHERE boost.category IS NULL OR terms['terms.write.credentials.categories.' + boost.category] = true
+                ${testClaimCheck}
                 OPTIONAL MATCH (listing:AppStoreListing) WHERE listing.listing_id IN $listingIds
-                WITH terms, contract, credential, boost, issuer, collect(DISTINCT listing) AS listings
+                WITH terms, contract, credential, boost, issuer, collect(DISTINCT listing) AS listings${referralSelfTestClaim ? ', attempt' : ''}
                 WHERE size(listings) = size($listingIds)
                 CREATE (credential)-[:${Credential.getRelationshipByAlias('instanceOf').name}]->(boost)
                 CREATE (issuer)-[sent:${Profile.getRelationshipByAlias('credentialSent').name}]->(credential)
@@ -352,6 +376,13 @@ export const createContractCredentialRelationships = async ({
                         transaction.externalGrantHash = terms['terms.externalGrant.hash'])
                 ${termsReferralSnapshotCypher()}
                 CREATE (credential)-[:${Credential.getRelationshipByAlias('issuedViaTransaction').name} {date:$date}]->(transaction)
+                ${
+                    referralSelfTestClaim
+                        ? `CREATE (attempt)-[:ISSUED_TEST_OUTCOME]->(credential)
+                           CREATE (attempt)-[:TESTED_TERMS]->(terms)
+                           SET attempt.completedAt = timestamp()`
+                        : ''
+                }
                     RETURN transaction.id AS id, transaction.action AS action, false AS externalGrantMismatch
                 }
                 RETURN id, action, externalGrantMismatch

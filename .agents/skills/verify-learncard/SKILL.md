@@ -51,7 +51,7 @@ $LCV doctor --dir /tmp/lcv         # must report "ok": true and "authenticated":
 
 Each stack directory owns its **allocated ports**, endpoint configuration, and lock. The app, Brain, LearnCloud, LCA API, Neo4j, MongoDB and partner app ports are stored in `state.json`; use doctor output or `v.stack` rather than assuming 3000/4000/4321. Local `did:web` identities embed the allocated Brain port. Distinct directories can coexist with each other and `lc dev`; verification does not overwrite the dev server's tenant/index configuration or adopt an existing listener. This isolates ports, not RAM or shared checkout edits.
 
-The verifier serves `/branding/*` images directly from the tracked `environments/learncard/assets/branding/` directory. A clean checkout needs no generated `public/branding/` files or `lc dev` preparation; another tenant's generated public branding cannot override the verifier's LearnCard assets.
+The verifier serves `/branding/*` images directly from the tracked `apps/learn-card-app/environments/learncard/assets/branding/` directory. A clean checkout needs no generated `public/branding/` files or `lc dev` preparation; another tenant's generated public branding cannot override the verifier's LearnCard assets.
 
 Ports also have user-private, per-port ownership claims under `/tmp/learncard-verification-<uid>-ports/`, held until `down`; this is not a global stack lock. Claims prevent another verifier from allocating a temporarily unbound port, including the partner port before its journey starts. Stale claims are retained conservatively: recover them with ownership-checked teardown of their stack directory, never by deleting claims or adopting listeners. An unrelated process can still steal a released socket during startup handoff; startup must fail rather than adopt it.
 
@@ -203,7 +203,7 @@ $LCV script /tmp/my-check.mjs --dir /tmp/lcv [--headed] [--video]
 $LCV script -e 'const lc = await v.sdk(v.actors.issuer); return lc.id.did();' --dir /tmp/lcv
 ```
 
-A runnable reference lives at [scripts/example.ts](scripts/example.ts) (`$LCV script .agents/skills/verify-learncard/scripts/example.ts --dir /tmp/lcv`). The `v` API is `VerificationContext` in `scripts/verification/types.ts` plus `expect`, `stack` (URLs), `cli(args, workdir?)` and `db`. Tips:
+A runnable reference lives at [scripts/example.ts](scripts/example.ts) (`$LCV script .agents/skills/verify-learncard/scripts/example.ts --dir /tmp/lcv`). The `v` API is `VerificationContext` in `apps/learn-card-app/scripts/verification/types.ts` plus `expect`, `stack` (URLs), `cli(args, workdir?)` and `db`. Tips:
 
 - `v.actors.{learner,recipient,issuer}` are fresh per run. `v.newActor('role')` mints more.
 - `v.newPage(label, { signInAs, createProfile: false })` leaves the account profile-less, so you can drive onboarding at `/login`.

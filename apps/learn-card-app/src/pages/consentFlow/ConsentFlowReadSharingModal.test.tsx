@@ -8,9 +8,10 @@ vi.mock('learn-card-base', () => ({
     useModal: () => ({ closeModal: mocks.closeModal }),
     useGetCredentialList: mocks.getList,
 }));
-vi.mock('@ionic/react', () => ({
-    IonPage: ({ children }: PropsWithChildren) => <main>{children}</main>,
-    IonContent: ({ children }: PropsWithChildren) => <div>{children}</div>,
+vi.mock('learn-card-base/ui/chrome', async importOriginal => ({
+    ...(await importOriginal<typeof import('learn-card-base/ui/chrome')>()),
+    AppPage: ({ children }: PropsWithChildren) => <main>{children}</main>,
+    AppContent: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock('../../hooks/useContractCategoryInfo', () => ({
     useContractCategoryInfo: () => ({ title: 'Branch of service' }),

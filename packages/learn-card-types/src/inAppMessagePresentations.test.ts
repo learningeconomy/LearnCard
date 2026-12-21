@@ -2,6 +2,36 @@ import { describe, expect, it } from 'vitest';
 import { inAppMessageValidator, parseInAppMessagesFlagWithErrors } from './inAppMessages';
 
 describe('rich message schema', () => {
+    it('requires tour steps with safe anchor IDs, local destinations and visible titles', () => {
+        const message = { id: 'guide', title: 'Guide', presentation: 'tour' };
+        const step = {
+            anchor: 'wallet.category.achievement',
+            title: 'Achievements',
+            route: '/passport',
+        };
+        expect(
+            inAppMessageValidator.parse({ ...message, tour: { steps: [step] } }).tour?.steps
+        ).toEqual([step]);
+        for (const steps of [
+            [],
+            [{ ...step, anchor: 'a"]' }],
+            [{ ...step, title: '  ' }],
+            [{ ...step, route: '//example.com' }],
+            [{ ...step, route: '/%2fexample.com' }],
+        ]) {
+            expect(inAppMessageValidator.safeParse({ ...message, tour: { steps } }).success).toBe(
+                false
+            );
+        }
+        expect(inAppMessageValidator.safeParse(message).success).toBe(false);
+        expect(
+            inAppMessageValidator.safeParse({
+                ...message,
+                presentation: 'modal',
+                tour: { steps: [step] },
+            }).success
+        ).toBe(false);
+    });
     it('defaults iframe internal navigation to denied and preserves explicit destinations', () => {
         const draft = {
             id: 'frame',
@@ -30,6 +60,24 @@ describe('rich message schema', () => {
                 }).success
             ).toBe(false);
         }
+    });
+    it.each([
+        { dismissible: false },
+        { actions: [{ label: 'Open', action: { type: 'dismiss' } }] },
+    ])('isolates a tour with unsupported settings %j', settings => {
+        const tour = {
+            presentation: 'tour',
+            title: 'Guide',
+            tour: { steps: [{ anchor: 'nav.apps', title: 'Apps' }] },
+        };
+        const result = parseInAppMessagesFlagWithErrors({
+            messages: [
+                { ...tour, id: 'invalid', ...settings },
+                { ...tour, id: 'valid' },
+            ],
+        });
+        expect(result.flag.messages.map(message => message.id)).toEqual(['valid']);
+        expect(result.invalid).toHaveLength(1);
     });
     it('keeps legacy defaults', () => {
         expect(inAppMessageValidator.parse({ id: 'old', title: 'Hello' })).toMatchObject({

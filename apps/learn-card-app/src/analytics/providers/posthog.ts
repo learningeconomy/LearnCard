@@ -8,9 +8,17 @@ import {
 } from '../events';
 import { getSharedEventContext, shouldDropEvents } from '../sharedContext';
 import { getLogger } from 'learn-card-base';
+import { scrubShareTelemetry } from '../../components/share-links/sharePrivacy';
+import { scrubRecognitionConsentText } from '../../hooks/sanitize';
+import {
+    isTranscriptTelemetryEvent,
+    sanitizeTranscriptEventPayload,
+    type TranscriptTelemetryEvent,
+} from '../../hooks/transcriptTelemetry';
 const log = getLogger('posthog');
 
 type CaptureLike = {
+    event?: string;
     properties?: Record<string, unknown>;
     $set?: Record<string, unknown>;
     $set_once?: Record<string, unknown>;
@@ -75,7 +83,7 @@ export const scrubUrl = (value: unknown): unknown => {
     try {
         url = new URL(value);
     } catch {
-        return value;
+        return scrubRecognitionConsentText(value);
     }
 
     for (const key of [...url.searchParams.keys()]) {
@@ -124,7 +132,7 @@ export const applyPostHogHygiene = <T extends CaptureLike>(event: T): T | null =
     scrubUrlBag(event.$set);
     scrubUrlBag(event.$set_once);
 
-    return event;
+    return event.event === '$exception' ? scrubShareTelemetry(event) : event;
 };
 
 /**
@@ -145,6 +153,8 @@ export class PostHogProvider implements AnalyticsProvider {
     private canCapture: () => boolean;
 
     private abortController: AbortController | null = null;
+
+    private transcriptCaptureEnabled = false;
 
     constructor(config: PostHogConfig, dependencies: PostHogProviderDependencies = {}) {
         this.config = config;
@@ -209,12 +219,59 @@ export class PostHogProvider implements AnalyticsProvider {
         event: E,
         properties: EventPayload<E>
     ): Promise<void> {
+        if (isTranscriptTelemetryEvent(event)) {
+            await this.trackTranscriptDiagnostic(event, properties as Record<string, unknown>);
+            return; // Never fall back to the identified SDK.
+        }
         if (!this.posthog) return;
 
         try {
             this.posthog.capture(event, properties as Record<string, unknown>);
         } catch (error) {
             log.error('[Analytics:PostHog] track error', error);
+        }
+    }
+
+    private async trackTranscriptDiagnostic(
+        event: TranscriptTelemetryEvent,
+        properties: Record<string, unknown>
+    ): Promise<void> {
+        const signal = this.abortController?.signal;
+        if (
+            !this.transcriptCaptureEnabled ||
+            !signal ||
+            signal.aborted ||
+            !this.canCapture() ||
+            shouldDropEvents() ||
+            !this.fetchRequest
+        )
+            return;
+
+        try {
+            const { environment, app_version, platform } = getSharedEventContext();
+            await this.fetchRequest(getPostHogCaptureUrl(this.config.apiHost), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'omit',
+                referrerPolicy: 'no-referrer',
+                redirect: 'error',
+                signal,
+                body: JSON.stringify({
+                    api_key: this.config.apiKey,
+                    event,
+                    properties: {
+                        ...sanitizeTranscriptEventPayload(event, properties),
+                        environment,
+                        app_version,
+                        platform,
+                        distinct_id: this.randomUUID(),
+                        $process_person_profile: false,
+                        $geoip_disable: true,
+                    },
+                }),
+            });
+        } catch {
+            // Diagnostics are best-effort. Do not log the payload or use another sink.
         }
     }
 
@@ -278,12 +335,14 @@ export class PostHogProvider implements AnalyticsProvider {
     }
 
     async setEnabled(enabled: boolean): Promise<void> {
+        this.transcriptCaptureEnabled = false;
         if (!this.posthog) return;
 
         try {
             if (enabled) {
                 if (!this.canCapture() || this.abortController?.signal.aborted) return;
                 this.posthog.opt_in_capturing();
+                this.transcriptCaptureEnabled = true;
             } else {
                 this.abortController?.abort();
                 this.posthog.reset();

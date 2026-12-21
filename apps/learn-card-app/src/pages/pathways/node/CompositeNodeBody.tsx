@@ -30,7 +30,7 @@
 
 import React from 'react';
 
-import { IonIcon } from '@ionic/react';
+import { AppIcon } from 'learn-card-base/ui/icon';
 import { motion } from 'framer-motion';
 import {
     arrowForwardOutline,
@@ -39,8 +39,8 @@ import {
     lockClosedOutline,
     openOutline,
     trailSignOutline,
-} from 'ionicons/icons';
-import { useHistory } from 'react-router-dom';
+} from 'learn-card-base/icons/ionicons';
+import { useNavigate } from 'react-router';
 
 import { AnalyticsEvents, useAnalytics } from '../../../analytics';
 import { pathwayStore } from '../../../stores/pathways';
@@ -65,7 +65,7 @@ interface CompositeNodeBodyProps {
 // ---------------------------------------------------------------------------
 
 const CompositeNodeBody: React.FC<CompositeNodeBodyProps> = ({ parentPathway, parentNode }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const analytics = useAnalytics();
 
     const pathways = pathwayStore.use.pathways();
@@ -93,13 +93,13 @@ const CompositeNodeBody: React.FC<CompositeNodeBodyProps> = ({ parentPathway, pa
         // feed for it. Previously we replaced to Today, which felt
         // like a context collapse; the sub-pathway would show up
         // there too, but out of spatial context.
-        history.replace('/pathways/map');
+        navigate('/pathways/map', { replace: true });
     };
 
     const handleImport = () => {
         // The referenced pathway isn't loaded. The author wants the
         // learner to add it — Build is where CTDL import lives.
-        history.push('/pathways/build');
+        navigate('/pathways/build');
     };
 
     // -----------------------------------------------------------------
@@ -156,7 +156,7 @@ const InlineExpandableCard: React.FC<{
                                border border-emerald-100 flex items-center justify-center"
                     aria-hidden
                 >
-                    <IonIcon icon={layersOutline} className="text-emerald-700 text-sm" />
+                    <AppIcon icon={layersOutline} className="text-emerald-700 text-sm" />
                 </span>
 
                 <div className="min-w-0 flex-1">
@@ -251,7 +251,7 @@ const InlineExpandableCard: React.FC<{
                                text-sm font-medium hover:opacity-90 transition-opacity
                                flex items-center justify-center gap-1.5"
                 >
-                    <IonIcon icon={trailSignOutline} className="text-base" aria-hidden />
+                    <AppIcon icon={trailSignOutline} className="text-base" aria-hidden />
                     {progress.completed > 0 ? 'Continue' : 'Start'} {nested.title}
                 </button>
 
@@ -291,7 +291,7 @@ const LinkOutCard: React.FC<{
                 }`}
                 aria-hidden
             >
-                <IonIcon
+                <AppIcon
                     icon={locked ? lockClosedOutline : openOutline}
                     className={`text-base ${locked ? 'text-grayscale-500' : 'text-emerald-700'}`}
                 />
@@ -327,7 +327,7 @@ const LinkOutCard: React.FC<{
                                transition-colors"
                 >
                     Open {nested.title}
-                    <IonIcon icon={arrowForwardOutline} className="text-xs" aria-hidden />
+                    <AppIcon icon={arrowForwardOutline} className="text-xs" aria-hidden />
                 </button>
             </div>
         </motion.div>
@@ -353,7 +353,7 @@ const MissingPathwayCard: React.FC<{
                        flex items-center justify-center"
             aria-hidden
         >
-            <IonIcon icon={cloudDownloadOutline} className="text-amber-700 text-base" />
+            <AppIcon icon={cloudDownloadOutline} className="text-amber-700 text-base" />
         </span>
 
         <div className="min-w-0 flex-1 space-y-v3-2">
@@ -379,7 +379,7 @@ const MissingPathwayCard: React.FC<{
                            hover:opacity-90 transition-opacity"
             >
                 Go to Build
-                <IonIcon icon={arrowForwardOutline} className="text-xs" aria-hidden />
+                <AppIcon icon={arrowForwardOutline} className="text-xs" aria-hidden />
             </button>
         </div>
     </motion.div>

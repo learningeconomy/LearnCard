@@ -120,7 +120,6 @@ vi.mock('../../pages/consentFlow/FullScreenConsentFlow', () => ({
         return <div data-testid="consent-review">Consent review</div>;
     },
 }));
-vi.mock('@ionic/react', () => ({ IonIcon: () => null }));
 vi.mock('../network-prompts/hooks/useLCNGatedAction', () => ({
     default: () => ({ gate: async () => ({ prompted: false }) }),
 }));

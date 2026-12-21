@@ -244,6 +244,7 @@ export const SessionPlanDataValidator = z.object({
     objectives: z.array(z.string()).describe('Key learning objectives for the session'),
     roadmap: z
         .array(RoadmapModuleValidator)
+        .min(1)
         .describe('Structured modules outlining the learning path'),
 });
 

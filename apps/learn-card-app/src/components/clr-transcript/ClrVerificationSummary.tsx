@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { IonIcon } from '@ionic/react';
+import { AppIcon } from 'learn-card-base/ui/icon';
 import {
     alertCircleOutline,
     businessOutline,
@@ -12,13 +12,14 @@ import {
     shieldCheckmarkOutline,
     shieldOutline,
     timeOutline,
-} from 'ionicons/icons';
+} from 'learn-card-base/icons/ionicons';
 import * as m from '../../paraglide/messages.js';
 import { useKnownDIDRegistry } from 'learn-card-base/hooks/useRegistry';
 import {
     isClrPublisherVerified,
     isClrRecordConfirmed,
 } from 'learn-card-base/helpers/credentials/clr/verification';
+import { formatClrDate } from 'learn-card-base/helpers/credentials/clr/presentation';
 import type { ClrTranscriptDisplayModel } from 'learn-card-base/helpers/credentials/clr/renderer';
 import type {
     ClrVerificationSnapshot,
@@ -41,17 +42,26 @@ const statusText = (node: ClrCredentialVerification): string => {
     const labels: string[] = [];
     if (node.proof === 'invalid') labels.push(m['clrRenderer.signatureUnconfirmed']());
     if (node.validity === 'expired') labels.push(m['clrRenderer.credentialExpired']());
-    if (node.validity === 'not-yet-valid') labels.push(m['clrRenderer.notYetValid']());
     if (node.lifecycle === 'revoked') labels.push(m['clrRenderer.revoked']());
     if (node.lifecycle === 'suspended') labels.push(m['clrRenderer.suspended']());
     if (node.proof === 'unavailable' || node.lifecycle === 'unavailable')
         labels.push(m['clrRenderer.couldNotVerify']());
     if (node.binding === 'mismatch') labels.push(m['clrRenderer.issuedDifferentLearner']());
     if (node.binding === 'unknown') labels.push(m['clrRenderer.learnerMatchUnknown']());
-    if (labels.length) return labels.join(' · ');
-    return node.proof === 'verified'
-        ? m['clrRenderer.verifiedLabel']()
-        : m['clrRenderer.unsigned']();
+    if (!labels.length)
+        labels.push(
+            node.proof === 'verified'
+                ? m['clrRenderer.verifiedLabel']()
+                : m['clrRenderer.unsigned']()
+        );
+    // A future start date is a neutral note next to the verdict, never a failure.
+    if (node.validity === 'not-yet-valid') labels.push(validFromText(node));
+    return labels.join(' · ');
+};
+
+const validFromText = (node: ClrCredentialVerification): string => {
+    const date = node.validFrom ? formatClrDate(node.validFrom) : '';
+    return date ? m['clrRenderer.validFromDate']({ date }) : m['clrRenderer.notYetValid']();
 };
 
 const verificationTheme = (
@@ -67,7 +77,7 @@ const verificationTheme = (
     if (
         node.lifecycle === 'revoked' ||
         node.lifecycle === 'suspended' ||
-        node.validity ||
+        node.validity === 'expired' ||
         node.binding === 'mismatch'
     )
         return { icon: alertCircleOutline, tone: 'bg-amber-50 text-amber-900' };
@@ -90,7 +100,7 @@ const VerificationMark = ({
                 : 'gap-1.5 px-2 py-0.5 text-xs font-medium leading-4'
         } ${prominent && icon === checkmarkCircleOutline ? 'bg-emerald-100/60 text-emerald-701' : tone}`}
     >
-        <IonIcon
+        <AppIcon
             aria-hidden="true"
             icon={icon}
             className={prominent ? 'size-5 shrink-0' : 'size-4 shrink-0'}
@@ -101,13 +111,13 @@ const VerificationMark = ({
 
 const EvidenceLine = ({ icon, children }: { icon: string; children: React.ReactNode }) => (
     <p className="flex min-w-0 items-start gap-2 text-xs leading-relaxed text-grayscale-600">
-        <IonIcon aria-hidden="true" icon={icon} className="mt-0.5 h-4 w-4 shrink-0" />
+        <AppIcon aria-hidden="true" icon={icon} className="mt-0.5 h-4 w-4 shrink-0" />
         <span className="min-w-0 wrap-anywhere">{children}</span>
     </p>
 );
 
 const VerificationDisclosureChevron = () => (
-    <IonIcon
+    <AppIcon
         aria-hidden="true"
         icon={chevronDownOutline}
         className="h-4 w-4 shrink-0 self-center text-grayscale-500 group-open:rotate-180 motion-safe:transition-transform"
@@ -193,7 +203,7 @@ const VerificationField = ({
 }) => (
     <div className="relative min-w-0 ps-9 wrap-anywhere">
         <dt className="text-base font-semibold leading-snug">
-            <IonIcon
+            <AppIcon
                 aria-hidden="true"
                 icon={icon}
                 className="absolute start-0 top-0.5 size-5 text-grayscale-700"
@@ -379,7 +389,7 @@ const RegistryLabel = ({
                     }}
                     className="inline-flex min-h-8 items-center gap-1.5 self-start rounded-[20px] px-2 text-xs font-medium text-grayscale-700 hover:bg-grayscale-100 focus-visible:outline-2 focus-visible:outline-emerald-600 aria-disabled:opacity-40"
                 >
-                    <IonIcon aria-hidden="true" icon={refreshOutline} className="h-4 w-4" />
+                    <AppIcon aria-hidden="true" icon={refreshOutline} className="h-4 w-4" />
                     {m['common.tryAgain']()}
                 </button>
             )}
@@ -462,10 +472,6 @@ export const ClrVerificationSummary = ({
             m['clrRenderer.recordsExpired'],
         ],
         [
-            exceptions.filter(entry => entry.node.validity === 'not-yet-valid'),
-            m['clrRenderer.recordsNotYetValid'],
-        ],
-        [
             exceptions.filter(entry => entry.node.lifecycle === 'revoked'),
             m['clrRenderer.recordsRevoked'],
         ],
@@ -523,7 +529,7 @@ export const ClrVerificationSummary = ({
             aria-disabled={!snapshot.complete}
             className="inline-flex min-h-10 items-center justify-center gap-2 self-start rounded-[20px] border border-grayscale-300 bg-white px-3 text-xs font-medium text-grayscale-700 hover:bg-grayscale-10 focus-visible:outline-2 focus-visible:outline-emerald-600 aria-disabled:cursor-wait aria-disabled:opacity-40"
         >
-            <IonIcon aria-hidden="true" icon={refreshOutline} className="h-4 w-4 shrink-0" />
+            <AppIcon aria-hidden="true" icon={refreshOutline} className="h-4 w-4 shrink-0" />
             {snapshot.complete
                 ? m['clrRenderer.retryVerification']()
                 : m['clrRenderer.checkingVerification']()}
@@ -562,7 +568,7 @@ export const ClrVerificationSummary = ({
                 <span
                     className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${outerTheme.tone}`}
                 >
-                    <IonIcon aria-hidden="true" icon={outerTheme.icon} className="h-4 w-4" />
+                    <AppIcon aria-hidden="true" icon={outerTheme.icon} className="h-4 w-4" />
                 </span>
                 <span
                     className={`min-w-0 self-center wrap-anywhere ${
@@ -580,7 +586,7 @@ export const ClrVerificationSummary = ({
                             : 'border-grayscale-200 bg-grayscale-10 text-grayscale-900'
                     }`}
                 >
-                    <IonIcon
+                    <AppIcon
                         aria-hidden="true"
                         icon={shieldOutline}
                         className="mt-0.5 size-4 shrink-0"
@@ -613,7 +619,7 @@ export const ClrVerificationSummary = ({
                     <details className="group rounded-xl border border-grayscale-200 bg-white">
                         <summary className={disclosureClass}>
                             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-grayscale-100 text-grayscale-700">
-                                <IonIcon
+                                <AppIcon
                                     aria-hidden="true"
                                     icon={shieldCheckmarkOutline}
                                     className="h-[18px] w-[18px]"
@@ -725,7 +731,7 @@ export const ClrVerificationSummary = ({
                                                           : ''
                                                 }`}
                                             >
-                                                <IonIcon
+                                                <AppIcon
                                                     aria-hidden="true"
                                                     icon={
                                                         groupConfirmed
@@ -787,7 +793,7 @@ export const ClrVerificationSummary = ({
                                                 key={entry.id}
                                                 className="flex min-w-0 gap-2 px-2.5 py-2 sm:gap-2.5 sm:p-3"
                                             >
-                                                <IonIcon
+                                                <AppIcon
                                                     aria-hidden="true"
                                                     icon={documentTextOutline}
                                                     className="mt-0.5 h-4 w-4 shrink-0 text-grayscale-500"

@@ -44,7 +44,12 @@ export const Lightbox: React.FC<LightboxProps> = ({
 }) => {
     const currentItem = items.find(item => item.url === currentUrl);
     const innerRef = useRef<HTMLImageElement>(null);
-    const [videoMetadata, setVideoMetadata] = useState<VideoMetadata | null>(null);
+    const [videoResult, setVideoResult] = useState<{
+        url: string;
+        metadata: VideoMetadata;
+    } | null>(null);
+    const videoMetadata =
+        videoResult && videoResult.url === currentUrl ? videoResult.metadata : null;
 
     const goToNextItem = useCallback(() => {
         const currentIndex = items.findIndex(item => item.url === currentUrl);
@@ -83,16 +88,18 @@ export const Lightbox: React.FC<LightboxProps> = ({
     }, [currentUrl, currentItem, goToNextItem, goToPreviousItem, setCurrentUrl]);
 
     useEffect(() => {
+        let cancelled = false;
         const fetchMetadata = async () => {
             if (currentItem?.type === 'video') {
                 const metadata = await getVideoMetadata(currentItem.url);
-                setVideoMetadata(metadata);
-            } else {
-                setVideoMetadata(null);
+                if (!cancelled) setVideoResult({ url: currentItem.url, metadata });
             }
         };
 
         fetchMetadata();
+        return () => {
+            cancelled = true;
+        };
     }, [currentItem]);
 
     if (!currentUrl || !currentItem) return null;
@@ -121,9 +128,9 @@ export const Lightbox: React.FC<LightboxProps> = ({
                 />
             )}
 
-            {currentItem.type === 'video' && videoMetadata?.embedUrl && (
+            {currentItem.type === 'video' && videoMetadata && (
                 <div className="relative w-[90vw] max-w-[800px] aspect-video">
-                    {canEmbedVideoIframe(videoMetadata.type) ? (
+                    {videoMetadata.embedUrl && canEmbedVideoIframe(videoMetadata.type) ? (
                         <iframe
                             src={videoMetadata.embedUrl}
                             className="absolute top-0 left-0 w-full h-full rounded-md"
@@ -136,6 +143,7 @@ export const Lightbox: React.FC<LightboxProps> = ({
                         <ExternalVideoFallback
                             url={getExternalVideoUrl(videoMetadata, currentItem.url)}
                             thumbnailUrl={videoMetadata.thumbnailUrl}
+                            label={videoMetadata.embedUrl ? undefined : 'Open Video'}
                             className="absolute top-0 left-0"
                         />
                     )}

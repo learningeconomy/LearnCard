@@ -1,5 +1,100 @@
 # @welibraryos/lca-api-service
 
+## 1.10.4
+
+### Patch Changes
+
+- [#2299](https://github.com/learningeconomy/LearnCard/pull/2299) [`8bfd3777272d7e10fcb0aa01b002a06193af42a4`](https://github.com/learningeconomy/LearnCard/commit/8bfd3777272d7e10fcb0aa01b002a06193af42a4) Thanks [@Custard7](https://github.com/Custard7)! - ClassLink sign-ups get escrow recovery and the PIN step by default (LC-2485). lca-api adds a `recoveryContactEmail` claim for ClassLink accounts that don't use their school email as their sign-in email, and `AuthUser.recoveryContactEmail` lets the app seal escrow to it. It is never a sign-in email or an account-join key.
+
+- Updated dependencies [[`8bfd3777272d7e10fcb0aa01b002a06193af42a4`](https://github.com/learningeconomy/LearnCard/commit/8bfd3777272d7e10fcb0aa01b002a06193af42a4), [`209d84b5e2d453d7444324c03ea6363b20e73b5b`](https://github.com/learningeconomy/LearnCard/commit/209d84b5e2d453d7444324c03ea6363b20e73b5b), [`b69188861512b411b5c1ad2427df78cb1084616e`](https://github.com/learningeconomy/LearnCard/commit/b69188861512b411b5c1ad2427df78cb1084616e), [`037ebad72b5f10dfdabfeac1d0bb72e8fb142a62`](https://github.com/learningeconomy/LearnCard/commit/037ebad72b5f10dfdabfeac1d0bb72e8fb142a62), [`76a6494f5d4ce73c01f142c3df4a265179edddf3`](https://github.com/learningeconomy/LearnCard/commit/76a6494f5d4ce73c01f142c3df4a265179edddf3), [`7e776cdd4bdf547fa371c6eaac21c7561c26744e`](https://github.com/learningeconomy/LearnCard/commit/7e776cdd4bdf547fa371c6eaac21c7561c26744e)]:
+    - @learncard/types@7.6.0
+    - @learncard/helpers@2.1.5
+    - @learncard/core@11.0.6
+    - @learncard/init@5.0.2
+    - @learncard/did-web-plugin@2.0.6
+    - @learncard/didkit-plugin@2.0.6
+    - @learncard/didkit-plugin-node@1.0.6
+    - @learncard/sss-key-manager@1.1.4
+
+## 1.10.3
+
+### Patch Changes
+
+- [#2254](https://github.com/learningeconomy/LearnCard/pull/2254) [`2895ded47ce410659b0403239fd6c660d824305c`](https://github.com/learningeconomy/LearnCard/commit/2895ded47ce410659b0403239fd6c660d824305c) Thanks [@goblincore](https://github.com/goblincore)! - Let an organization owner configure approval for new Friday Recognition nominations. Automatic approval applies only to the selected published badge revisions and enrolled recipients, within the weekly limit. Recipients claim through the existing signed badge flow. Automatic approvals leave a durable audit and notify the organization owner.
+
+- Updated dependencies [[`54ce16f9d8949c96764a0b9d88be282e6064ca4f`](https://github.com/learningeconomy/LearnCard/commit/54ce16f9d8949c96764a0b9d88be282e6064ca4f), [`2895ded47ce410659b0403239fd6c660d824305c`](https://github.com/learningeconomy/LearnCard/commit/2895ded47ce410659b0403239fd6c660d824305c)]:
+    - @learncard/types@7.5.0
+    - @learncard/core@11.0.5
+    - @learncard/helpers@2.1.4
+    - @learncard/init@5.0.1
+    - @learncard/did-web-plugin@2.0.5
+    - @learncard/didkit-plugin@2.0.5
+    - @learncard/didkit-plugin-node@1.0.5
+    - @learncard/sss-key-manager@1.1.3
+
+## 1.10.2
+
+### Patch Changes
+
+- Updated dependencies [[`72b97d9018816575da590c4a320924ed2ef98b76`](https://github.com/learningeconomy/LearnCard/commit/72b97d9018816575da590c4a320924ed2ef98b76), [`6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7`](https://github.com/learningeconomy/LearnCard/commit/6fc2dd4edbd0e649af46321563d1f0e2a6cbefc7), [`191e7788779a754810992232edd7c632013a1b57`](https://github.com/learningeconomy/LearnCard/commit/191e7788779a754810992232edd7c632013a1b57)]:
+    - @learncard/init@5.0.0
+    - @learncard/didkit-plugin@2.0.4
+    - @learncard/didkit-plugin-node@1.0.4
+    - @learncard/types@7.4.0
+    - @learncard/core@11.0.4
+    - @learncard/helpers@2.1.3
+    - @learncard/did-web-plugin@2.0.4
+    - @learncard/sss-key-manager@1.1.2
+
+## 1.10.1
+
+### Patch Changes
+
+- Updated dependencies [[`ea337166057bed7ebee4e1e1312b89d3031ce467`](https://github.com/learningeconomy/LearnCard/commit/ea337166057bed7ebee4e1e1312b89d3031ce467)]:
+    - @learncard/types@7.3.0
+    - @learncard/core@11.0.3
+    - @learncard/helpers@2.1.2
+    - @learncard/init@4.0.3
+    - @learncard/did-web-plugin@2.0.3
+    - @learncard/didkit-plugin@2.0.3
+    - @learncard/didkit-plugin-node@1.0.3
+    - @learncard/sss-key-manager@1.1.1
+
+## 1.10.0
+
+### Minor Changes
+
+- [#2082](https://github.com/learningeconomy/LearnCard/pull/2082) [`e5c660c32b04275f25975a2a350176fd395d93fb`](https://github.com/learningeconomy/LearnCard/commit/e5c660c32b04275f25975a2a350176fd395d93fb) Thanks [@Custard7](https://github.com/Custard7)! - ClassLink account continuity (LC-2409), server side. lca-api now enforces who may add a ClassLink personal email (`CLASSLINK_ACCOUNT_CONTINUITY_ENABLED`, off by default; `CLASSLINK_ACCOUNT_CONTINUITY_DEFAULT`; per-district `accountContinuity`) and refuses with a stable reason code. When eligible, verifying a personal email promotes it to the account's sign-in email and returns a custom token to sign back in. An independently held real sign-in address is preserved, and a stored alias is kept distinct from the working sign-in address. On demotion the school identity uses its synthetic address; the school email keeps signing in through an alias while the district trusts it and the student used ClassLink within `schoolEmailAliasMaxIdleDays` (default 365, per district, 0 turns it off). Email-code login, network hand-off and the Keycloak bridge (which now requires `email_verified`) resolve users through one helper. New routes: `classlink.getAccountContinuity` and `classlink.removePersonalEmail`, with matching `lca-api-plugin` methods. Recovery tokens now record `proof: 'email-otp'`. Escrow records a digest of the sealed contact (remote mode) so continuity can ask a PIN account to confirm its PIN and re-seal to the new email; confirming is limited to 5 an hour, 10 failed per PIN and 2 uncommitted share versions. Security notices also go to the school address while its alias is live, including a new `escrow-reset-started` email template when a PIN reset starts. Deleting an account or its ClassLink data demotes only the promotion owned by that identity. Already-authorized interrupted account deletions are retried by a bounded server job. Changing or removing the sign-in email needs a ClassLink or sign-in-email code sign-in in the last 24 hours (reason `recent_sign_in_required`) and sends a new `sign-in-email-changed` notice to the previous address and the school address. `classlink.getAccountContinuity` no longer writes; it reports `reconcilePending`, and the new `classlink.reconcilePersonalEmail` mutation (plugin `classlinkReconcilePersonalEmail`) undoes an interrupted change.
+
+    **SDK compatibility:** `classlinkStartPersonalEmail`, `classlinkVerifyPersonalEmail` and `classlinkRemovePersonalEmail` now require a `session` proof from the current Firebase or Keycloak device session. Refresh the proof at mutation time, and prompt the user to sign in again when it is unavailable or no longer recent. The server never trusts another device’s sign-in for this operation.
+
+### Patch Changes
+
+- Updated dependencies [[`e5c660c32b04275f25975a2a350176fd395d93fb`](https://github.com/learningeconomy/LearnCard/commit/e5c660c32b04275f25975a2a350176fd395d93fb), [`bed313b3aba37777ae7b3cb20b19bdab98741713`](https://github.com/learningeconomy/LearnCard/commit/bed313b3aba37777ae7b3cb20b19bdab98741713)]:
+    - @learncard/email-templates@2.1.0
+    - @learncard/types@7.2.0
+    - @learncard/sss-key-manager@1.1.0
+    - @learncard/core@11.0.2
+    - @learncard/helpers@2.1.1
+    - @learncard/init@4.0.2
+    - @learncard/did-web-plugin@2.0.2
+    - @learncard/didkit-plugin@2.0.2
+    - @learncard/didkit-plugin-node@1.0.2
+
+## 1.9.3
+
+### Patch Changes
+
+- Updated dependencies [[`74311059e5ec0b0af00e8be09f5243c226b58dc8`](https://github.com/learningeconomy/LearnCard/commit/74311059e5ec0b0af00e8be09f5243c226b58dc8), [`36681c3113deabdba4c9544b1667dd20c5b06ac2`](https://github.com/learningeconomy/LearnCard/commit/36681c3113deabdba4c9544b1667dd20c5b06ac2), [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`d8c27a75c3b049acb33937079cebb288cfc9b419`](https://github.com/learningeconomy/LearnCard/commit/d8c27a75c3b049acb33937079cebb288cfc9b419), [`244687da6f665b5b7b6ec53dface682123eeccb0`](https://github.com/learningeconomy/LearnCard/commit/244687da6f665b5b7b6ec53dface682123eeccb0), [`119b802c54cb77dd6c66b08dc6de9aecdeaefcdf`](https://github.com/learningeconomy/LearnCard/commit/119b802c54cb77dd6c66b08dc6de9aecdeaefcdf), [`862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1`](https://github.com/learningeconomy/LearnCard/commit/862c1d92dd979dccaa8ba84f9d03a971fd3c5ca1)]:
+    - @learncard/types@7.1.0
+    - @learncard/helpers@2.1.0
+    - @learncard/didkit-plugin@2.0.1
+    - @learncard/core@11.0.1
+    - @learncard/init@4.0.1
+    - @learncard/did-web-plugin@2.0.1
+    - @learncard/didkit-plugin-node@1.0.1
+    - @learncard/sss-key-manager@1.0.1
+
 ## 1.9.2
 
 ### Patch Changes

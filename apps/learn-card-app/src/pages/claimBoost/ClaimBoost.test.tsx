@@ -9,6 +9,9 @@ import ClaimBoost from './ClaimBoost';
 
 const mocks = vi.hoisted(() => ({
     did: 'did:key:learner',
+    isLoggedIn: true,
+    challenge: 'challenge',
+    accountId: 'learner',
     networkUrl: 'http://network.example.test/trpc',
     cloudUrl: 'http://cloud.example.test/trpc',
     switchedDid: '',
@@ -18,6 +21,7 @@ const mocks = vi.hoisted(() => ({
     getClaimBoostWithLinkStatus: vi.fn(),
     getIndex: vi.fn(),
     syncCredentialToContracts: vi.fn(),
+    storageResolve: vi.fn(),
     push: vi.fn(),
     initWallet: vi.fn(),
     newModal: vi.fn(),
@@ -29,19 +33,21 @@ const mocks = vi.hoisted(() => ({
     verifyCredential: vi.fn(),
 }));
 
-vi.mock('react-router-dom', () => ({
-    useHistory: () => ({ push: mocks.push, replace: mocks.replace }),
-}));
+vi.mock('react-router', async () => {
+    const { navigateFromHistory } = await import('learn-card-base/test-utils/navigateFromHistory');
+    return {
+        useNavigate: () => navigateFromHistory({ push: mocks.push, replace: mocks.replace }),
+    };
+});
 vi.mock('@capacitor/core', () => ({
     Capacitor: { isNativePlatform: () => false },
 }));
 vi.mock('@learncard/react', () => ({ getVCDisplayCardVariant: () => 'default' }));
-vi.mock('@ionic/react', () => ({
-    IonPage: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    IonRow: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-    IonSpinner: () => <div role="status">Loading</div>,
-    useIonAlert: () => [vi.fn(), vi.fn()],
-    useIonModal: () => [vi.fn(), vi.fn()],
+vi.mock('learn-card-base/ui/overlays/useAppAlert', () => ({
+    useAppAlert: () => [vi.fn(), vi.fn()],
+}));
+vi.mock('learn-card-base/ui/overlays/useAppOverlayModal', () => ({
+    useAppOverlayModal: () => [vi.fn(), vi.fn()],
 }));
 vi.mock('learn-card-base', async () => ({
     invalidateCredentialIndexQueries: (
@@ -59,15 +65,20 @@ vi.mock('learn-card-base', async () => ({
         all: ['connectionPrompts'],
         pending: (did: string) => ['connectionPrompts', 'pending', did],
     },
-    switchedProfileStore: { get: { switchedDid: () => mocks.switchedDid } },
+    currentUserStore: { useTracked: { currentUser: () => ({ uid: mocks.accountId }) } },
+    switchedProfileStore: {
+        get: { switchedDid: () => mocks.switchedDid },
+        use: { switchedDid: () => mocks.switchedDid },
+    },
     getLogger: () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn() }),
     redirectStore: { set: { lcnRedirect: vi.fn() } },
     useDeviceTypeByWidth: () => ({ isMobile: true }),
     useGetCredentialWithEdits: () => ({ credentialWithEdits: undefined }),
     useGetVCInfo: () => ({ issuerName: 'Issuer', issuerProfileImageElement: null }),
-    useIsLoggedIn: () => true,
+    useIsLoggedIn: () => mocks.isLoggedIn,
     useModal: () => ({ closeModal: vi.fn(), newModal: mocks.newModal }),
-    usePathQuery: () => new URLSearchParams('boostUri=lc%3Aboost%3Aone&challenge=challenge'),
+    usePathQuery: () =>
+        new URLSearchParams({ boostUri: 'lc:boost:one', challenge: mocks.challenge }),
     useToast: () => ({ presentToast: mocks.presentToast }),
     useWallet: () => ({
         addVCtoWallet: mocks.addVCtoWallet,
@@ -138,6 +149,7 @@ vi.mock('learn-card-base/helpers/credentialHelpers', () => ({
 }));
 vi.mock('learn-card-base/stores/NetworkStore', () => ({
     networkStore: {
+        use: { networkUrl: () => mocks.networkUrl },
         get: {
             networkApiUrl: () => 'https://network.example',
             networkUrl: () => mocks.networkUrl,
@@ -180,6 +192,8 @@ vi.mock('../../paraglide/messages.js', () => ({
     'claim.notFound.title': () => 'Not found',
     'common.accept': () => 'Accept',
     'common.loading': () => 'Loading',
+    'common.login': () => 'Login',
+    'claim.didAuth.loginRequired': () => 'Please log in to continue.',
     'contacts.joinBoost': () => 'Join',
     'contacts.joined': () => 'Joined',
     'contacts.joining': () => 'Joining',
@@ -245,6 +259,7 @@ const deferred = <T,>() => {
 };
 
 const boost = {
+    '@context': ['https://www.w3.org/2018/credentials/v1'],
     id: 'urn:uuid:boost',
     issuer: 'did:key:issuer',
     name: 'Safety Training',
@@ -271,6 +286,9 @@ describe('ClaimBoost recovery', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.did = 'did:key:learner';
+        mocks.isLoggedIn = true;
+        mocks.challenge = 'challenge';
+        mocks.accountId = 'learner';
         mocks.networkUrl = 'http://network.example.test/trpc';
         mocks.cloudUrl = 'http://cloud.example.test/trpc';
         mocks.switchedDid = '';
@@ -286,6 +304,7 @@ describe('ClaimBoost recovery', () => {
         records = [];
         mocks.requestDuplicateResolution.mockResolvedValue({ action: 'save', isDuplicate: false });
         mocks.verifyCredential.mockResolvedValue([]);
+        mocks.storageResolve.mockReset().mockResolvedValue(boost);
         mocks.getClaimBoostWithLinkStatus.mockResolvedValue({ status: 'absent' });
         mocks.claimBoostWithLink.mockResolvedValue('lc:credential:claimed');
         mocks.getIndex.mockImplementation(async (query: { id?: string; uri?: string }) =>
@@ -303,9 +322,102 @@ describe('ClaimBoost recovery', () => {
                 claimBoostWithLink: mocks.claimBoostWithLink,
                 getClaimBoostWithLinkStatus: mocks.getClaimBoostWithLinkStatus,
                 verifyCredential: mocks.verifyCredential,
+                getLCNClient: () => ({ storage: { resolve: { query: mocks.storageResolve } } }),
             },
         });
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 200, json: async () => boost }));
+    });
+
+    it('opens sign-in for a private Recognition link and loads the preview with wallet auth', async () => {
+        mocks.challenge = 'recognition-v1.private-claim';
+        mocks.isLoggedIn = false;
+        const queryClient = new QueryClient();
+        const page = () => (
+            <QueryClientProvider client={queryClient}>
+                <ClaimBoost />
+            </QueryClientProvider>
+        );
+        const { rerender } = render(page());
+
+        expect(screen.getByText('Please log in to continue.')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Login' }));
+        expect(mocks.newModal).toHaveBeenCalledOnce();
+        expect(fetch).not.toHaveBeenCalled();
+        expect(mocks.initWallet).not.toHaveBeenCalled();
+
+        mocks.isLoggedIn = true;
+        rerender(page());
+
+        await screen.findByText('Credential preview');
+        expect(mocks.storageResolve).toHaveBeenCalledWith(
+            { uri: 'lc:boost:one', challenge: 'recognition-v1.private-claim' },
+            { signal: expect.any(AbortSignal) }
+        );
+        expect(fetch).not.toHaveBeenCalled();
+        expect(mocks.verifyCredential).not.toHaveBeenCalled();
+
+        mocks.isLoggedIn = false;
+        rerender(page());
+        expect(screen.queryByText('Credential preview')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Login' })).toBeTruthy();
+    });
+
+    it('verifies a Recognition preview with a proof', async () => {
+        mocks.challenge = 'recognition-v1.private-claim';
+        const signed = {
+            ...boost,
+            proof: {
+                type: 'DataIntegrityProof',
+                cryptosuite: 'eddsa-rdfc-2022',
+                proofPurpose: 'assertionMethod',
+                verificationMethod: 'did:key:issuer#key',
+            },
+        };
+        mocks.storageResolve.mockResolvedValue(signed);
+
+        await renderClaim();
+
+        await waitFor(() => expect(mocks.verifyCredential).toHaveBeenCalledWith(signed, {}, true));
+    });
+
+    it('keeps a denied Recognition preview private without falling back to the public endpoint', async () => {
+        mocks.challenge = 'recognition-v1.private-claim';
+        mocks.storageResolve.mockRejectedValue(new Error('Claim link is unavailable'));
+        const queryClient = new QueryClient();
+
+        render(
+            <QueryClientProvider client={queryClient}>
+                <ClaimBoost />
+            </QueryClientProvider>
+        );
+
+        await waitFor(() => expect(mocks.storageResolve).toHaveBeenCalledOnce());
+        await screen.findAllByText('Not found');
+        expect(screen.queryByText('Credential preview')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled();
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('retains the legacy public preview across sign-in without remaking the request', async () => {
+        mocks.isLoggedIn = false;
+        const queryClient = new QueryClient();
+        const page = () => (
+            <QueryClientProvider client={queryClient}>
+                <ClaimBoost />
+            </QueryClientProvider>
+        );
+        const { rerender } = render(page());
+
+        await screen.findByText('Credential preview');
+        expect(fetch).toHaveBeenCalledWith(
+            'https://network.example/storage/resolve?uri=lc%3Aboost%3Aone&challenge=challenge'
+        );
+
+        mocks.isLoggedIn = true;
+        rerender(page());
+        expect(screen.getByText('Credential preview')).toBeTruthy();
+        expect(fetch).toHaveBeenCalledOnce();
+        expect(mocks.storageResolve).not.toHaveBeenCalled();
     });
 
     it('uses the fetched signed credential, not the display credential with an added boostId', async () => {

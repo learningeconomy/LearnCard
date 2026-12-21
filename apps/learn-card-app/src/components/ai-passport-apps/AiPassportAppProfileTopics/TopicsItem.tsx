@@ -1,45 +1,57 @@
 import React from 'react';
-import { useHistory } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import SlimCaretRight from '../../svgs/SlimCaretRight';
-import AiSessionsContainer from '../../ai-sessions/AiSessionsContainer';
 
-import { useModal, useDeviceTypeByWidth } from 'learn-card-base';
+import { useModal, useDeviceTypeByWidth, getLogger } from 'learn-card-base';
 
 import { getAiTopicTitle } from '../../new-ai-session/newAiSession.helpers';
 
 import { VC, Boost } from '@learncard/types';
 import { ModalTypes } from 'learn-card-base';
 
+const log = getLogger('topics-item');
+
 export const TopicsItem: React.FC<{
     topicVc?: VC;
     topicBoost?: Boost;
     sessions?: Boost[];
 }> = ({ topicVc, topicBoost, sessions }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const { newModal, closeModal, closeAllModals } = useModal();
     const { isDesktop } = useDeviceTypeByWidth();
 
     const topicTitle = getAiTopicTitle(topicVc);
+    const openSessionsPage = () => {
+        closeAllModals();
+        navigate(`/ai/sessions?topicBoostUri=${encodeURIComponent(topicBoost?.uri ?? '')}`);
+    };
 
     return (
         <div
             role="button"
             onClick={() => {
                 if (isDesktop) {
-                    closeAllModals();
-                    history.push(
-                        `/ai/sessions?topicBoostUri=${encodeURIComponent(topicBoost?.uri ?? '')}`
-                    );
+                    openSessionsPage();
                 } else {
-                    newModal(
-                        <AiSessionsContainer
-                            topicUri={topicBoost?.uri}
-                            hideNavBar
-                            handleGoBack={closeModal}
-                        />,
-                        { hideButton: true },
-                        { mobile: ModalTypes.FullScreen, desktop: ModalTypes.Right }
+                    import('../../ai-sessions/AiSessionsContainer').then(
+                        ({ default: AiSessionsContainer }) => {
+                            newModal(
+                                <AiSessionsContainer
+                                    topicUri={topicBoost?.uri}
+                                    hideNavBar
+                                    handleGoBack={closeModal}
+                                />,
+                                { hideButton: true },
+                                { mobile: ModalTypes.FullScreen, desktop: ModalTypes.Right }
+                            );
+                        },
+                        error => {
+                            // Chunk failed to load: open the same sessions as the desktop
+                            // page, whose lazy route retries and owns the error boundary.
+                            log.warn('AiSessionsContainer chunk failed; opening the page', error);
+                            openSessionsPage();
+                        }
                     );
                 }
             }}

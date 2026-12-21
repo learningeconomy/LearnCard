@@ -2183,6 +2183,36 @@ export class ChatDB {
             .toArray();
     }
 
+    /** Verify a tutor exchange without loading conversation text into the badge flow. */
+    public async hasTutorRecognitionExchange(did: string, threadId: string): Promise<boolean> {
+        assertRawCredentialOwner(did);
+        if ((await this.getThreadMode(did, threadId)) !== 'ai-tutor') return false;
+
+        const receipt = await assertCurrentAiConsent('model-inference');
+        const inSession = {
+            did,
+            threadId,
+            consentRevision: receipt.revision,
+            content: { $type: 'string' as const, $ne: '' },
+        };
+        const firstLearnerTurn = await this.messages.findOne(
+            { ...inSession, role: 'user' },
+            { sort: { created_at: 1 }, projection: { created_at: 1 } }
+        );
+        if (!firstLearnerTurn) return false;
+
+        return Boolean(
+            await this.messages.findOne(
+                {
+                    ...inSession,
+                    role: 'assistant',
+                    created_at: { $gte: firstLearnerTurn.created_at },
+                },
+                { projection: { _id: 1 } }
+            )
+        );
+    }
+
     /* ------------------------ verifiable credentials ------------------- */
     public async storeVC(did: string, vc: DBCredentialRecord) {
         const replacedVersion = await this.withOwnerWrite(did, async () => {

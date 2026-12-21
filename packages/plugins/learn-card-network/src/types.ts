@@ -1,9 +1,26 @@
 import type {
+    RegisterClrEndorsementShareInput,
+    GetVisibleClrEndorsementsInput,
+    GetVisibleClrEndorsementCountsInput,
+    VisibleClrEndorsementCounts,
+    SetClrEndorsementVisibilityInput,
+} from '@learncard/types';
+import type {
     ReferralAudienceContractUpdate,
     ReferralAudienceInput,
     ReferralAudienceResult,
 } from '@learncard/types';
-import type { CampaignAudienceResult } from '@learncard/types';
+import type {
+    CampaignAudienceResult,
+    RecognitionDraftInput,
+    RecognitionDraftReceipt,
+    RecognitionScheduleApprovalPolicyResult,
+    RecognitionScheduleApprovalSettings,
+    RecognitionScheduleApprovalSettingsInput,
+    RecognitionSetScheduleApprovalPolicyInput,
+    RecognitionTemplateList,
+    RecognitionTemplateListInput,
+} from '@learncard/types';
 import type {
     CreateReadableDeliveryRecipient,
     ReadableDeliveryRecipient,
@@ -12,15 +29,18 @@ import type {
 } from '@learncard/types';
 import type {
     SendContractRequest,
+    IntegrationWebhookExpectedConfig,
     IntegrationWebhookRegistration,
     IntegrationWebhookSecretRotation,
     IntegrationWebhookStatus,
     IntegrationTestEventResult,
+    IntegrationEventDelivery,
     IntegrationEventsResponse,
     PaginatedContractConnections,
     SendContractRequestResult,
     ContractRequest,
     ContractSentRequest,
+    PaginatedContractSentRequests,
     ConsentFlowContractRequestForProfile,
     GuardianApprovalRequestStatus,
 } from '@learncard/types';
@@ -48,6 +68,8 @@ import type {
     ConsentFlowContractVersion,
     ConsentFlowConsentStatus,
     ConsentFlowExternalGrantExpectation,
+    IssueReferralPromotion,
+    VerifyReferralPromotion,
 } from '@learncard/types';
 import {
     LCNProfile,
@@ -453,6 +475,13 @@ export type LearnCardNetworkPluginMethods = {
     resolveShareLink: (id: string, passcode?: string) => Promise<ShareLinkPublicState>;
     getShareLinkContent: (id: string, passcode?: string) => Promise<ShareLinkPublicContentView>;
     acknowledgeShareLinkView: (receipt: string) => Promise<AcknowledgeViewOutput>;
+    registerClrEndorsementShare: (input: RegisterClrEndorsementShareInput) => Promise<{ ok: true }>;
+    getVisibleClrEndorsements: (input: GetVisibleClrEndorsementsInput) => Promise<string[]>;
+    getVisibleClrEndorsementCounts: (
+        input: GetVisibleClrEndorsementCountsInput
+    ) => Promise<VisibleClrEndorsementCounts>;
+    setClrEndorsementVisibility: (input: SetClrEndorsementVisibilityInput) => Promise<{ ok: true }>;
+    getOwnedClrEndorsementVisibility: (targetId: string) => Promise<string[]>;
 
     blockProfile: (profileId: string) => Promise<boolean>;
     unblockProfile: (profileId: string) => Promise<boolean>;
@@ -473,7 +502,11 @@ export type LearnCardNetworkPluginMethods = {
     ) => Promise<boolean>;
     getReceivedCredentials: (from?: string) => Promise<SentCredentialInfo[]>;
     getRevokedCredentials: () => Promise<string[]>;
-    getSentCredentials: (to?: string) => Promise<SentCredentialInfo[]>;
+    /** With a recipient and getEndorsementRequestDigest result, return only that request's delivery. */
+    getSentCredentials: (
+        to?: string,
+        endorsementRequestId?: string
+    ) => Promise<SentCredentialInfo[]>;
     getIncomingCredentials: (from?: string) => Promise<SentCredentialInfo[]>;
     deleteCredential: (uri: string) => Promise<boolean>;
 
@@ -972,8 +1005,14 @@ export type LearnCardNetworkPluginMethods = {
         childProfileId?: string
     ) => Promise<boolean>;
 
-    /** A request addressed to an email has no `profile` until it is accepted. */
+    /** Compatibility array: follows pages, falling back to the legacy array only if paging is unavailable. */
     getContractSentRequests: (contractUri: string) => Promise<ContractSentRequest[]>;
+
+    /** Send order; default 25, maximum 200. Email requests omit `profile` until accepted. */
+    getPaginatedContractSentRequests: (
+        contractUri: string,
+        options?: { limit?: number; cursor?: string }
+    ) => Promise<PaginatedContractSentRequests>;
 
     getRequestStatusForProfile: (
         targetProfileId: string,
@@ -1048,6 +1087,22 @@ export type LearnCardNetworkPluginMethods = {
     updateAuthGrant: (id: string, updates: Partial<AuthGrantType>) => Promise<boolean>;
     revokeAuthGrant: (id: string) => Promise<boolean>;
     getAPITokenForAuthGrant: (id: string) => Promise<string>;
+
+    /** Use a Recognition draft API token scoped to the requested template. */
+    draftRecognition: (input: RecognitionDraftInput) => Promise<RecognitionDraftReceipt>;
+    /** Lists eligible templates scoped to the Recognition draft API token. */
+    listRecognitionTemplates: (
+        input?: RecognitionTemplateListInput
+    ) => Promise<RecognitionTemplateList>;
+    /** Read Friday approval settings and available nominations as the organization owner. */
+    getRecognitionScheduleApprovalSettings: (
+        input?: RecognitionScheduleApprovalSettingsInput,
+        signal?: AbortSignal
+    ) => Promise<RecognitionScheduleApprovalSettings>;
+    /** Save a Friday approval policy against the revision the organization owner reviewed. */
+    setRecognitionScheduleApprovalPolicy: (
+        input: RecognitionSetScheduleApprovalPolicyInput
+    ) => Promise<RecognitionScheduleApprovalPolicyResult>;
 
     /** Queue 1–100 credentials; workers may start up to a minute later. Use sendCredentialViaInbox for immediate single issuance. */
     sendCredentialsViaInbox: (batch: IssueInboxCredentialBatch) => Promise<InboxBatchReceipt>;
@@ -1221,11 +1276,13 @@ export type LearnCardNetworkPluginMethods = {
     /**
      * Sets, replaces or removes (`null`) the webhook URL of an integration. The first time a URL
      * is set, the signing secret is created and returned once in `secret`; store it then, it
-     * cannot be read again. Setting a URL also enables contract events.
+     * cannot be read again. Setting a URL also enables contract events. Passing the reviewed
+     * URL and secret version in `expected` rejects a stale change with CONFLICT.
      */
     setIntegrationWebhook: (
         id: string,
-        webhookUrl: string | null
+        webhookUrl: string | null,
+        expected?: IntegrationWebhookExpectedConfig
     ) => Promise<IntegrationWebhookRegistration>;
     /**
      * Reads the webhook configuration and delivery health of an integration: URL, state
@@ -1235,15 +1292,32 @@ export type LearnCardNetworkPluginMethods = {
     getIntegrationWebhook: (id: string) => Promise<IntegrationWebhookStatus>;
     /**
      * Replaces the webhook signing secret and returns the new one once. The secret it replaces
-     * stays valid for 24 hours. The first secret comes from setIntegrationWebhook.
+     * stays valid for 24 hours. The first secret comes from setIntegrationWebhook. Passing the
+     * reviewed `expected` configuration rejects a stale rotation with CONFLICT.
      */
-    rotateIntegrationWebhookSecret: (id: string) => Promise<IntegrationWebhookSecretRotation>;
+    rotateIntegrationWebhookSecret: (
+        id: string,
+        expected?: IntegrationWebhookExpectedConfig
+    ) => Promise<IntegrationWebhookSecretRotation>;
     /**
      * Sends one signed `integration.test` event to the integration's webhook URL right away
      * and returns `{ delivered, httpStatus, latencyMs, error }`. Limited to 10 per integration
      * per minute.
      */
     sendIntegrationTestEvent: (id: string) => Promise<IntegrationTestEventResult>;
+    /**
+     * Reads webhook delivery state for one retained event from an integration associated with the
+     * caller. Requires `integrations:read` for API tokens. Returns `null` if the event is missing or
+     * expired.
+     */
+    getIntegrationEventDelivery: (
+        id: string,
+        eventId: string
+    ) => Promise<IntegrationEventDelivery | null>;
+    /** Obtain a short-lived proof after the staging service verifies a complete referral test. */
+    issueReferralPromotionReceipt: (input: IssueReferralPromotion) => Promise<string>;
+    /** Check a production proposal against a receipt from the official staging service. */
+    verifyReferralPromotionReceipt: (input: VerifyReferralPromotion) => Promise<boolean>;
     /**
      * Reads the ordered change feed of contract events for an integration. Pass the returned
      * cursor as `since` to continue. A cursor older than the 30-day retention window is

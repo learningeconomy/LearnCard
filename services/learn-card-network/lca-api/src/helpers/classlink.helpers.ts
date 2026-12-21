@@ -5,6 +5,7 @@ import { getClassLinkConfig } from './classlink.config';
 import {
     ClassLinkEmailMissing,
     ClassLinkProviderUnavailable,
+    ClassLinkAccountNotRostered,
     ClassLinkTokenInvalid,
 } from './classlink.errors';
 import {
@@ -215,14 +216,24 @@ export const verifyClassLinkIdToken = async (
             requiredClaims: ['exp', 'iat', 'sub'],
             maxIatSkewSeconds: MAX_IAT_SKEW_SECONDS,
         });
-        const claims = claimsValidator.parse(payload);
-        if (!nonce || claims.nonce !== nonce) {
+        // Check the nonce before claim shape, so only a token bound to this attempt can
+        // produce the more specific not-rostered error.
+        if (!nonce || payload.nonce !== nonce) {
             logVerifyFailure('binding', { code: 'nonce' });
             throw new ClassLinkTokenInvalid();
         }
-        return claims;
+        const parsed = claimsValidator.safeParse(payload);
+        if (!parsed.success) {
+            logVerifyFailure('verify', parsed.error);
+            const onlySourcedId = parsed.error.issues.every(
+                issue => issue.path[0] === 'classLink_sourcedId'
+            );
+            throw onlySourcedId ? new ClassLinkAccountNotRostered() : new ClassLinkTokenInvalid();
+        }
+        return parsed.data;
     } catch (error) {
-        if (error instanceof ClassLinkTokenInvalid) throw error;
+        if (error instanceof ClassLinkTokenInvalid || error instanceof ClassLinkAccountNotRostered)
+            throw error;
         if (error instanceof OidcIatSkewError) {
             logVerifyFailure('binding', { code: 'iat_skew' });
             throw new ClassLinkTokenInvalid();

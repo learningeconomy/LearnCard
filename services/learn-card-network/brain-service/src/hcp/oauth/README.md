@@ -47,27 +47,42 @@ MCP tools + Unit 3 conformance live under `../mcp/`. Official `conformsTo` Part 
    set, `hcp:general_preferences:read`), keeps the
    pending request, and redirects to the tenant's consent URL (`https://<app>/connect-app?oauth_request=<ticket>`;
    the dev servers use `<consentAppUrl>/connect-app`).
-2. The ticket is an ES256 JWT from the AS signer: `typ` `hcp-oauth-request`, `iss`
+2. The ticket is an ES384 JWT from the AS signer: `typ` `hcp-oauth-request`, `iss`
    = this AS, `aud` `urn:learncard:hcp:oauth-consent`, 10 minutes, with `request_id`,
    `client_id`, `client_name` (registered name, else `client_id`), `client_did`,
    `scope`, `resource`, and for display `client_kind`, `client_id_host` (CIMD),
    `redirect_host` and `localhost_only`. The app decodes it only for display.
-3. The signed-in person picks how long and taps Allow. The app calls
-   `hcp.v1.oauth.approve({ ticket, duration?, confirmOngoing? })` on
-   the brain (DID auth + challenge). The brain verifies the ticket, issues a grant from
-   the caller to `client_did` for exactly those scopes (temporary `1h`, `4h` (default)
-   or `24h`, or persistent for `ongoing` with `confirmOngoing: true`; purpose
-   `https://learncard.com/hcp/purposes/app-access`, writes land as suggestions;
-   it revokes nothing), and returns
-   `<issuer>/oauth/consent/complete?assertion=<jwt>`. Don't allow calls
+3. LC-2461: the app signs the person in through ConsentFlow. It calls
+   `hcp.v1.oauth.contract({ ticket })` (DID auth + challenge); the brain verifies the
+   ticket and finds or creates the client's own contract: id
+   `hcp-oauth-<sha256(client_did, categories)>`, owned by a private service profile
+   (`hcp-oauth-<sha256(client_did)>`, reserved, DID = `client_did`), with `hcp` naming
+   `client_did` as its one agent, the ticket's categories, read only, purpose
+   `https://learncard.com/hcp/purposes/app-access`, duration `ongoing` (the longest the
+   person may pick). The app opens the standard ConsentFlow confirmation (category
+   toggles, purpose, and a 1 hour / 4 hours / 24 hours / until you stop sharing picker,
+   default 1 hour; LC-2462). Accept creates the person's terms and issues a ConsentFlow
+   grant to `client_did` from them for the picked duration (`allowHcpFromTerms` with
+   `duration`). The grant's `expiresAt` ends it: every call and refresh after it is
+   refused, and `ongoing` is a persistent grant with no expiry. The app then calls `hcp.v1.oauth.approveFromTerms({ ticket })`:
+   the brain takes the caller's newest active ConsentFlow grant to `client_did` under
+   that contract, issued since the ticket, and returns
+   `<issuer>/oauth/consent/complete?assertion=<jwt>`. Someone with live terms gets
+   Continue, which re-issues the grant from their saved terms. Don't allow calls
    `hcp.v1.oauth.deny({ ticket })`: it issues nothing and returns the same URL with a
    denial assertion (`error` `access_denied`, no `grant_id`). Either way the URL comes
-   from the brain's config, never from the ticket.
-4. The assertion is an ES256 JWT: `typ` `hcp-consent`, `aud` = this AS's issuer,
+   from the brain's config, never from the ticket. The older direct
+   `hcp.v1.oauth.approve({ ticket, duration?, confirmOngoing? })` (grant for exactly the
+   ticket's scopes, no terms) is still served but the app no longer calls it.
+4. The assertion is an ES384 JWT: `typ` `hcp-consent`, `aud` = this AS's issuer,
    `sub` = the authenticated subject DID, `request_id`, `grant_id`, `jti`, 120 seconds.
 5. `GET /oauth/consent/complete` verifies it and binds the grant only if its subject is
    the assertion's `sub`, it was issued to this OAuth client's DID, it is active, and
-   it covers the requested scopes. The pending request is taken on first use, so a
+   it covers the requested scopes. A grant from ConsentFlow terms is read through the
+   live terms first, and the token gets the requested scopes the terms allow (at least
+   one, else `invalid_scope`), so a category the person turned off is never in it. The
+   resource server and refresh re-read the terms on every use, so narrowing or
+   withdrawing them takes effect at once. The pending request is taken on first use, so a
    replayed assertion fails.
 6. Errors (RFC 6749 §4.1.2.1): once the client and its registered `redirect_uri` are
    validated (authorize's `invalid_scope`; any failure after a verified assertion names
@@ -79,7 +94,10 @@ MCP tools + Unit 3 conformance live under `../mcp/`. Official `conformsTo` Part 
 
 Re-login (supersede): only a successful `/oauth/token` exchange revokes the person's
 earlier active direct grants to the same client with exactly the same scopes, as
-`superseded`. Approving, an issued but unredeemed code, or a failed exchange revokes
+`superseded`. When the exchanged grant came from ConsentFlow, it also revokes the earlier
+grants to that client under the same contract: `hcp.v1.grants.create` does not supersede
+for a sign-in contract (owner id prefix `hcp-oauth-`), so an abandoned sign-in never cuts
+off the host's working token. Approving, an issued but unredeemed code, or a failed exchange revokes
 nothing, so the working grant survives. Only grants issued strictly before the
 exchanged one are revoked, each by the store's conditional active->revoked transition,
 so retries are no-ops and overlapping exchanges (even on separate instances) converge
@@ -127,8 +145,31 @@ Set `HCP_OAUTH_KMS_KEY_ID` in the same stage config to the key alias that
 provider env, which is at its size budget; with public tenants and no key the AS
 refuses to start rather than sign locally.
 
-- Access tokens: ES256, header `typ: at+jwt` (RFC 9068), 15 minutes, `kid` = the RFC
+- Access tokens: ES384, header `typ: at+jwt` (RFC 9068), 15 minutes, `kid` = the RFC
   7638 thumbprint of the KMS public key, published at `/.well-known/jwks.json`.
+- Signing key rotation: the signer resolves the alias with GetPublicKey, caches
+  `{key ARN, kid, public key}`, and calls Sign with that key ARN, so a token's `kid`
+  always names the key that signed it. Each instance re-resolves the alias every 5
+  minutes, and the first unknown `kid` forces a lookup (then at most one per 30 seconds,
+  and never during the 30 second retry backoff after a failed lookup). Rotation is
+  staged. When a lookup sees the alias moved, the new key is published in the JWKS as
+  `next` but does not sign yet. It starts signing 10 minutes later (refresh interval +
+  the JWKS `max-age`), by which time every healthy instance publishes it and any JWKS
+  response cached without it has expired. Each key records when a lookup last saw it as
+  the alias target. A key only signs tokens that expire within the signing window of
+  that sighting: refresh interval + switch delay + the longest token the signer is built
+  for (`hcpMaxTokenLifetimeSeconds`, 15 minutes by default, so 30 minutes). If the
+  current key can no longer sign a full-length token, `next` takes over early. A key
+  that leaves the alias stays published and accepted for that same window. If lookups
+  fail, the instance retries every 30 seconds and refuses to sign once a token would
+  outlive the window. `createHcpOAuthApp` refuses an `accessTokenTtlSeconds` longer than
+  its signer's `maxTokenLifetimeSeconds`. To rotate, create the new key, grant the
+  Lambda role `kms:Sign` and `kms:GetPublicKey` on it, then repoint the alias. Keep the
+  old key enabled for at least 40 minutes (switch delay + signing window). An instance
+  that cold-starts after the repoint only knows the new key and signs with it at once,
+  so during the first 10 minutes its tokens rely on peers' unknown-`kid` lookup, and it
+  rejects old tokens until they expire (at most 15 minutes); clients recover with a
+  refresh.
 - CIMD (draft-03): `https` URL with a path, no fragment, credentials or dot segments;
   fetched with no redirects, JSON only, 5 KB, 3 s, to a public address only (special-use
   ranges refused, the vetted IP pinned); cached by `Cache-Control` between 5 minutes and
@@ -182,13 +223,13 @@ For Claude Code against real MCP tools, see `../mcp/README.md` (Unit 2). Unit 1 
 
 ## Decisions (Unit 1)
 
-| Topic                      | Choice                                                                                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Placement                  | `brain-service/src/hcp/oauth/` (HCP-specific AS). Not lifted into `@learncard/mcp` yet. Passport tokens are not grant-bound. |
-| Token mint                 | Consent in the app issues a fresh grant to the OAuth client's derived DID; the token represents that grant.                  |
-| OAuth client vs HCP client | `client_id` = MCP host; JWT `sub` = `grant.client.id`.                                                                       |
-| Consent                    | LearnCard app `/connect-app` + `hcp.v1.oauth.approve` (DID auth). Typed form only with `devTypedConsent`, never production.  |
-| Token alg                  | ES256 via `HcpTokenSigner`: KMS in production, a derived local key for dev and tests only (LC-2464).                         |
-| Q3 reportSharing           | Deferred to Unit 2 tools (expose real or not-implemented error; do not omit).                                                |
-| Q4 createEntry WritePolicy | Spec path default; LC `canWrite` stays a marked extension when tools land.                                                   |
-| Q7 conformsTo              | Unit 3 suite landed; official Part URIs still unclaimed (§18.1 / CONFORMANCE.md).                                            |
+| Topic                      | Choice                                                                                                                                             |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Placement                  | `brain-service/src/hcp/oauth/` (HCP-specific AS). Not lifted into `@learncard/mcp` yet. Passport tokens are not grant-bound.                       |
+| Token mint                 | Consent in the app issues a fresh grant to the OAuth client's derived DID; the token represents that grant.                                        |
+| OAuth client vs HCP client | `client_id` = MCP host; JWT `sub` = `grant.client.id`.                                                                                             |
+| Consent                    | LearnCard app `/connect-app` + ConsentFlow + `hcp.v1.oauth.approveFromTerms` (DID auth). Typed form only with `devTypedConsent`, never production. |
+| Token alg                  | ES384 via `HcpTokenSigner`: KMS in production, a derived local key for dev and tests only (LC-2464).                                               |
+| Q3 reportSharing           | Deferred to Unit 2 tools (expose real or not-implemented error; do not omit).                                                                      |
+| Q4 createEntry WritePolicy | Spec path default; LC `canWrite` stays a marked extension when tools land.                                                                         |
+| Q7 conformsTo              | Unit 3 suite landed; official Part URIs still unclaimed (§18.1 / CONFORMANCE.md).                                                                  |

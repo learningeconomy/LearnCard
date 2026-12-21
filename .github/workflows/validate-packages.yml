@@ -110,7 +110,7 @@ jobs:
               run: node scripts/check-consumer-types.mjs
 
             - name: Set up minimum supported Node.js for consumer checks
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version: '24.0.0'
 
@@ -155,7 +155,7 @@ jobs:
                   npm pack --pack-destination "$RUNNER_TEMP/cli-tarball"
 
             - name: Upload tarball
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: learncard-cli-tarball
                   path: ${{ runner.temp }}/cli-tarball/*.tgz
@@ -176,12 +176,12 @@ jobs:
               uses: actions/checkout@v7
 
             - name: Set up Node.js ${{ matrix.node }}
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version: ${{ matrix.node }}
 
             - name: Download tarball
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   name: learncard-cli-tarball
                   path: ${{ runner.temp }}/cli-tarball

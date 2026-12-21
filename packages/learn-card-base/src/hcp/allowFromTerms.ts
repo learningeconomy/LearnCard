@@ -8,6 +8,7 @@ import type { LCNClient } from '@learncard/network-brain-client';
 import type { PaginatedConsentFlowTerms } from '@learncard/types';
 
 import type { BespokeLearnCard } from '../types/learn-card';
+import type { GrantDuration } from './grantDuration';
 
 type HcpClient = LCNClient['hcp']['v1'];
 type TermsRecord = PaginatedConsentFlowTerms['records'][number];
@@ -36,6 +37,11 @@ export type AllowFromTermsResult = { granted: number };
  *
  * `existingOnly` re-issues only for agents that already hold an active grant under this
  * contract, so editing terms later never reaches an agent the person did not connect.
+ *
+ * `duration` (LC-2462) is how long the person picked; the brain refuses one longer than the
+ * contract offers. Without it, a re-issue (as with existingOnly) keeps the expiry of the grant
+ * it replaces, so editing terms never lengthens access; a first grant gets the contract's
+ * default.
  */
 export const allowHcpFromTerms = async (
     wallet: BespokeLearnCard,
@@ -43,7 +49,13 @@ export const allowHcpFromTerms = async (
         contractUri,
         client,
         existingOnly = false,
-    }: { contractUri: string; client?: string | null; existingOnly?: boolean }
+        duration,
+    }: {
+        contractUri: string;
+        client?: string | null;
+        existingOnly?: boolean;
+        duration?: GrantDuration;
+    }
 ): Promise<AllowFromTermsResult> => {
     const terms = await findLiveTerms(wallet, contractUri);
     if (!terms) throw new Error('No live ConsentFlow terms for this contract');
@@ -77,7 +89,28 @@ export const allowHcpFromTerms = async (
                 contractVersion: offer.version,
                 termsUri: terms.uri,
             },
+            ...(duration ? { duration } : {}),
+            ...(existingOnly ? { reissue: true } : {}),
         });
     }
     return { granted: agents.length };
+};
+
+/**
+ * LC-2461: the `categories` that the app connected under this contract cannot use because
+ * its live grant does not cover them. An OAuth app keeps the grant from its sign-in, so
+ * a category turned on later works only if the app asked for it then. Empty when no app is
+ * connected: the next sign-in is issued from the terms as they stand.
+ */
+export const categoriesTheAppCannotUse = async (
+    wallet: BespokeLearnCard,
+    { contractUri, categories }: { contractUri: string; categories: readonly string[] }
+): Promise<string[]> => {
+    const hcp: HcpClient = await wallet.invoke.getHcpClient();
+    const grants = (await hcp.grants.list.query({ status: 'active' })).filter(
+        grant => grant.source.type === 'consentflow' && grant.source.contractUri === contractUri
+    );
+    if (grants.length === 0) return [];
+    const covered = new Set(grants.flatMap(grant => grant.access.flatMap(d => d.categories)));
+    return categories.filter(category => !covered.has(category));
 };

@@ -49,7 +49,7 @@ fi`
         upload.if,
         "${{ success() && github.event_name == 'merge_group' && steps.queue-proof.outputs.publish == 'true' }}"
     );
-    assert.equal(upload.uses, 'actions/upload-artifact@v4');
+    assert.equal(upload.uses, 'actions/upload-artifact@v7');
     assert.equal(
         upload.with.name,
         'queue-test-proof-${{ github.run_id }}-${{ github.run_attempt }}'
@@ -166,6 +166,7 @@ test('Deploy excludes only projects returned by a verified proof and retains fre
             '--target=test',
             '--base=base',
             '--head=head',
+            '--output-style=stream',
             ...(projects ? [`--exclude=${projects}`] : []),
         ]);
     }

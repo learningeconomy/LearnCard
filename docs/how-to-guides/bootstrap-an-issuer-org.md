@@ -20,19 +20,26 @@ Creates missing resources, updates supported profile and signing settings (displ
 
 ## Configure a referral program
 
-Start with [the referral program example](https://github.com/learningeconomy/LearnCard/blob/main/packages/learn-card-cli/examples/hhusa-referrals.yaml). The `partner` owns the consent contract. Set `outcomes.issuer` to the issuer or a managed profile with a hosted signer. The outcome category appears in both read and write permissions. Use its exact wallet spelling, such as `Work History`.
+The `partner` owns the consent contract. Choose how the program receives outcomes.
+
+- **Direct issuance.** Set `outcomes.issuer` to the issuer or a managed profile with a hosted signer. Set `outcomes.category` to the exact wallet category, such as `Work History`. The contract requests both read and write access to that category. [Direct-issuance example](https://github.com/learningeconomy/LearnCard/blob/main/packages/learn-card-cli/examples/hhusa-referrals.yaml)
+- **Learner upload.** Set `outcomes: { mode: learner-uploaded }`. This provisions readable delivery v2 for each listed referrer. After accepting the referral, the learner chooses **Add an outcome**, reviews the audience, and confirms the individual credential. The recipient can read the full selected credential. Category sharing and live sync stay off unless separately authorized. The program needs no additional writer. [Learner-uploaded example](https://github.com/learningeconomy/LearnCard/blob/main/packages/learn-card-cli/examples/learner-uploaded-referral.yaml)
+
+For uploads, omit `asks` to request no additional data. To configure issuer verification labels, the owner can list additional issuer DIDs in `outcomes.expectedIssuers`. Omit the list to preserve the current policy, or set it to `[]` to clear the additional issuers. Issuer expectations affect verification labels only. [How readable delivery handles selected outcomes](consent-flow/readable-delivery.md#uploaded-referral-outcomes)
+
+To change the outcome mode of an existing program, use a new program name and a fresh dedicated recipient. The CLI rejects in-place conversion in either direction, including with `--allow-reconsent`.
 
 List dedicated recipient organizations under `referralRecipients` to create them with this admin, or reference a directly managed organization by its existing profile ID. Each integration receives events for every contract its recipient participates in. Give each customer a dedicated recipient.
 
-From the staging issuer's project directory, set the environment variable named by `delivery.webhookEnv` to the mediator's staging HTTPS endpoint. Pass the tenant config that will render the consent form. Each `tenant:schema` ask expands to individual field permissions. To request one field, use `tenant:schema:field`. String asks are optional. Use `{ key: email, required: true }` to require a field.
+For the direct-issuance example below, set the environment variable named by `delivery.webhookEnv` to the mediator's staging HTTPS endpoint. Pass `--tenant-config` when a program requests tenant fields. Each `tenant:schema` ask expands to individual field permissions. To request one field, use `tenant:schema:field`. String asks are optional. Use `{ key: email, required: true }` to require a field.
 
 ```bash
 npx @learncard/cli org apply hhusa-referrals.yaml --network staging --tenant-config vetpass=/path/to/vetpass/config.staging.json --secrets-out ./referral-secrets.env --dry-run
 ```
 
-1. Review the owner, recipients, signer and scopes. Setting `delivery.readable: true` delegates management of the dedicated recipient to LearnCard for full credential delivery. The target network must support that operation.
+1. Review the owner, recipients, signer and scopes. Selecting learner uploads or setting `delivery.readable: true` delegates management of the dedicated recipient to LearnCard for full credential delivery. The target network must support that operation.
 2. Run the same command without `--dry-run`. The handoff lists the network, contract URI, recipient, integration ID and keys in the mode-0600 secrets file. Transfer the token and webhook signing secret through your secret manager. The token authenticates as the recipient.
-3. Run the preview again to inspect drift. Keep the program name stable between applies. Recipients freeze at first consent, including after withdrawal. A change classified as requiring fresh consent can be published with `--allow-reconsent`. Set `reason` in the program to the explanation learners should see.
+3. Run the preview again to inspect drift. To resume an interrupted setup, reapply the same spec with the same identity, network and private handoff file. Recipients and the outcome issuer freeze at first consent, including after withdrawal. For a supported same-mode change that requires fresh consent, set `reason` to the explanation learners should see and publish with `--allow-reconsent`.
 4. Verify an invitation, learner consent, outcome, readable result and signed event with the sandbox mediator before setting up a separate production project. Use the production tenant config, endpoint and secrets file for that project. Pilot feature-flag targeting is a separate operator step.
 
 The handoff token grants access as the recipient profile, not as a single contract. Use a dedicated recipient per partner. Enabling or removing a webhook or readable delivery can change the token's required scopes. If the existing grant no longer matches, explicitly revoke it and securely reissue the token for the new scopes; reapplying does not silently replace the grant.

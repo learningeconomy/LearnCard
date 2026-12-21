@@ -11,6 +11,10 @@ import { setValidChallengeForDid } from '@cache/challenges';
 import { deleteProfile } from '@accesslayer/profile/delete';
 import { getProfileByProfileId } from '@accesslayer/profile/read';
 
+import { mutateCredentialStatus } from '@helpers/credential-status-mutation.helpers';
+import { acceptCredential, sendCredential } from '@helpers/credential.helpers';
+import { getUriParts } from '@helpers/uri.helpers';
+
 import { appRouter, createContext } from '../src/app';
 import {
     OAUTH_REQUEST_AUDIENCE,
@@ -22,6 +26,7 @@ import { createNeo4jHcpV1DepsFactory } from '../src/hcp/v1/neo4j-deps';
 import { resolveBearerToGrant } from '../src/hcp/oauth/rs';
 import { mintAccessToken } from '../src/hcp/oauth/tokens';
 import { generateLocalSigner, localSignerFromSecret } from '../src/hcp/oauth/signer';
+import { credentialSourceKey } from '../src/hcp/v1/credentials/mapping';
 import { minimalContract, minimalTerms } from './helpers/contract';
 import { getClient, getUser } from './helpers/getClient';
 
@@ -35,6 +40,7 @@ const LABELS = [
     'HcpV1EntryRef',
     'HcpV1Grant',
     'HcpV1Event',
+    'HcpV1CredentialLink',
 ];
 
 let subject: Awaited<ReturnType<typeof getUser>>;
@@ -850,6 +856,7 @@ describe('HCP v1 router (hcp.v1.*)', () => {
                 HcpV1Grant: 1,
                 // created, revised, grant.issued, and the agent's context.read
                 HcpV1Event: 4,
+                HcpV1CredentialLink: 0,
             });
             const theirsBefore = await hcpNodes(theirsDid, [theirsGrant]);
             expect(theirsBefore).toEqual(before);
@@ -863,6 +870,7 @@ describe('HCP v1 router (hcp.v1.*)', () => {
                 HcpV1EntryRef: 0,
                 HcpV1Grant: 0,
                 HcpV1Event: 0,
+                HcpV1CredentialLink: 0,
             });
             expect(await hcpNodes(theirsDid, [theirsGrant])).toEqual(theirsBefore);
         });
@@ -944,6 +952,11 @@ describe('HCP v1 router (hcp.v1.*)', () => {
         expect(paths.sort()).toEqual([
             '/hcp/v1/audit',
             '/hcp/v1/contract-offer',
+            '/hcp/v1/credentials/add',
+            '/hcp/v1/credentials/dismiss',
+            '/hcp/v1/credentials/forget',
+            '/hcp/v1/credentials/lookup',
+            '/hcp/v1/credentials/status',
             '/hcp/v1/entries',
             '/hcp/v1/entries/accept',
             '/hcp/v1/entries/get',
@@ -956,6 +969,8 @@ describe('HCP v1 router (hcp.v1.*)', () => {
             '/hcp/v1/grants/{grantId}',
             '/hcp/v1/meta',
             '/hcp/v1/oauth/approve',
+            '/hcp/v1/oauth/approve-from-terms',
+            '/hcp/v1/oauth/contract',
             '/hcp/v1/oauth/deny',
         ]);
     });
@@ -1131,6 +1146,337 @@ describe('HCP v1 Core errors over HTTP (Draft 3 §5.5)', () => {
         });
         expect(response.statusCode).toBe(401);
         expect(response.json().error.data).not.toHaveProperty('hcp');
+    });
+});
+
+describe('HCP v1 credentials (LC-2419)', () => {
+    const CREDENTIAL_CATEGORY = 'https://learncard.com/hcp/categories/credential';
+    beforeAll(async () => {
+        subject = await getUser('a'.repeat(64));
+        agent = await getUser('b'.repeat(64));
+    });
+
+    beforeEach(async () => {
+        await resetHcp();
+        await Profile.delete({ detach: true, where: {} });
+        await subject.clients.fullAuth.profile.createProfile({ profileId: 'hcp-subject' });
+        await agent.clients.fullAuth.profile.createProfile({ profileId: 'hcp-issuer' });
+    });
+
+    /** A course credential the issuer signs for the subject and sends to their wallet. */
+    const issue = async (subjectId = subject.learnCard.id.did(), name = 'Intro to Python') =>
+        (await agent.learnCard.invoke.issueCredential({
+            '@context': [
+                'https://www.w3.org/ns/credentials/v2',
+                'https://purl.imsglobal.org/spec/ob/v3p0/context-3.0.3.json',
+            ],
+            id: `urn:uuid:${randomUUID()}`,
+            type: ['VerifiableCredential', 'OpenBadgeCredential'],
+            name,
+            issuer: { id: agent.learnCard.id.did(), type: ['Profile'], name: 'Example School' },
+            validFrom: '2025-03-14T00:00:00Z',
+            credentialSubject: {
+                id: subjectId,
+                type: ['AchievementSubject'],
+                achievement: {
+                    id: 'https://school.example/achievements/python',
+                    type: ['Achievement'],
+                    achievementType: 'Course',
+                    name,
+                    description: 'Completed a 10-week Python course.',
+                    criteria: { narrative: 'Finish every module.' },
+                },
+            },
+        })) as unknown as Record<string, unknown>;
+
+    /** Issued, sent to the subject and accepted: held in their wallet on the network. */
+    const receive = async (subjectId = subject.learnCard.id.did(), name = 'Intro to Python') => {
+        const credential = await issue(subjectId, name);
+        const from = await getProfileByProfileId('hcp-issuer');
+        const to = await getProfileByProfileId('hcp-subject');
+        const uri = await sendCredential(
+            from!,
+            to!,
+            credential as unknown as Parameters<typeof sendCredential>[2],
+            'localhost:3000'
+        );
+        await acceptCredential(to!, uri, { skipNotification: true });
+        return { credential, uri };
+    };
+
+    /** Issued and sent, but not accepted: pending in the holder's inbox. */
+    const pending = async (subjectId = subject.learnCard.id.did(), name = 'Intro to Python') => {
+        const credential = await issue(subjectId, name);
+        const from = await getProfileByProfileId('hcp-issuer');
+        const to = await getProfileByProfileId('hcp-subject');
+        const uri = await sendCredential(
+            from!,
+            to!,
+            credential as unknown as Parameters<typeof sendCredential>[2],
+            'localhost:3000'
+        );
+        return { credential, uri };
+    };
+
+    /** A real credential whose stored copy is a JWE the brain cannot read. */
+    const receiveEncrypted = async (
+        subjectId = subject.learnCard.id.did(),
+        name = 'Encrypted Python'
+    ) => {
+        const credential = await issue(subjectId, name);
+        const jwe = {
+            protected: 'eyJhbGciOiJkaXIifQ',
+            iv: 'AAAAAAAA',
+            ciphertext: 'BBBBBBBB',
+            tag: 'CCCCCCCC',
+        };
+        const from = await getProfileByProfileId('hcp-issuer');
+        const to = await getProfileByProfileId('hcp-subject');
+        const uri = await sendCredential(
+            from!,
+            to!,
+            jwe as unknown as Parameters<typeof sendCredential>[2],
+            'localhost:3000'
+        );
+        await acceptCredential(to!, uri, { skipNotification: true });
+        return { credential, uri };
+    };
+
+    const grantAgent = async () =>
+        (
+            await subject.clients.fullAuth.hcp.v1.grants.create({
+                client: { id: agent.learnCard.id.did(), name: 'Tutor Agent' },
+                access: [
+                    {
+                        actions: ['read'],
+                        categories: ['education_learner_profile'],
+                        purposes: [{ code: PURPOSE, description: 'Tutoring' }],
+                    },
+                ],
+            })
+        ).grantId;
+
+    it('round-trips a held credential: lookup, add, agent read, revoke', async () => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const held = await receive();
+        const sourceKey = credentialSourceKey(held.credential);
+
+        const before = await own.entries.list();
+        const { items } = await own.credentials.lookup({ sourceKeys: [sourceKey] });
+        expect(items).toEqual([{ sourceKey, state: 'new' }]);
+        expect(await own.entries.list()).toEqual(before);
+
+        const added = await own.credentials.add(held);
+        expect(added.status).toBe('added');
+        await expect(own.credentials.add(held)).resolves.toEqual({
+            status: 'already-added',
+            entryId: added.entryId,
+        });
+        await expect(own.credentials.lookup({ sourceKeys: [sourceKey] })).resolves.toEqual({
+            items: [{ sourceKey, state: 'added', entryId: added.entryId }],
+        });
+
+        const [listed] = (await own.entries.list()).entries;
+        expect(listed).toMatchObject({
+            id: added.entryId,
+            evidence: [],
+            assertion: { declarationType: 'person-declared' },
+            record: { status: 'active', provenance: { source: 'learncard-credential' } },
+        });
+        expect(JSON.stringify(listed)).not.toContain(held.uri);
+
+        const grantId = await grantAgent();
+        const asAgent = agent.clients.fullAuth.hcp.v1;
+        const read = await asAgent.entries.query({ grantId, query: 'python', purpose: PURPOSE });
+        expect(read.entries).toHaveLength(1);
+        expect(JSON.stringify(read.entries)).not.toContain(held.uri);
+
+        // What the issuer's revoke/suspend route stores on the holder's copy: the
+        // CREDENTIAL_SENT relationship keyed by the recipient's profileId.
+        await mutateCredentialStatus(getUriParts(held.uri).id, 'hcp-subject', 'revocation', true);
+
+        const after = await asAgent.entries.query({ grantId, query: 'python', purpose: PURPOSE });
+        expect(after.entries).toEqual([]);
+        const events = (await own.audit.list({})).events;
+        expect(events.find(e => e.eventType === 'context.withdrawn')).toMatchObject({
+            entryId: added.entryId,
+            participants: { initiator: { role: 'hcp-provider' } },
+            data: { reason: 'source credential revoked' },
+        });
+    });
+
+    it('reports a suspended credential without changing its entry', async () => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const held = await receive();
+        const { entryId } = await own.credentials.add(held);
+        // What the issuer's revoke/suspend route stores on the holder's copy: the
+        // CREDENTIAL_SENT relationship keyed by the recipient's profileId.
+        await mutateCredentialStatus(getUriParts(held.uri).id, 'hcp-subject', 'suspension', true);
+        await expect(own.credentials.status()).resolves.toEqual({
+            withdrawn: [],
+            suspended: [entryId],
+        });
+        expect((await own.entries.list()).entries[0]?.record.status).toBe('active');
+    });
+
+    it("binds to the profile's did:web, and refuses tampered or someone else's credentials", async () => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const profile = await subject.clients.fullAuth.profile.getProfile();
+        await expect(own.credentials.add(await receive(profile!.did))).resolves.toMatchObject({
+            status: 'added',
+        });
+
+        const theirs = await receive(agent.learnCard.id.did());
+        await expect(own.credentials.add(theirs)).rejects.toMatchObject({
+            hcp: { type: 'malformed-request' },
+        });
+
+        const genuine = await receive(undefined, 'Advanced Python');
+        const tampered = { ...genuine.credential, name: 'Doctorate in Python' };
+        await expect(
+            own.credentials.add({ uri: genuine.uri, credential: tampered })
+        ).rejects.toMatchObject({
+            hcp: { type: 'malformed-request', detail: 'This credential could not be verified.' },
+        });
+    });
+
+    it('withdraws the entry when the holder deletes the credential, and dismissal sticks', async () => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const held = await receive();
+        const { entryId } = await own.credentials.add(held);
+        await expect(own.credentials.forget({ uris: [held.uri] })).resolves.toEqual({
+            withdrawn: [entryId],
+        });
+        expect((await own.entries.list()).entries).toEqual([]);
+
+        const other = await receive(undefined, 'Data Science');
+        const sourceKey = credentialSourceKey(other.credential);
+        await own.credentials.dismiss({ sourceKey, uri: other.uri });
+        const [again] = (await own.credentials.lookup({ sourceKeys: [sourceKey] })).items;
+        expect(again?.state).toBe('dismissed');
+    });
+
+    it('ties the uri to the credential: refuses made-up uris and relabeled revoked credentials', async () => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const credential = await issue(undefined, 'Not in the wallet');
+        await expect(
+            own.credentials.add({
+                uri: 'lc:network:localhost%3A3000/trpc:credential:made-up',
+                credential,
+            })
+        ).rejects.toMatchObject({
+            hcp: {
+                type: 'malformed-request',
+                detail: expect.stringContaining('credential-not-held'),
+            },
+        });
+
+        const revoked = await receive(undefined, 'Revoked later');
+        await mutateCredentialStatus(
+            getUriParts(revoked.uri).id,
+            'hcp-subject',
+            'revocation',
+            true
+        );
+        for (const uri of [revoked.uri, 'lc:cloud:localhost%3A3000/trpc:credential:relabeled']) {
+            await expect(
+                own.credentials.add({ uri, credential: revoked.credential })
+            ).rejects.toMatchObject({
+                hcp: { type: 'malformed-request', detail: 'This credential is revoked.' },
+            });
+        }
+        expect((await own.entries.list()).entries).toEqual([]);
+
+        const first = await receive(undefined, 'First');
+        const second = await receive(undefined, 'Second');
+        await expect(
+            own.credentials.add({ uri: first.uri, credential: second.credential })
+        ).resolves.toMatchObject({ status: 'added' });
+        await expect(
+            own.credentials.add({ uri: second.uri, credential: await issue(undefined, 'Third') })
+        ).rejects.toMatchObject({
+            hcp: { detail: expect.stringContaining('credential-mismatch') },
+        });
+    });
+
+    it('adds an honest lc:cloud credential untracked, and forgets it by the submitted uri', async () => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const credential = await issue(undefined, 'Stored in LearnCloud');
+        const uri = 'lc:cloud:learncard.example/trpc:credential:abc';
+        const { entryId } = await own.credentials.add({ uri, credential });
+        const links = await neogma.queryRunner.run(
+            'MATCH (l:HcpV1CredentialLink) RETURN l.sourceUris AS source, l.forgetUri AS forget'
+        );
+        expect(links.records.map(r => r.toObject())).toEqual([{ source: [], forget: uri }]);
+        await expect(own.credentials.status()).resolves.toEqual({ withdrawn: [], suspended: [] });
+        await expect(own.credentials.forget({ uris: [uri] })).resolves.toEqual({
+            withdrawn: [entryId],
+        });
+        expect((await own.entries.list()).entries).toEqual([]);
+    });
+
+    it('withdraws an encrypted network credential when the holder deletes it', async () => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const held = await receiveEncrypted();
+        const { entryId } = await own.credentials.add(held);
+        const links = await neogma.queryRunner.run(
+            'MATCH (l:HcpV1CredentialLink) RETURN l.sourceUris AS source, l.forgetUri AS forget'
+        );
+        expect(links.records.map(r => r.toObject())).toEqual([{ source: [], forget: held.uri }]);
+        await expect(own.credentials.forget({ uris: [held.uri] })).resolves.toEqual({
+            withdrawn: [entryId],
+        });
+        expect((await own.entries.list()).entries).toEqual([]);
+    });
+
+    it("does not withdraw another profile's entry that shares a forget-only uri", async () => {
+        const other = await getUser('c'.repeat(64));
+        await other.clients.fullAuth.profile.createProfile({ profileId: 'hcp-other' });
+        const uri = 'lc:cloud:learncard.example/trpc:credential:shared';
+        const { entryId: mineId } = await subject.clients.fullAuth.hcp.v1.credentials.add({
+            uri,
+            credential: await issue(subject.learnCard.id.did(), 'Mine'),
+        });
+        const { entryId: theirsId } = await other.clients.fullAuth.hcp.v1.credentials.add({
+            uri,
+            credential: await issue(other.learnCard.id.did(), 'Theirs'),
+        });
+        await expect(
+            subject.clients.fullAuth.hcp.v1.credentials.forget({ uris: [uri] })
+        ).resolves.toEqual({ withdrawn: [mineId] });
+        expect((await other.clients.fullAuth.hcp.v1.entries.list()).entries.map(e => e.id)).toEqual(
+            [theirsId]
+        );
+    });
+
+    it('refuses a revoked pending credential relabeled as lc:cloud', async () => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const held = await pending(undefined, 'Pending revoked');
+        await mutateCredentialStatus(getUriParts(held.uri).id, 'hcp-subject', 'revocation', true);
+        await expect(
+            own.credentials.add({
+                uri: 'lc:cloud:learncard.example/trpc:credential:relabeled',
+                credential: held.credential,
+            })
+        ).rejects.toMatchObject({
+            hcp: { type: 'malformed-request', detail: 'This credential is revoked.' },
+        });
+        expect((await own.entries.list()).entries).toEqual([]);
+    });
+
+    it('declares the credential category in discovery, and the delete cascade removes links', async () => {
+        const meta = await getClient().hcp.v1.meta();
+        expect(meta.supported_categories).toContainEqual(
+            expect.objectContaining({ id: CREDENTIAL_CATEGORY, sensitivity: 'high' })
+        );
+
+        const held = await receive();
+        await subject.clients.fullAuth.hcp.v1.credentials.add(held);
+        await deleteProfile((await getProfileByProfileId('hcp-subject'))!);
+        const links = await neogma.queryRunner.run(
+            'MATCH (n:HcpV1CredentialLink) RETURN count(n) AS n'
+        );
+        expect(Number(links.records[0]!.get('n'))).toBe(0);
     });
 });
 
@@ -1425,6 +1771,308 @@ describe('HCP v1 OAuth consent (hcp.v1.oauth.approve)', () => {
         ).rejects.toMatchObject({
             code: 'PRECONDITION_FAILED',
             message: expect.stringContaining('HCP_OAUTH_TENANTS'),
+        });
+    });
+});
+
+describe('HCP v1 OAuth sign-in through ConsentFlow (LC-2461)', () => {
+    const ISSUER = 'http://127.0.0.1:18799';
+    const SECRET = 'integration-test-hcp-oauth-secret-32b!';
+    const CONFIG = { issuerUrl: ISSUER, signer: localSignerFromSecret(SECRET) };
+    const CLIENT_ID = 'https://claude.example/oauth/mcp-client.json';
+    const CLIENT_DID =
+        'did:web:127.0.0.1%3A18799:hcp:oauth-clients:https%3A%2F%2Fclaude.example%2Foauth%2Fmcp-client.json';
+    const ORIGINAL = {
+        HCP_OAUTH_ISSUER_URL: environment.HCP_OAUTH_ISSUER_URL,
+        HCP_OAUTH_TOKEN_SECRET: environment.HCP_OAUTH_TOKEN_SECRET,
+    };
+
+    const ticket = (overrides: Partial<Parameters<typeof signOAuthRequestTicket>[1]> = {}) =>
+        signOAuthRequestTicket(CONFIG, {
+            requestId: randomUUID(),
+            clientId: CLIENT_ID,
+            clientName: 'Totally Claude',
+            clientDid: CLIENT_DID,
+            scope: 'hcp:general_preferences:read hcp:health_context:read',
+            clientKind: 'cimd',
+            clientIdHost: 'claude.example',
+            redirectHost: '127.0.0.1',
+            localhostOnly: true,
+            resource: ISSUER,
+            ...overrides,
+        });
+
+    const consent = async (contractUri: string, categories: string[]) =>
+        subject.clients.fullAuth.contracts.consentToContract({
+            contractUri,
+            terms: {
+                read: {
+                    personal: {},
+                    credentials: { shareAll: false, sharing: false, categories: {} },
+                },
+                write: { personal: {}, credentials: { categories: {} } },
+                hcp: { categories },
+            },
+        });
+
+    const allowFromTerms = async (contractUri: string, termsUri: string) => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const offer = await own.grants.offer({ contractUri });
+        expect(offer.agents).toEqual([CLIENT_DID]);
+        return own.grants.create({
+            client: { id: CLIENT_DID },
+            source: { type: 'consentflow', contractUri, contractVersion: offer.version, termsUri },
+        });
+    };
+
+    beforeAll(async () => {
+        subject = await getUser('a'.repeat(64));
+    });
+
+    beforeEach(async () => {
+        Object.assign(environment, {
+            HCP_OAUTH_ISSUER_URL: ISSUER,
+            HCP_OAUTH_TOKEN_SECRET: SECRET,
+        });
+        await resetHcp();
+        await neogma.queryRunner.run(
+            'MATCH (n) WHERE n:ConsentFlowContract OR n:ConsentFlowContractVersion OR n:ConsentFlowTerms DETACH DELETE n'
+        );
+        await Profile.delete({ detach: true, where: {} });
+        await subject.clients.fullAuth.profile.createProfile({ profileId: 'hcp-subject' });
+    });
+
+    afterEach(() => {
+        Object.assign(environment, ORIGINAL);
+    });
+
+    it('names one contract per client and categories, owned by a keyless service profile', async () => {
+        const own = subject.clients.fullAuth.hcp.v1.oauth;
+        const first = await own.contract({ ticket: await ticket() });
+        expect(first.clientDid).toBe(CLIENT_DID);
+
+        // Same client again (and two at once): the same contract, created once.
+        const again = await Promise.all([
+            own.contract({ ticket: await ticket() }),
+            own.contract({ ticket: await ticket() }),
+        ]);
+        expect(again.map(r => r.contractUri)).toEqual([first.contractUri, first.contractUri]);
+        const count = await neogma.queryRunner.run(
+            'MATCH (c:ConsentFlowContract) RETURN count(c) AS n'
+        );
+        expect(Number(count.records[0]?.get('n'))).toBe(1);
+
+        const details = await subject.clients.fullAuth.contracts.getConsentFlowContract({
+            uri: first.contractUri,
+        });
+        expect(details).toMatchObject({
+            name: 'claude.example',
+            owner: { displayName: 'claude.example', isServiceProfile: true },
+            contract: {
+                hcp: {
+                    agents: [CLIENT_DID],
+                    categories: ['general_preferences', 'health_context'],
+                    actions: ['read'],
+                    duration: 'ongoing',
+                },
+            },
+        });
+
+        // The owner stands for the client: its DID is the client's keyless one, and nobody
+        // can take its profile id.
+        const owner = await getProfileByProfileId(details.owner.profileId);
+        expect(owner?.did).toBe(CLIENT_DID);
+        expect(details.owner.profileId).toMatch(/^hcp-oauth-[0-9a-f]{24}$/);
+        const squatter = await getUser('c'.repeat(64));
+        await expect(
+            squatter.clients.fullAuth.profile.createProfile({
+                profileId: 'hcp-oauth-0123456789abcdef01234567',
+            })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+        // Another client, or other categories: another contract.
+        const other = await own.contract({
+            ticket: await ticket({ clientDid: `${CLIENT_DID}x`, clientId: `${CLIENT_ID}x` }),
+        });
+        const fewer = await own.contract({
+            ticket: await ticket({ scope: 'hcp:general_preferences:read' }),
+        });
+        expect(new Set([first.contractUri, other.contractUri, fewer.contractUri]).size).toBe(3);
+
+        await expect(
+            getClient().hcp.v1.oauth.contract({ ticket: await ticket() })
+        ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+        await expect(own.contract({ ticket: 'not-a-jwt' })).rejects.toMatchObject({
+            code: 'BAD_REQUEST',
+        });
+    });
+
+    it("carries a registered client's self-asserted name marked as unverified, not a CIMD client's", async () => {
+        const own = subject.clients.fullAuth.hcp.v1.oauth;
+        const nameOf = async (contractUri: string) =>
+            (await subject.clients.fullAuth.contracts.getConsentFlowContract({ uri: contractUri }))
+                .name;
+        const dcr = await own.contract({
+            ticket: await ticket({
+                clientDid: `${CLIENT_DID}-dcr`,
+                clientId: 'hcp_oauth_dcr',
+                clientKind: 'registered',
+                clientIdHost: null,
+            }),
+        });
+        expect(await nameOf(dcr.contractUri)).toBe('Totally Claude (unverified)');
+        const cimd = await own.contract({ ticket: await ticket() });
+        expect(await nameOf(cimd.contractUri)).toBe('claude.example');
+    });
+
+    it('creates one owner and one contract when the first sign-ins of a new client race', async () => {
+        const own = subject.clients.fullAuth.hcp.v1.oauth;
+        // From a clean graph: nothing exists yet for any of these clients.
+        for (const n of [1, 2, 3]) {
+            const clientDid = `${CLIENT_DID}-race${n}`;
+            const racers = await Promise.all(
+                Array.from({ length: 8 }, async () =>
+                    own.contract({
+                        ticket: await ticket({ clientDid, clientId: `${CLIENT_ID}-race${n}` }),
+                    })
+                )
+            );
+            expect(new Set(racers.map(r => r.contractUri)).size).toBe(1);
+        }
+        const owners = await neogma.queryRunner.run(
+            "MATCH (p:Profile) WHERE p.profileId STARTS WITH 'hcp-oauth-' RETURN count(p) AS n"
+        );
+        expect(Number(owners.records[0]?.get('n'))).toBe(3);
+        const contractsMade = await neogma.queryRunner.run(
+            'MATCH (c:ConsentFlowContract) RETURN count(c) AS n'
+        );
+        expect(Number(contractsMade.records[0]?.get('n'))).toBe(3);
+    });
+
+    it("keeps the host's token working when a grant is issued again after a category is switched back on", async () => {
+        const own = subject.clients.fullAuth.hcp.v1;
+        const { contractUri } = await own.oauth.contract({ ticket: await ticket() });
+        const { termsUri } = await consent(contractUri, ['general_preferences']);
+        const first = await allowFromTerms(contractUri, termsUri);
+
+        const deps = createNeo4jHcpV1DepsFactory()();
+        const tokens = {
+            signer: generateLocalSigner(),
+            issuerUrl: ISSUER,
+            resourceUrl: `${ISSUER}/mcp`,
+        };
+        const { accessToken } = await mintAccessToken(tokens, {
+            grantId: first.grantId,
+            clientDid: CLIENT_DID,
+            oauthClientId: CLIENT_ID,
+            scope: 'hcp:general_preferences:read hcp:health_context:read',
+        });
+        const bearer = () => resolveBearerToGrant(deps, tokens, accessToken);
+        expect(await bearer()).toMatchObject({ ok: true });
+
+        // The person widens their terms; a grant issued from them must not revoke the one
+        // the token is bound to (the app no longer issues it, but nothing here may cut the
+        // host off if it does).
+        await subject.clients.fullAuth.contracts.updateConsentedContractTerms({
+            uri: termsUri,
+            terms: {
+                read: {
+                    personal: {},
+                    credentials: { shareAll: false, sharing: false, categories: {} },
+                },
+                write: { personal: {}, credentials: { categories: {} } },
+                hcp: { categories: ['general_preferences', 'health_context'] },
+            },
+            expiresAt: '',
+            oneTime: false,
+        });
+        const widened = await allowFromTerms(contractUri, termsUri);
+        expect(widened.grantId).not.toBe(first.grantId);
+        expect(await own.grants.get({ grantId: first.grantId })).toMatchObject({
+            status: 'active',
+        });
+        expect(await bearer()).toMatchObject({ ok: true });
+    });
+
+    it('signs the sign-in for the grant issued from the terms, and nothing without one', async () => {
+        const signIn = await ticket();
+        const own = subject.clients.fullAuth.hcp.v1;
+        const { contractUri } = await own.oauth.contract({ ticket: signIn });
+
+        // No terms, no grant: nothing to sign.
+        await expect(own.oauth.approveFromTerms({ ticket: signIn })).rejects.toMatchObject({
+            code: 'BAD_REQUEST',
+        });
+
+        // The person turned one category off.
+        const { termsUri } = await consent(contractUri, ['general_preferences']);
+        const grant = await allowFromTerms(contractUri, termsUri);
+        const result = await own.oauth.approveFromTerms({ ticket: signIn });
+        expect(result.grantId).toBe(grant.grantId);
+
+        const completeUrl = new URL(result.completeUrl);
+        expect(`${completeUrl.origin}${completeUrl.pathname}`).toBe(
+            `${ISSUER}/oauth/consent/complete`
+        );
+        expect(
+            await verifyConsentAssertion(CONFIG, completeUrl.searchParams.get('assertion')!)
+        ).toMatchObject({
+            ok: true,
+            claims: { grantId: grant.grantId, subjectDid: subject.learnCard.id.did() },
+        });
+
+        const stored = await own.grants.get({ grantId: grant.grantId });
+        expect(stored).toMatchObject({
+            client: { id: CLIENT_DID },
+            source: { type: 'consentflow', contractUri, termsUri },
+            grantType: 'temporary',
+            status: 'active',
+        });
+
+        // The terms are the source of truth: a token for this grant reads only what they allow.
+        const deps = createNeo4jHcpV1DepsFactory()();
+        const tokens = {
+            signer: generateLocalSigner(),
+            issuerUrl: ISSUER,
+            resourceUrl: `${ISSUER}/mcp`,
+        };
+        const bearer = async () => {
+            const { accessToken } = await mintAccessToken(tokens, {
+                grantId: grant.grantId,
+                clientDid: CLIENT_DID,
+                oauthClientId: CLIENT_ID,
+                scope: 'hcp:general_preferences:read hcp:health_context:read',
+            });
+            return resolveBearerToGrant(deps, tokens, accessToken);
+        };
+        const live = await bearer();
+        expect(live).toMatchObject({ ok: true });
+        if (live.ok) expect(live.auth.scopes).toEqual(['hcp:general_preferences:read']);
+
+        // Privacy & data saves edited terms with a blank expiresAt ("no expiry"): the
+        // host keeps what is still allowed instead of being cut off.
+        await subject.clients.fullAuth.contracts.updateConsentedContractTerms({
+            uri: termsUri,
+            terms: {
+                read: {
+                    personal: {},
+                    credentials: { shareAll: false, sharing: false, categories: {} },
+                },
+                write: { personal: {}, credentials: { categories: {} } },
+                hcp: { categories: ['general_preferences'] },
+            },
+            expiresAt: '',
+            oneTime: false,
+        });
+        const edited = await bearer();
+        expect(edited).toMatchObject({ ok: true });
+        if (edited.ok) expect(edited.auth.scopes).toEqual(['hcp:general_preferences:read']);
+
+        // Withdrawn terms: the grant no longer signs a sign-in.
+        await subject.clients.fullAuth.contracts.withdrawConsent({ uri: termsUri });
+        expect(await bearer()).toEqual({ ok: false, status: 401, error: 'revoked_grant' });
+        await expect(own.oauth.approveFromTerms({ ticket: await ticket() })).rejects.toMatchObject({
+            code: 'BAD_REQUEST',
         });
     });
 });

@@ -396,6 +396,9 @@ export const updateConsentFlowContractVersion = async (
         `MATCH (c:ConsentFlowContract {id:$id})
          RETURN properties(c) AS contract, c.status AS contractStatus, c.currentVersion AS currentVersion,
          c.referralProgram AS referralProgram,
+         CASE WHEN c.referralProgram IS NOT NULL THEN coalesce(c.hasConsented, false)
+             OR EXISTS { MATCH (:ConsentFlowTerms)-[:CONSENTS_TO]->(c) } ELSE false END AS referralPartiesFrozen,
+         [(c)-[:CAN_WRITE]->(currentWriter:Profile) | currentWriter.profileId] AS currentWriterIds,
          [(c)-[r:AUTO_RECEIVE]->(b:Boost) | {id:b.id,signingAuthorityEndpoint:r.signingAuthorityEndpoint,signingAuthorityName:r.signingAuthorityName,issuer:r.issuer}] AS autoBoosts,
          [(c)-[:CREATED_BY]->(owner:Profile) | owner.profileId][0] AS ownerProfileId,
          EXISTS { MATCH (c)-[:CREATED_BY]->(:Profile {profileId:$actor}) } AS owner,
@@ -464,6 +467,17 @@ export const updateConsentFlowContractVersion = async (
         uniqueAutoBoosts.set(config.id, config);
     }
     const requestedWriterIds = [...new Set(changes.writers ?? current.writers)];
+    if (
+        stored.get('referralPartiesFrozen') &&
+        !isDeepStrictEqual(
+            new Set(stored.get('currentWriterIds') as string[]),
+            new Set(requestedWriterIds)
+        )
+    )
+        throw new TRPCError({
+            code: 'CONFLICT',
+            message: 'The outcome issuer is frozen after first consent. This needs a new contract.',
+        });
     const targets = await neogma.queryRunner.run(
         `OPTIONAL MATCH (boost:Boost) WHERE boost.id IN $boostIds
          WITH collect(DISTINCT boost.id) AS boostIds
@@ -777,8 +791,18 @@ export const updateConsentFlowContractVersion = async (
                 unexpiredTermsIds.push(termsId);
         }
     }
-    // Only the combined path adds graph work. The existing version lock is an
-    // exclusive write lock on the same contract node as consent and audience edits.
+    // The version lock is exclusive on the same contract node as first consent. Recheck the
+    // actual writer set under it, including on the ordinary versioned update endpoint.
+    const referralWriterValidation = isReferral
+        ? `
+         WITH *, [relationship IN oldWriters | endNode(relationship).profileId] AS currentWriterIds
+         WITH *, (coalesce(c.hasConsented, false) OR size(terms) > 0)
+             AND (size(currentWriterIds) <> size($writerIds)
+                 OR any(id IN currentWriterIds WHERE NOT (id IN $writerIds))) AS issuerChangeFrozen
+         FOREACH (_ IN CASE WHEN issuerChangeFrozen THEN [1] ELSE [] END | REMOVE c._contractVersionLock)
+         WITH * WHERE NOT issuerChangeFrozen
+        `
+        : '';
     const audienceValidation = referralAudience
         ? `
          OPTIONAL MATCH (c)-[audienceEdge:SHARES_DATA_WITH]->(previousRecipient:Profile)
@@ -832,6 +856,7 @@ export const updateConsentFlowContractVersion = async (
          WITH c, terms, owner, holderIds, collect(oldAuto) AS oldAuto
          OPTIONAL MATCH (c)-[oldWriter:CAN_WRITE]->(:Profile)
          WITH c, terms, owner, holderIds, oldAuto, collect(oldWriter) AS oldWriters
+         ${referralWriterValidation}
          OPTIONAL MATCH (boost:Boost) WHERE boost.id IN $boostIds
          WITH c, terms, owner, holderIds, oldAuto, oldWriters, collect(DISTINCT boost) AS boosts
          FOREACH (_ IN CASE WHEN size(boosts) = size($boostIds) THEN [] ELSE [1] END | REMOVE c._contractVersionLock)
@@ -973,7 +998,7 @@ export const updateConsentFlowContractVersion = async (
     if (!committed.records.length)
         throw new TRPCError({
             code: 'CONFLICT',
-            message: referralAudience
+            message: isReferral
                 ? 'Could not publish the referral update. Review the current contract and audience and try again.'
                 : 'Contract changed concurrently; retry the update',
         });

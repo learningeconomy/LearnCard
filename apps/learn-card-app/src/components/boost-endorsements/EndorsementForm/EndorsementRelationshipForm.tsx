@@ -11,11 +11,12 @@ import * as m from '../../../paraglide/messages.js';
 
 export const EndorsementRelationshipForm: React.FC<{
     credential: VC;
+    childLearnerDid?: string;
     categoryType: CredentialCategoryEnum;
     endorsement: EndorsementState;
     setEndorsement: React.Dispatch<React.SetStateAction<EndorsementState>>;
-}> = ({ credential, categoryType, endorsement, setEndorsement }) => {
-    const { issueeName, issueeProfile } = useGetVCInfo(credential, categoryType);
+}> = ({ credential, categoryType, endorsement, setEndorsement, childLearnerDid }) => {
+    const { issueeName, issueeProfile } = useGetVCInfo(credential, categoryType, childLearnerDid);
     const { newModal } = useModal({
         desktop: ModalTypes.Cancel,
         mobile: ModalTypes.Cancel,

@@ -34,7 +34,9 @@ const mocks = vi.hoisted(() => ({
     replace: vi.fn(),
     presentToast: vi.fn(),
     claimIncomingCredential: vi.fn(),
-    isMatchingTranscript: vi.fn(),
+    evaluateTranscriptCandidate: vi.fn(),
+    noteUnconfirmedTranscript: vi.fn(),
+    track: vi.fn(),
     markReceived: vi.fn(),
     invalidateQueries: vi.fn(),
     wallet: undefined as unknown,
@@ -48,7 +50,10 @@ mocks.wallet = {
     index: { LearnCloud: { get: mocks.indexGet } },
 };
 
-vi.mock('react-router-dom', () => ({ useHistory: () => ({ replace: mocks.replace }) }));
+vi.mock('react-router', async () => {
+    const { navigateFromHistory } = await import('learn-card-base/test-utils/navigateFromHistory');
+    return { useNavigate: () => navigateFromHistory({ replace: mocks.replace }) };
+});
 vi.mock('@tanstack/react-query', () => ({
     useQueryClient: () => ({ invalidateQueries: mocks.invalidateQueries }),
 }));
@@ -79,8 +84,22 @@ vi.mock('./NotificationCardContainer', () => ({ NOTIFICATION_TYPES: {} }));
 vi.mock('./notificationDuplicateLookup', () => ({
     getNotificationDuplicateLookup: () => undefined,
 }));
+/** Reason codes the real assessment gives for each result, so telemetry sees real values. */
+const REASON_FOR_RESULT = {
+    match: 'verified',
+    reject: 'request_id_mismatch',
+    invalid: 'subject_mismatch',
+    retry: 'verification_inconclusive',
+} as const;
+vi.mock('../../../analytics/useOptionalTrack', () => ({ useOptionalTrack: () => mocks.track }));
 vi.mock('../../../hooks/useTranscriptArrival', () => ({
-    isMatchingTranscript: mocks.isMatchingTranscript,
+    assessTranscriptCandidate: async (params: unknown) => {
+        const result = (await mocks.evaluateTranscriptCandidate(
+            params
+        )) as keyof typeof REASON_FOR_RESULT;
+        return { result, reason: REASON_FOR_RESULT[result] };
+    },
+    noteUnconfirmedTranscript: mocks.noteUnconfirmedTranscript,
     getTranscriptPendingReceivedKey: (did: string, id: string) => `pending:${did}:${id}`,
 }));
 vi.mock('learn-card-base', () => ({
@@ -108,12 +127,13 @@ vi.mock('learn-card-base', () => ({
     claimIncomingCredential: mocks.claimIncomingCredential,
     useFeatureConfig: () => ({ classlinkTranscriptOptIn: mocks.flagOn }),
     useToast: () => ({ presentToast: mocks.presentToast }),
-    ToastTypeEnum: { Error: 'error' },
+    ToastTypeEnum: { Error: 'error', Success: 'success' },
     getLogger: () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn() }),
 }));
 
 import NotificationBoostCard from './NotificationBoostCard';
 import { claimTranscriptOnce, resetTranscriptClaims } from '../../../hooks/transcriptClaim';
+import { expectPayloadMatchesSchema } from '../../../hooks/transcriptTelemetry.testUtils';
 
 const TRANSCRIPT_VC = { type: ['VerifiableCredential', 'ClrCredential'], issuer: ISSUER_DID };
 
@@ -131,6 +151,7 @@ const notification = {
     },
     to: { did: 'did:user' },
     data: { vcUris: [CRED_URI] },
+    sent: '2026-01-01T00:00:05.000Z',
     read: false,
     archived: false,
 } as unknown as NotificationType;
@@ -157,7 +178,7 @@ beforeEach(() => {
     mocks.statusQuery = { isFetched: false, isError: false };
     mocks.resolved = { data: TRANSCRIPT_VC, isLoading: false };
     mocks.claimIncomingCredential.mockResolvedValue({ added: true, accepted: true });
-    mocks.isMatchingTranscript.mockResolvedValue(true);
+    mocks.evaluateTranscriptCandidate.mockResolvedValue('match');
     mocks.markReceived.mockResolvedValue({ success: true });
     mocks.indexGet.mockResolvedValue([]);
     mocks.addVCtoWallet.mockResolvedValue(true);
@@ -199,13 +220,14 @@ describe('NotificationBoostCard claim deep link', () => {
         view.rerender(<NotificationBoostCard notification={notification} cardLoading />);
 
         await waitFor(() => expect(mocks.claimIncomingCredential).toHaveBeenCalledTimes(1));
-        expect(mocks.isMatchingTranscript).toHaveBeenCalledWith({
+        expect(mocks.evaluateTranscriptCandidate).toHaveBeenCalledWith({
             vc: TRANSCRIPT_VC,
             senderProfileId: ISSUER_PROFILE_ID,
             expectedSenderProfileId: ISSUER_PROFILE_ID,
             expectedIssuerDid: ISSUER_DID,
             userDid: 'did:user',
             requestedAt: outstanding.latest.requestedAt,
+            sentAt: '2026-01-01T00:00:05.000Z',
             expectedRequestId: 'req-1',
             wallet: mocks.wallet,
         });
@@ -214,6 +236,11 @@ describe('NotificationBoostCard claim deep link', () => {
         );
         expect(mocks.markReceived).toHaveBeenCalledWith({ requestId: 'req-1' });
         expect(mocks.newModal).not.toHaveBeenCalled();
+        // The student hears that it was added, not just a silent jump to the card.
+        expect(mocks.presentToast).toHaveBeenCalledWith(
+            expect.any(String),
+            expect.objectContaining({ type: 'success' })
+        );
     });
 
     it('claims at most once across concurrent re-renders', async () => {
@@ -240,7 +267,7 @@ describe('NotificationBoostCard claim deep link', () => {
             () => new Promise<void>(resolve => (release = resolve))
         );
         renderCard();
-        await waitFor(() => expect(mocks.isMatchingTranscript).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(mocks.evaluateTranscriptCandidate).toHaveBeenCalledTimes(1));
         await act(async () => {
             release();
             await otherClaim;
@@ -261,7 +288,7 @@ describe('NotificationBoostCard claim deep link', () => {
         };
         renderCard();
         await waitFor(() => expect(mocks.newModal).toHaveBeenCalledTimes(1));
-        expect(mocks.isMatchingTranscript).not.toHaveBeenCalled();
+        expect(mocks.evaluateTranscriptCandidate).not.toHaveBeenCalled();
     });
 
     it('never claims or opens a modal for a delivery that fails verification', async () => {
@@ -270,7 +297,7 @@ describe('NotificationBoostCard claim deep link', () => {
         renderCard();
         await new Promise(resolve => setTimeout(resolve, 20));
         expect(mocks.newModal).not.toHaveBeenCalled();
-        expect(mocks.isMatchingTranscript).not.toHaveBeenCalled();
+        expect(mocks.evaluateTranscriptCandidate).not.toHaveBeenCalled();
         expect(mocks.claimIncomingCredential).not.toHaveBeenCalled();
     });
 
@@ -289,7 +316,7 @@ describe('NotificationBoostCard claim deep link', () => {
         mocks.statusQuery = { data: { issuerDid: ISSUER_DID }, isFetched: true, isError: false };
         renderCard();
         await waitFor(() => expect(mocks.newModal).toHaveBeenCalledTimes(1));
-        expect(mocks.isMatchingTranscript).not.toHaveBeenCalled();
+        expect(mocks.evaluateTranscriptCandidate).not.toHaveBeenCalled();
     });
 
     it('opens the generic modal for a different sender without evaluating the credential', async () => {
@@ -308,14 +335,56 @@ describe('NotificationBoostCard claim deep link', () => {
             />
         );
         await waitFor(() => expect(mocks.newModal).toHaveBeenCalledTimes(1));
-        expect(mocks.isMatchingTranscript).not.toHaveBeenCalled();
+        expect(mocks.evaluateTranscriptCandidate).not.toHaveBeenCalled();
     });
 
-    it('opens the generic modal when the credential does not match', async () => {
+    it('opens the generic modal when the credential is not for this request', async () => {
         mocks.statusQuery = { data: outstanding, isFetched: true, isError: false };
-        mocks.isMatchingTranscript.mockResolvedValue(false);
+        mocks.evaluateTranscriptCandidate.mockResolvedValue('reject');
         renderCard();
         await waitFor(() => expect(mocks.newModal).toHaveBeenCalledTimes(1));
+        expect(mocks.claimIncomingCredential).not.toHaveBeenCalled();
+        expect(mocks.noteUnconfirmedTranscript).not.toHaveBeenCalled();
+    });
+
+    it('sends an unconfirmable record to the transcript card, never the claim modal', async () => {
+        mocks.statusQuery = { data: outstanding, isFetched: true, isError: false };
+        mocks.evaluateTranscriptCandidate.mockResolvedValue('invalid');
+        renderCard();
+        await waitFor(() =>
+            expect(mocks.replace).toHaveBeenCalledWith('/school-connect?view=transcript')
+        );
+        expect(mocks.noteUnconfirmedTranscript).toHaveBeenCalledWith(
+            'req-1',
+            CRED_URI,
+            'subject_mismatch'
+        );
+        // The decision is reported with enum values only: no URI, DID or request ID.
+        expect(mocks.track).toHaveBeenCalledWith('transcript_candidate_evaluated', {
+            request_ref: expect.stringMatching(/^tr_[0-9a-f]{12}$/),
+            path: 'notification',
+            result: 'invalid',
+            reason: 'subject_mismatch',
+            decision: 'show_invalid',
+            since_request: expect.any(String),
+        });
+        const [[event, payload]] = mocks.track.mock.calls;
+        expectPayloadMatchesSchema(event, payload);
+        expect(JSON.stringify(payload)).not.toMatch(/req-1|did:|lc:/);
+        expect(mocks.newModal).not.toHaveBeenCalled();
+        expect(mocks.claimIncomingCredential).not.toHaveBeenCalled();
+        expect(mocks.markReceived).not.toHaveBeenCalled();
+    });
+
+    it('leaves an inconclusive check to the transcript card to retry', async () => {
+        mocks.statusQuery = { data: outstanding, isFetched: true, isError: false };
+        mocks.evaluateTranscriptCandidate.mockResolvedValue('retry');
+        renderCard();
+        await waitFor(() =>
+            expect(mocks.replace).toHaveBeenCalledWith('/school-connect?view=transcript')
+        );
+        expect(mocks.noteUnconfirmedTranscript).not.toHaveBeenCalled();
+        expect(mocks.newModal).not.toHaveBeenCalled();
         expect(mocks.claimIncomingCredential).not.toHaveBeenCalled();
     });
 
@@ -338,7 +407,10 @@ describe('NotificationBoostCard claim deep link', () => {
             expect(mocks.replace).toHaveBeenCalledWith('/school-connect?view=transcript')
         );
         expect(setItem).toHaveBeenCalledWith('pending:did:user:req-1', 'true');
-        expect(mocks.presentToast).not.toHaveBeenCalled();
+        expect(mocks.presentToast).not.toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({ type: 'error' })
+        );
         expect(mocks.newModal).not.toHaveBeenCalled();
         vi.unstubAllGlobals();
     });
@@ -382,5 +454,24 @@ describe('NotificationBoostCard claim deep link', () => {
             await vi.advanceTimersByTimeAsync(5_000);
         });
         expect(mocks.newModal).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('NotificationBoostCard title', () => {
+    it("keeps the sender name's own capitalization (only the first letter is raised)", async () => {
+        mocks.query = new URLSearchParams();
+        const named = {
+            ...notification,
+            message: {
+                title: 'Credential Received',
+                body: 'Example State Transcript Issuer has sent you a credential',
+            },
+        } as unknown as NotificationType;
+
+        const view = render(<NotificationBoostCard notification={named} />);
+
+        expect(
+            await view.findByText('Example State Transcript Issuer has sent you a credential')
+        ).toBeTruthy();
     });
 });

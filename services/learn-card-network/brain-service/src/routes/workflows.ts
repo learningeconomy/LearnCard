@@ -54,6 +54,11 @@ import { addNotificationToQueue } from '@helpers/notifications.helpers';
 import { getNotificationMessage } from '@helpers/notificationMessages';
 import { resolveRecipientLocale } from '@helpers/getRecipientLocale.helpers';
 import { logCredentialClaimed, logCredentialFailed } from '@helpers/activity.helpers';
+import {
+    admitDelegatedInboxClaim,
+    DelegatedInboxClaimRefused,
+    isDelegatedInboxCredential,
+} from '@helpers/delegate-auth-request.helpers';
 import { handleConnectionPromptsForCredentialClaim } from '@helpers/connectionPrompt.helpers';
 import { decryptInboxCredential } from '@helpers/inbox-encryption.helpers';
 import { getBitstringStatusListEntries } from '@learncard/helpers';
@@ -65,6 +70,7 @@ import {
     setValidExchangeChallengeForToken,
 } from '@cache/exchanges';
 import { randomUUID } from 'crypto';
+import { isRecognitionClaimChallenge } from 'src/recognition/approvals';
 
 // Zod schema for the participate in exchange input
 const participateInExchangeInput = z.object({
@@ -107,6 +113,9 @@ const ExchangeInfoValidator = z.object({
 });
 
 type ExchangeInfoType = z.infer<typeof ExchangeInfoValidator>;
+
+/** Finalization of a claim found the inbox credential no longer pending. */
+class InboxCredentialNoLongerPending extends Error {}
 
 export const workflowsRouter = t.router({
     participateInExchange: openRoute
@@ -181,6 +190,14 @@ export const workflowsRouter = t.router({
                         domain,
                     },
                 };
+            }
+
+            // Recognition claims require a signed-in LearnCard recipient.
+            if (
+                typeof exchangeInfo.challenge === 'string' &&
+                isRecognitionClaimChallenge(exchangeInfo.challenge)
+            ) {
+                throw new TRPCError({ code: 'NOT_FOUND', message: 'Claim link is unavailable.' });
             }
 
             // If the user submitted an empty {} post request, this is an initiation of an exchange.
@@ -620,6 +637,9 @@ async function handleInboxClaimPresentation(
     // Process each pending credential in parallel
     const credentialProcessingPromises = pendingCredentials.map(async inboxCredential => {
         try {
+            // Another claim or expiry already ended it: not a failure of this claim.
+            if (!(await admitDelegatedInboxClaim(inboxCredential))) return null;
+
             let finalCredential: VC;
             const credentialPayload = inboxCredential.refreshId
                 ? undefined
@@ -731,7 +751,7 @@ async function handleInboxClaimPresentation(
                 // must leave escrow pending and must never return the reused credential.
                 const delivery = encryptedDelivery;
                 const statusEntries = getBitstringStatusListEntries(finalCredential);
-                await neogma.getTransaction(null, async tx => {
+                const finalizing = neogma.getTransaction(null, async tx => {
                     const finalized = await finalizeAndWipeInboxCredential(
                         inboxCredential.id,
                         {
@@ -741,7 +761,11 @@ async function handleInboxClaimPresentation(
                         {},
                         tx
                     );
-                    if (!finalized) throw new Error('Inbox credential is no longer pending');
+                    if (!finalized) {
+                        throw new InboxCredentialNoLongerPending(
+                            'Inbox credential is no longer pending'
+                        );
+                    }
                     const credentialInstance =
                         statusEntries.length > 0 || (holderProfile && boost)
                             ? await storeCredential(
@@ -775,6 +799,22 @@ async function handleInboxClaimPresentation(
                         }
                     }
                 });
+                try {
+                    await finalizing;
+                } catch (error) {
+                    // A delegate's credential whose finalization was lost is decided again: a
+                    // refusal (its grant changed while it was signing) is reported as one; a
+                    // credential another claim or a refusal already ended is not this claim's
+                    // failure. Others keep the existing report.
+                    if (
+                        !(error instanceof InboxCredentialNoLongerPending) ||
+                        !isDelegatedInboxCredential(inboxCredential)
+                    ) {
+                        throw error;
+                    }
+                    await admitDelegatedInboxClaim(inboxCredential);
+                    return null;
+                }
             } else if (holderProfile) {
                 await createClaimedRelationship(
                     holderProfile.profileId,
@@ -907,12 +947,21 @@ async function handleInboxClaimPresentation(
                         to: { did: inboxCredential.issuerDid },
                         message: {
                             title: issuanceErrorMsg.title,
-                            body: error instanceof Error ? error.message : issuanceErrorMsg.body,
+                            // A refusal's grant and reason are for the owner's diagnostics only;
+                            // this webhook was supplied with the issuance.
+                            body:
+                                error instanceof Error &&
+                                !(error instanceof DelegatedInboxClaimRefused)
+                                    ? error.message
+                                    : issuanceErrorMsg.body,
                         },
                         data: {
                             inbox: {
                                 issuanceId: inboxCredential.id,
-                                status: LCNInboxStatusEnumValidator.enum.PENDING,
+                                status:
+                                    error instanceof DelegatedInboxClaimRefused
+                                        ? LCNInboxStatusEnumValidator.enum.EXPIRED
+                                        : LCNInboxStatusEnumValidator.enum.PENDING,
                                 recipient: {
                                     contactMethod: {
                                         type: contactMethod.type,

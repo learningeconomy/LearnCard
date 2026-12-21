@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { useHistory } from 'react-router-dom';
-import { IonIcon } from '@ionic/react';
-import { alertCircleOutline, arrowBackOutline } from 'ionicons/icons';
+import { useNavigate } from 'react-router';
+import { AppIcon } from 'learn-card-base/ui/icon';
+import { alertCircleOutline, arrowBackOutline } from 'learn-card-base/icons/ionicons';
 import type { LCNIntegration } from '@learncard/types';
 
 import { getLogger } from 'learn-card-base';
@@ -23,7 +23,7 @@ export const GuideProjectPicker: React.FC<GuideProjectPickerProps> = ({
     guideType,
     integrations,
 }) => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const { useUpdateIntegration, useCreateIntegration, useMyApps } = useDeveloperPortal();
     const { data: apps } = useMyApps(integrations);
     const appIntegrationIds = new Set((apps ?? []).map(app => app.integrationId));
@@ -38,7 +38,7 @@ export const GuideProjectPicker: React.FC<GuideProjectPickerProps> = ({
 
     const openGuide = async (integrationId: string) => {
         await updateIntegration.mutateAsync({ id: integrationId, updates: { guideType } });
-        history.push(`/app-store/developer/integrations/${integrationId}/guides/${guideType}`);
+        navigate(`/app-store/developer/integrations/${integrationId}/guides/${guideType}`);
     };
 
     const run = async (key: string, action: () => Promise<void>) => {
@@ -63,10 +63,10 @@ export const GuideProjectPicker: React.FC<GuideProjectPickerProps> = ({
         <div className="max-w-[480px] mx-auto py-10 font-poppins animate-fade-in-up">
             <button
                 type="button"
-                onClick={() => history.push('/app-store/developer/build')}
+                onClick={() => navigate('/app-store/developer/build')}
                 className="flex items-center gap-1.5 text-sm text-grayscale-600 hover:text-grayscale-900 transition-colors"
             >
-                <IonIcon icon={arrowBackOutline} />
+                <AppIcon icon={arrowBackOutline} />
                 All guides
             </button>
 
@@ -79,7 +79,7 @@ export const GuideProjectPicker: React.FC<GuideProjectPickerProps> = ({
 
                 {error && (
                     <div className="mt-5 p-3 bg-red-50 border border-red-100 rounded-2xl flex items-start gap-2.5">
-                        <IonIcon
+                        <AppIcon
                             icon={alertCircleOutline}
                             className="text-red-400 text-lg mt-0.5 shrink-0"
                         />

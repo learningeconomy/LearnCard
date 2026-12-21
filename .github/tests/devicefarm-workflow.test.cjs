@@ -233,7 +233,7 @@ test('native jobs publish direct failure media while keeping the evidence bundle
         );
         assert.equal(evidence.with['if-no-files-found'], 'ignore');
         assert.equal(job.outputs.evidence_url, '${{ steps.evidence.outputs.artifact-url }}');
-        assert.equal(result.uses, 'actions/upload-artifact@v4');
+        assert.equal(result.uses, 'actions/upload-artifact@v7');
 
         const failureVideo = job.steps.find(step => step.id === 'failure-video');
         const failureScreenshot = job.steps.find(step => step.id === 'failure-screenshot');
@@ -572,6 +572,15 @@ test('collects green checkpoints, a late failure and its screenshot without expo
     }
 });
 
+test('Slack reports scheduled and manual outcomes on main when delivery is configured', () => {
+    const job = workflow.jobs['notify-slack'];
+    assert.deepEqual(job.needs, ['android', 'ios', 'report']);
+    assert.equal(
+        job.if,
+        "always() && !cancelled() && github.ref == 'refs/heads/main' && vars.DEVICEFARM_SMOKE_SLACK_CHANNEL_ID != ''"
+    );
+});
+
 const renderSlackAlert = ({ android, ios, summary, alerts }) => {
     const step = workflow.jobs['notify-slack'].steps.find(
         item => item.name === 'Post to the configured Slack channel'
@@ -600,6 +609,26 @@ const renderSlackAlert = ({ android, ios, summary, alerts }) => {
         },
     });
 };
+
+test('Slack reports recovered failures as warnings instead of failed alerts', () => {
+    const slack = renderSlackAlert({
+        android: 'success',
+        ios: 'success',
+        summary: 'success',
+        alerts: [
+            {
+                platform: 'android',
+                device: 'Galaxy',
+                flakyCount: 1,
+                reason: 'test — first attempt failed',
+            },
+        ],
+    });
+    assert.match(slack, /Device Farm smoke\* · :warning: Flaky/);
+    assert.match(slack, /Android\* · Flaky \(1 recovered\)/);
+    assert.match(slack, /first attempt failed/);
+    assert.doesNotMatch(slack, /:x: Failed/);
+});
 
 test('Slack links the named evidence and Device Farm run for a classified failure', () => {
     const evidenceUrl = 'https://github.com/example/repo/actions/runs/1/artifacts/2';
@@ -634,8 +663,8 @@ test('Slack links the named evidence and Device Farm run for a classified failur
             },
         ],
     });
-    assert.ok(slack.includes(':dash: *Device Farm smoke* · :x: Failed'));
-    assert.ok(slack.includes(':apple: *iOS* · :x: Failed · iPhone 16 · iOS 18.6.2'));
+    assert.equal(slack.split('\n')[0], '*Device Farm smoke* · :x: Failed');
+    assert.ok(slack.includes('\n*iOS* · Failed · iPhone 16 · iOS 18.6.2'));
     assert.ok(slack.includes(`<${evidenceUrl}|GitHub evidence (screenshot and video)>`));
     assert.ok(slack.includes(`<${videoUrl}|Video>`));
     assert.ok(slack.includes(`<${screenshotUrl}|Failure screenshot>`));
@@ -645,7 +674,7 @@ test('Slack links the named evidence and Device Farm run for a classified failur
     assert.equal(slack.match(/wallet-rendered/g)?.length, 1);
     assert.ok(
         slack.includes(
-            ':robot_face: *Android* · :x: Failed\n  infra — no Device Farm result · Video link unavailable · Failure screenshot link unavailable'
+            '\n*Android* · Failed\n  infra — no Device Farm result · Video link unavailable · Failure screenshot link unavailable'
         )
     );
     assert.doesNotMatch(slack, /X-Amz-Signature|fake-run|fake-screenshot/);
@@ -694,15 +723,15 @@ test('Slack labels passing devices with their reported models, OS versions and c
             summary: 'success',
             alerts,
         });
-        assert.ok(slack.includes(':dash: *Device Farm smoke* · :white_check_mark: Passed'));
+        assert.equal(slack.split('\n')[0], '*Device Farm smoke* · :white_check_mark: Passed');
         assert.ok(
             slack.includes(
-                ':robot_face: *Android* · :white_check_mark: Passed · Galaxy S25+ &amp; Lab · Android 15 · Last checkpoint: credential-details-open'
+                '\n*Android* · Passed · Galaxy S25+ &amp; Lab · Android 15 · Last checkpoint: credential-details-open'
             )
         );
         assert.ok(
             slack.includes(
-                ':apple: *iOS* · :white_check_mark: Passed · iPhone 16 · iOS 18.6.2 · Last checkpoint: credential-details-open'
+                '\n*iOS* · Passed · iPhone 16 · iOS 18.6.2 · Last checkpoint: credential-details-open'
             )
         );
         assert.ok(
@@ -725,11 +754,9 @@ test('Slack handles an unavailable OS and a device that was not scheduled', () =
         ],
     });
     assert.ok(
-        slack.includes(
-            ':robot_face: *Android* · :white_check_mark: Passed · Galaxy S25+ · Last checkpoint: unavailable\n'
-        )
+        slack.includes('\n*Android* · Passed · Galaxy S25+ · Last checkpoint: unavailable\n')
     );
-    assert.ok(slack.includes(':apple: *iOS* · :fast_forward: Skipped\n'));
+    assert.ok(slack.includes('\n*iOS* · Skipped\n'));
     assert.doesNotMatch(slack, /undefined|null/);
 });
 
@@ -776,6 +803,111 @@ test('AWS CLI failures retain the redacted AWS diagnostic in stderr and the resu
             JSON.parse(readFileSync(result, 'utf8')).runs[0].detail,
             `${message} [secret redacted]`
         );
+    } finally {
+        rmSync(temporary, { recursive: true, force: true });
+    }
+});
+
+test('ScheduleRun classifies only single-attempt, explicit modeled CLI rejections as definite', () => {
+    const temporary = mkdtempSync(join(tmpdir(), 'devicefarm-schedule-cli-'));
+    try {
+        const script = join(root, 'apps/learn-card-app/scripts/devicefarm-smoke.ts');
+        const appPackage = join(temporary, 'app.ipa');
+        const testPackage = join(temporary, 'tests.zip');
+        const result = join(temporary, 'result.json');
+        const calls = join(temporary, 'calls');
+        writeFileSync(appPackage, 'app');
+        writeFileSync(testPackage, 'tests');
+        writeFileSync(join(temporary, 'curl'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+        writeFileSync(
+            join(temporary, 'aws'),
+            `#!/bin/sh
+printf '%s:%s\\n' "$2" "$AWS_MAX_ATTEMPTS" >> "$CALLS_FILE"
+case "$2" in
+  list-devices) printf '%s\\n' '{"devices":[{"arn":"arn:aws:devicefarm:us-west-2::device:iphone-16","name":"iPhone 16","platform":"IOS","os":"18","formFactor":"PHONE","fleetType":"PUBLIC"}]}' ;;
+  create-upload) printf '%s\\n' '{"upload":{"arn":"upload","url":"https://upload"}}' ;;
+  get-upload) printf '%s\\n' '{"upload":{"status":"SUCCEEDED"}}' ;;
+  create-device-pool) printf '%s\\n' '{"devicePool":{"arn":"pool"}}' ;;
+  schedule-run) if [ "$CLI_MODE" = missing ]; then printf '%s\\n' '{}'; exit 0; fi; printf '%s\\n' "$CLI_MESSAGE" >&2; exit "$CLI_EXIT" ;;
+  delete-device-pool) printf '%s\\n' '{}' ;;
+  get-device-pool) printf '%s\\n' 'An error occurred (NotFoundException) when calling the GetDevicePool operation: absent' >&2; exit 254 ;;
+  *) exit 2 ;;
+esac
+`,
+            { mode: 0o700 }
+        );
+        for (const [message, exit, mode, expected] of [
+            [
+                'An error occurred (ArgumentException) when calling the ScheduleRun operation: invalid',
+                '254',
+                '',
+                'deleted',
+            ],
+            [
+                'An error occurred (LimitExceededException) when calling the ScheduleRun operation: limit',
+                '254',
+                '',
+                'deleted',
+            ],
+            [
+                'An error occurred (ArgumentException) when calling the ScheduleRun operation: invalid',
+                '1',
+                '',
+                'failed',
+            ],
+            [
+                'An error occurred (ArgumentException) when calling the Other operation: invalid',
+                '254',
+                '',
+                'failed',
+            ],
+            [
+                'An error occurred (InternalServiceException) when calling the ScheduleRun operation: failed',
+                '254',
+                '',
+                'failed',
+            ],
+            [
+                'An error occurred (ArgumentException) when calling the ScheduleRun operation',
+                '254',
+                '',
+                'failed',
+            ],
+            ['', '0', 'missing', 'failed'],
+        ]) {
+            writeFileSync(calls, '');
+            try {
+                execFileSync('bun', [script, 'run'], {
+                    encoding: 'utf8',
+                    stdio: 'pipe',
+                    env: {
+                        ...process.env,
+                        PATH: [temporary, process.env.PATH].join(delimiter),
+                        AWS_MAX_ATTEMPTS: '7',
+                        CALLS_FILE: calls,
+                        CLI_MESSAGE: message,
+                        CLI_EXIT: exit,
+                        CLI_MODE: mode,
+                        SMOKE_PLATFORM: 'ios',
+                        SMOKE_RUNS: '1',
+                        SMOKE_APP: appPackage,
+                        SMOKE_TEST_PACKAGE: testPackage,
+                        SMOKE_OUT: result,
+                    },
+                });
+                assert.fail('the smoke must fail when ScheduleRun does not return a run');
+            } catch (error) {
+                assert.equal(error.status, 1);
+            }
+            assert.equal(
+                JSON.parse(readFileSync(result, 'utf8')).cleanup.status,
+                expected,
+                message
+            );
+            const invocations = readFileSync(calls, 'utf8').trim().split('\n');
+            assert.ok(invocations.includes('schedule-run:1'));
+            assert.ok(invocations.includes('list-devices:7'));
+        }
     } finally {
         rmSync(temporary, { recursive: true, force: true });
     }

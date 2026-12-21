@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import glob from 'glob';
+import { globSync } from 'glob';
 import json from '@rollup/plugin-json';
 import resolve from '@rollup/plugin-node-resolve';
 import commonjs from '@rollup/plugin-commonjs';
@@ -29,7 +29,10 @@ const manualChunks = id => {
 
 export default [
     {
-        input: ['src/index.ts', ...glob.sync('src/?(components)/**/index.ts')],
+        input: [
+            'src/index.ts',
+            ...globSync('src/?(components)/**/index.ts').sort((a, b) => a.localeCompare(b, 'en')),
+        ],
         output: [
             {
                 dir: packageJson.main,

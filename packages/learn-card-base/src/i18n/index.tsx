@@ -28,6 +28,8 @@ const I18nContext = createContext<I18nContextValue | null>(null);
  * inside its own catalog/resolver.
  */
 export const EN_DEFAULTS: Record<string, string> = {
+    'inAppMessages.skip': 'Skip',
+    'inAppMessages.tourProgress': '{current} of {total}',
     'inAppMessages.next': 'Next',
     'inAppMessages.previous': 'Previous',
     'inAppMessages.done': 'Done',

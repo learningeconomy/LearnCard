@@ -25,9 +25,19 @@ export const coreErrorResult = (type: string, detail: string): McpToolResponse =
     };
 };
 
+/**
+ * Appended to every `scope-denied` tool result. The same words whatever the cause, so
+ * it never discloses which bound was crossed or whether an entry exists (Draft 3 §5.5).
+ */
+export const SCOPE_DENIED_HINT =
+    'Read the hcp://grant resource for the purpose codes and category ids this grant allows.';
+
 export const fromHcpError = (error: unknown): McpToolResponse => {
     if (error instanceof HcpV1Error) {
-        return coreErrorResult(error.type, error.message);
+        return coreErrorResult(
+            error.type,
+            error.type === 'scope-denied' ? `${error.message} ${SCOPE_DENIED_HINT}` : error.message
+        );
     }
     throw error;
 };
@@ -80,11 +90,23 @@ export type CreateEntryToolArgs = {
     permittedPurposes?: string[];
 };
 
+/**
+ * A model-inferred entry names who asserted it. When the agent leaves that out, it is the
+ * client itself, the DID that authenticated the request (LC-2461).
+ */
+const assertedByFor = (
+    args: { declarationType?: string; assertedBy?: string },
+    clientDid: string | undefined
+): string | undefined =>
+    args.assertedBy ?? (args.declarationType === 'model-inferred' ? clientDid : undefined);
+
 export const toCreateEntryInput = (
     args: CreateEntryToolArgs,
     grantId: string,
-    subjectDid: string
+    subjectDid: string,
+    clientDid?: string
 ): CreateEntryInput => {
+    const assertedBy = assertedByFor(args, clientDid);
     const confidence =
         args.declarationType === 'model-inferred'
             ? (args.confidence ?? undefined)
@@ -110,7 +132,7 @@ export const toCreateEntryInput = (
         record: {
             provenance: {
                 source: args.sourceContext,
-                ...(args.assertedBy ? { assertedBy: { id: args.assertedBy } } : {}),
+                ...(assertedBy ? { assertedBy: { id: assertedBy } } : {}),
             },
         },
     };
@@ -129,7 +151,8 @@ export type ReviseEntryToolArgs = {
 
 export const toReviseEntryInput = (
     args: ReviseEntryToolArgs,
-    grantId: string
+    grantId: string,
+    clientDid?: string
 ): ReviseEntryInput => ({
     grantId,
     ref: args.ref,
@@ -149,7 +172,9 @@ export const toReviseEntryInput = (
     record: {
         provenance: {
             source: args.sourceContext ?? 'mcp-revise',
-            ...(args.assertedBy ? { assertedBy: { id: args.assertedBy } } : {}),
+            ...(assertedByFor(args, clientDid)
+                ? { assertedBy: { id: assertedByFor(args, clientDid)! } }
+                : {}),
         },
     },
 });

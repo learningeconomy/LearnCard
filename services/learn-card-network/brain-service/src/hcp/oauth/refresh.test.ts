@@ -189,11 +189,11 @@ describe('HCP OAuth refresh tokens and durations (LC-2464)', () => {
         expect(tokens.refresh_token).toBeDefined();
     });
 
-    it('access tokens are ES256 at+jwt (RFC 9068), 15 minutes, and the verifier requires the typ', async () => {
+    it('access tokens are ES384 at+jwt (RFC 9068), 15 minutes, and the verifier requires the typ', async () => {
         const client = await register(['authorization_code', 'refresh_token']);
         const { tokens } = await signIn(client.client_id);
         expect(decodeProtectedHeader(tokens.access_token!)).toMatchObject({
-            alg: 'ES256',
+            alg: 'ES384',
             typ: ACCESS_TOKEN_TYP,
         });
         expect(tokens.expires_in).toBe(900);

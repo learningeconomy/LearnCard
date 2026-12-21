@@ -204,6 +204,29 @@ describe('integration-only state events', () => {
         expect(Number(pending.records[0]?.get('total'))).toBe(0);
     });
 
+    it.each(['needs_reconsent', 'suspended'])(
+        'retire: emits a consent_withdrawn event for %s terms',
+        async status => {
+            await run('MATCH (terms:ConsentFlowTerms {id: $id}) SET terms.status = $status', {
+                id: idOf(termsB),
+                status,
+            });
+            await fanOutIntegrationEvents({ limit: 500 });
+            const before = (await recordsFor(ownerIntegrationId)).length;
+            const recipientBefore = (await recordsFor(recipientIntegrationId)).length;
+            await owner.clients.fullAuth.contracts.deleteConsentFlowContract({ uri: contractUri });
+            await fanOutIntegrationEvents({ limit: 500 });
+            for (const records of [
+                await typesSince(ownerIntegrationId, before),
+                await typesSince(recipientIntegrationId, recipientBefore),
+            ]) {
+                expect(records.filter(record => record.termsUri === termsB)).toMatchObject([
+                    { type: 'consent_withdrawn', reason: 'contract_retired', contractUri },
+                ]);
+            }
+        }
+    );
+
     it('retire: a consumed terms is withdrawn without a consent_withdrawn event', async () => {
         await run("MATCH (terms:ConsentFlowTerms {id: $id}) SET terms.status = 'consumed'", {
             id: idOf(termsB),

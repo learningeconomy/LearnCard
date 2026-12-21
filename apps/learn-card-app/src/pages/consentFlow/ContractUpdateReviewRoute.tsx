@@ -1,7 +1,7 @@
 import { useContractProfileFieldLabel } from '../../hooks/useContractProfileFieldLabel';
 import React, { useEffect, useMemo, useState } from 'react';
-import { useHistory, useLocation } from 'react-router-dom';
-import { IonSpinner } from '@ionic/react';
+import { useLocation, useNavigationType, useNavigate } from 'react-router';
+import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 import { useQuery } from '@tanstack/react-query';
 import { buildContractUpdatePreview, hasOpenNewOptionsWindow } from '@learncard/helpers';
 import {
@@ -24,11 +24,18 @@ import {
 import { walletStore } from 'learn-card-base/stores/walletStore';
 import { mDynamic } from '../../i18n/mDynamic';
 import ContractUpdateReview from './ContractUpdateReview';
+import { getConsentFlowDidAuthRedirect } from './issueConsentFlowDidAuth';
 
 const ContractUpdateReviewRoute: React.FC = () => {
     const location = useLocation();
-    const history = useHistory();
-    const uri = new URLSearchParams(location.search).get('uri') ?? '';
+    const navigate = useNavigate();
+    const navigationType = useNavigationType();
+    const params = new URLSearchParams(location.search);
+    const uri = params.get('uri') ?? '';
+    // Set when a partner app sent the person here (see ExternalConsentFlowDoor).
+    const returnTo = params.get('returnTo');
+    const challenge = params.get('challenge');
+    const domain = params.get('domain');
     const getProfileFieldLabel = useContractProfileFieldLabel();
     const locale = useLocale();
     const readerDid = walletStore.use.wallet()?.id.did();
@@ -181,7 +188,7 @@ const ContractUpdateReviewRoute: React.FC = () => {
                 isLoading ||
                 currentLCNUserLoading ||
                 statusQuery.isLoading ? (
-                    <IonSpinner name="crescent" />
+                    <AppSpinner name="crescent" />
                 ) : (
                     <p className="text-grayscale-700">
                         {mDynamic('consentUpdate.ui.noLongerAvailable')}
@@ -245,6 +252,39 @@ const ContractUpdateReviewRoute: React.FC = () => {
         else await saveApproval();
     };
 
+    const closeInApp = () =>
+        navigationType === 'POP' ? navigate('/wallet', { replace: true }) : navigate(-1);
+
+    /**
+     * A partner app that sent the person here gets them back once their consent is live again,
+     * the same way ExternalConsentFlowDoor sends back someone who has already consented.
+     * Declined, closed without approving, or still suspended: stay in LearnCard as before.
+     */
+    const close = async () => {
+        if (returnTo && /^https?:\/\//.test(returnTo)) {
+            try {
+                const { data } = await refetch();
+                const fresh = data?.find(item => item.contract?.uri === uri);
+                const ownerDid = fresh?.contract?.owner?.did;
+                if (fresh?.status === 'live' && ownerDid) {
+                    window.location.href = await getConsentFlowDidAuthRedirect({
+                        challenge,
+                        contractUri: uri,
+                        domain,
+                        ownerDid,
+                        registeredRedirectUrl: fresh.contract.redirectUrl,
+                        returnTo,
+                        wallet: await initWallet(),
+                    });
+                    return;
+                }
+            } catch {
+                // An invalid callback or a failed check never blocks leaving the review.
+            }
+        }
+        closeInApp();
+    };
+
     const decline = async () => {
         const wallet = await initWallet();
         await wallet.invoke.withdrawConsent(record.uri);
@@ -269,9 +309,7 @@ const ContractUpdateReviewRoute: React.FC = () => {
             initialEnabledOptionalKeys={initialEnabledOptionalKeys}
             onAccept={accept}
             onDecline={decline}
-            onClose={() =>
-                history.action === 'POP' ? history.replace('/wallet') : history.goBack()
-            }
+            onClose={() => void close()}
         />
     );
 };

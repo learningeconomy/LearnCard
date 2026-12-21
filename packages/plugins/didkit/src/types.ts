@@ -66,6 +66,12 @@ export type InputMetadata = {
 /** @group DIDKit Plugin */
 export type DidkitPluginMethods = {
     generateEd25519KeyFromBytes: (bytes: Uint8Array) => JWKWithPrivateKey;
+    /**
+     * Hazmat: builds a secp256k1 JWK using `bytes` directly as the raw private scalar.
+     * Do not pass a LearnCard seed — compromising the secp256k1 key would reveal the seed and
+     * every key derived from it. Use `learnCard.id.keypair('secp256k1')` (or
+     * `deriveSecp256k1KeyBytesFromSeed` from `@learncard/didkey-plugin`) instead.
+     */
     generateSecp256k1KeyFromBytes: (bytes: Uint8Array) => JWKWithPrivateKey;
     deriveXWingKeyFromBytes: (bytes: Uint8Array) => JWKWithPrivateKey;
     deriveXWingKeyFromJwk: (keypair: JWKWithPrivateKey) => JWKWithPrivateKey;

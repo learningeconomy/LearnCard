@@ -12,12 +12,6 @@ import SharedBoostVerificationBlock, {
     SharedBoostVerificationBlockViewMode,
 } from './SharedBoostVerificationBlock';
 
-vi.mock('@ionic/react', () => ({
-    IonPage: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    IonHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    IonToolbar: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    IonContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
 vi.mock('learn-card-base', () => ({
     useIsLoggedIn: () => false,
     useToast: () => ({ presentToast: vi.fn() }),

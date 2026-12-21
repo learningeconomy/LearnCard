@@ -277,6 +277,49 @@ functions:
         events:
             - schedule: rate(1 hour)
 
+    # Retry persisted, already-authorized interrupted account deletions independently of clients.
+    accountDeletionRetry:
+        handler: lambda.accountDeletionRetryHandler
+        timeout: 45
+        environment: ${file(./serverless.function-env.cjs):api}
+        vpc:
+            securityGroupIds:
+                - 'Fn::GetAtt': [ServerlessSecurityGroup, GroupId]
+            subnetIds:
+                - Ref: PrivateSubnetA
+        events:
+            - schedule: rate(5 minutes)
+
+    # Read-only count of transcripts linked to a delivery but not yet claimed by a wallet;
+    # emits `transcripts.delivery.unclaimed` (counts only) for alerting.
+    transcriptDeliveryReconciler:
+        handler: lambda.transcriptDeliveryReconcilerHandler
+        timeout: 30
+        environment: ${file(./serverless.function-env.cjs):api}
+        vpc:
+            securityGroupIds:
+                - 'Fn::GetAtt': [ServerlessSecurityGroup, GroupId]
+            subnetIds:
+                - Ref: PrivateSubnetA
+        events:
+            - schedule: rate(15 minutes)
+
+    # Re-sends transcript requests whose issuer was unreachable or answered 429/502/503/504,
+    # with the request's own jti and a freshly signed assertion (the service SEED from the
+    # runtime bundle; no signing-authority KMS grant). Bounded attempts per request; starts new
+    # attempts only in its first 30 seconds.
+    transcriptIssuerRetry:
+        handler: lambda.transcriptIssuerRetryHandler
+        timeout: 60
+        environment: ${file(./serverless.function-env.cjs):api}
+        vpc:
+            securityGroupIds:
+                - 'Fn::GetAtt': [ServerlessSecurityGroup, GroupId]
+            subnetIds:
+                - Ref: PrivateSubnetA
+        events:
+            - schedule: rate(1 minute)
+
 resources:
     # Escrow enclave over PrivateLink: created only when the stage sets
     # ESCROW_ENCLAVE_ENDPOINT_SERVICE_NAME (the enclave account's endpoint

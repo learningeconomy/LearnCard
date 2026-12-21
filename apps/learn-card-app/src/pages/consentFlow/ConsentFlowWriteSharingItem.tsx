@@ -1,7 +1,7 @@
 import React from 'react';
 import { Updater } from 'use-immer';
 import { ConsentFlowTerms } from '@learncard/types';
-import { IonRippleEffect } from '@ionic/react';
+import { AppRippleEffect } from 'learn-card-base/ui/widgets';
 
 import AnonymousIcon from '../../components/svgs/AnonymousIcon';
 import SkinnyCaretRight from 'learn-card-base/svgs/SkinnyCaretRight';
@@ -148,7 +148,9 @@ const ConsentFlowWriteSharingItem: React.FC<ConsentFlowWriteSharingItemProps> = 
         const options: { mode: WriteMode; label: string }[] = [
             ...(required ? [] : [{ mode: 'off' as const, label: m['consentFlow.writeOff']() }]),
             { mode: 'suggest', label: m['consentFlow.suggestOnly']() },
-            ...(writeMode.directAllowed
+            // LC-2462 (Taylor, Dec 14): Add directly is hidden. It stays visible only when
+            // the terms already add directly, so the control never misstates what applies.
+            ...(mode === 'direct'
                 ? [{ mode: 'direct' as const, label: m['consentFlow.addDirectly']() }]
                 : []),
         ];
@@ -163,27 +165,30 @@ const ConsentFlowWriteSharingItem: React.FC<ConsentFlowWriteSharingItemProps> = 
                 key={category}
                 className="border-b border-solid border-grayscale-200 last:border-none text-black"
             >
-                <div className="w-full flex items-center gap-[10px] py-[15px] px-[10px]">
-                    {icon}
-                    <div className="flex flex-col flex-1 items-start min-w-0">
-                        <h4 className="text-[17px] text-grayscale-900 font-notoSans font-semibold leading-[24px] tracking-[0.25px] line-clamp-1 text-left capitalize">
-                            {displayTitle}
-                        </h4>
-                        {required && (
-                            <span className="text-[14px] text-grayscale-600 text-left self-start">
-                                {m['arabicFixes.required']()}
-                            </span>
-                        )}
-                        {!required && infoText && (
-                            <p className="text-grayscale-600 text-[14px] font-notoSans text-left">
-                                {infoText}
-                            </p>
-                        )}
+                <div className="w-full flex flex-wrap items-center gap-[10px] py-[15px] px-[10px]">
+                    {/* Wrap against the row's width, including in a narrow desktop modal. */}
+                    <div className="flex flex-1 basis-[200px] min-w-0 items-center gap-[10px]">
+                        {icon}
+                        <div className="flex flex-col flex-1 items-start min-w-0">
+                            <h4 className="max-w-full text-[17px] text-grayscale-900 font-notoSans font-semibold leading-[24px] tracking-[0.25px] [overflow-wrap:anywhere] text-left capitalize">
+                                {displayTitle}
+                            </h4>
+                            {required && (
+                                <span className="text-[14px] text-grayscale-600 text-left self-start">
+                                    {m['arabicFixes.required']()}
+                                </span>
+                            )}
+                            {!required && infoText && (
+                                <p className="text-grayscale-600 text-[14px] font-notoSans text-left">
+                                    {infoText}
+                                </p>
+                            )}
+                        </div>
                     </div>
                     <div
                         role="radiogroup"
                         aria-label={m['consentFlow.writeModeLabel']({ category: displayTitle })}
-                        className="flex shrink-0 rounded-full bg-grayscale-100 p-[2px]"
+                        className="flex shrink-0 max-w-full rounded-full bg-grayscale-100 p-[2px]"
                     >
                         {options.map(option => (
                             <button
@@ -193,7 +198,7 @@ const ConsentFlowWriteSharingItem: React.FC<ConsentFlowWriteSharingItemProps> = 
                                 aria-checked={mode === option.mode}
                                 disabled={options.length === 1}
                                 onClick={() => choose(option.mode)}
-                                className={`rounded-full px-[10px] py-[4px] font-notoSans text-[13px] font-semibold transition-colors ${
+                                className={`min-w-0 [overflow-wrap:anywhere] rounded-full px-[10px] py-[4px] font-notoSans text-[13px] font-semibold transition-colors ${option.mode === 'off' ? 'shrink-0' : ''} ${
                                     mode === option.mode
                                         ? option.mode === 'off'
                                             ? 'bg-white text-grayscale-700 shadow-sm'
@@ -284,7 +289,7 @@ const ConsentFlowWriteSharingItem: React.FC<ConsentFlowWriteSharingItemProps> = 
                     )}
                 </section>
 
-                {!disabled && <IonRippleEffect />}
+                {!disabled && <AppRippleEffect />}
             </button>
         </li>
     );

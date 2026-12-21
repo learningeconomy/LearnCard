@@ -6,6 +6,7 @@ import type {
 } from 'learn-card-base/helpers/credentials/clr/renderer';
 import type { VC } from '@learncard/types';
 import type { ClrVerificationSession } from './useClrVerification';
+import type { ClrEndorsementView } from '../clr-renderer/ClrChildEndorsements';
 
 const ClrTranscriptDetailModal: React.FC<{
     model: ClrTranscriptDisplayModel;
@@ -14,7 +15,16 @@ const ClrTranscriptDetailModal: React.FC<{
     boostUri?: string;
     onRetryVerification?: () => void;
     verificationSession?: ClrVerificationSession;
-}> = ({ model, options, boost, boostUri, onRetryVerification, verificationSession }) => (
+    endorsementView?: ClrEndorsementView;
+}> = ({
+    model,
+    options,
+    boost,
+    boostUri,
+    onRetryVerification,
+    verificationSession,
+    endorsementView,
+}) => (
     <div className="h-full overflow-y-auto pb-[100px]">
         <ClrTranscriptFullPage
             model={model}
@@ -24,6 +34,7 @@ const ClrTranscriptDetailModal: React.FC<{
             verification={model.verification.snapshot}
             onRetryVerification={onRetryVerification}
             verificationSession={verificationSession}
+            endorsementView={endorsementView}
         />
     </div>
 );

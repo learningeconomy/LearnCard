@@ -249,6 +249,61 @@ const NOT_YET_VALID = /^expiration error: Credential is not valid yet$/i;
 const STATUS_ERROR =
     /status list|credentialstatus|revocation|suspension|credential (?:is |has been )?(?:revoked|suspended)/i;
 
+const LEGACY_REVOKED = /^credential (?:is |has been )?revoked\b/i;
+const LEGACY_SUSPENDED = /^credential (?:is |has been )?suspended\b/i;
+
+/** Why a verification result is a definitive failure (see {@link classifyVerificationProblems}). */
+export type DefinitiveVerificationProblem = 'invalid-proof' | 'revoked' | 'suspended' | 'expired';
+
+/**
+ * How a verifier's result reads, without rendering anything:
+ *
+ * - `clear`: no problems (a start date still in the future is not a problem, see `notYetValid`);
+ * - `definitive`: positive evidence the credential is bad, which retrying cannot change: a bad
+ *   signature, revoked or suspended status, or expired;
+ * - `inconclusive`: anything else, including DID resolution, status-list fetch, network and
+ *   JSON-LD context failures and unrecognized error text. Retrying may give a different answer.
+ *
+ * Uses the same evidence rules as {@link classifyClrVerification}, so a transcript matcher and
+ * the transcript viewer agree on what is a failure and what is only unconfirmed.
+ */
+export const classifyVerificationProblems = (
+    result: Pick<VerificationCheck, 'errors' | 'warnings'> &
+        Partial<Pick<VerificationCheck, 'status'>>
+): {
+    verdict: 'clear' | 'definitive' | 'inconclusive';
+    reason?: DefinitiveVerificationProblem;
+    notYetValid: boolean;
+} => {
+    const errors = result.errors ?? [];
+    const warnings = result.warnings ?? [];
+    const status = result.status ?? [];
+    const notYetValid = errors.some(error => NOT_YET_VALID.test(error));
+    const reason: DefinitiveVerificationProblem | undefined =
+        status.some(entry => entry.statusPurpose === 'revocation' && entry.isSet) ||
+        errors.some(error => LEGACY_REVOKED.test(error))
+            ? 'revoked'
+            : status.some(entry => entry.statusPurpose === 'suspension' && entry.isSet) ||
+                errors.some(error => LEGACY_SUSPENDED.test(error))
+              ? 'suspended'
+              : errors.some(error => EXPIRED.test(error))
+                ? 'expired'
+                : errors.some(
+                        error =>
+                            !STATUS_ERROR.test(error) &&
+                            INVALID_PROOF.test(error) &&
+                            !INCONCLUSIVE_PROOF.test(error)
+                    )
+                  ? 'invalid-proof'
+                  : undefined;
+    if (reason) return { verdict: 'definitive', reason, notYetValid };
+    const remaining = errors.filter(error => !NOT_YET_VALID.test(error));
+    return {
+        verdict: remaining.length > 0 || warnings.length > 0 ? 'inconclusive' : 'clear',
+        notYetValid,
+    };
+};
+
 const hasActiveStatusEvidence = (credential: ClrJsonObject, result: VerificationCheck): boolean => {
     const status = result.status;
     if (
@@ -291,9 +346,16 @@ const certificationVerdict = (credential: ClrJsonObject, result: VerificationChe
         credential,
         result
     );
-    if (proof === 'invalid' || lifecycle === 'revoked' || lifecycle === 'suspended' || validity)
+    if (
+        proof === 'invalid' ||
+        lifecycle === 'revoked' ||
+        lifecycle === 'suspended' ||
+        validity === 'expired'
+    )
         return 'failed';
-    return proof === 'verified' && lifecycle !== 'unavailable' && !result.errors.length
+    // A future start date is a neutral note, not an error that blocks a verified certification.
+    const blockingErrors = result.errors.filter(error => !NOT_YET_VALID.test(error));
+    return proof === 'verified' && lifecycle !== 'unavailable' && !blockingErrors.length
         ? 'verified'
         : 'unavailable';
 };
@@ -306,12 +368,8 @@ export const classifyClrVerification = (
     const status = result.status ?? [];
     const revoked = status.some(entry => entry.statusPurpose === 'revocation' && entry.isSet);
     const suspended = status.some(entry => entry.statusPurpose === 'suspension' && entry.isSet);
-    const legacyRevoked = result.errors.some(error =>
-        /^credential (?:is |has been )?revoked\b/i.test(error)
-    );
-    const legacySuspended = result.errors.some(error =>
-        /^credential (?:is |has been )?suspended\b/i.test(error)
-    );
+    const legacyRevoked = result.errors.some(error => LEGACY_REVOKED.test(error));
+    const legacySuspended = result.errors.some(error => LEGACY_SUSPENDED.test(error));
     const validity = result.errors.some(error => EXPIRED.test(error))
         ? 'expired'
         : result.errors.some(error => NOT_YET_VALID.test(error))
@@ -340,11 +398,15 @@ export const classifyClrVerification = (
         : result.checks.includes('proof') && !proofErrors.length && !result.warnings.length
           ? 'verified'
           : 'unavailable';
+    const startDate = credential.validFrom ?? credential.issuanceDate;
     return {
         ...initial,
         proof,
         lifecycle,
         validity,
+        ...(validity === 'not-yet-valid' && typeof startDate === 'string'
+            ? { validFrom: startDate }
+            : {}),
         checks: result.checks,
         warnings: result.warnings,
         errors: result.errors,
@@ -369,16 +431,20 @@ export const isClrPublisherVerified = (snapshot?: ClrVerificationSnapshot): bool
         snapshot?.complete &&
         snapshot.outer.proof === 'verified' &&
         snapshot.outer.lifecycle !== 'revoked' &&
-        !snapshot.outer.validity &&
+        snapshot.outer.validity !== 'expired' &&
         snapshot.outer.lifecycle !== 'suspended' &&
         snapshot.outer.lifecycle !== 'unavailable'
     );
 
-/** Whether this occurrence and all signed descendants have a complete, attributable all-clear. */
+/**
+ * Whether this occurrence and all signed descendants have a complete, attributable all-clear.
+ * A start date still in the future does not count against it: the signature is still checked,
+ * and the date is shown as a neutral note (some issuers set it from term or course dates).
+ */
 export const isClrRecordConfirmed = (node: ClrCredentialVerification): boolean =>
     node.proof === 'verified' &&
     node.lifecycle !== 'revoked' &&
-    !node.validity &&
+    node.validity !== 'expired' &&
     node.lifecycle !== 'suspended' &&
     node.lifecycle !== 'unavailable' &&
     node.binding !== 'mismatch' &&

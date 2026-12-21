@@ -24,6 +24,7 @@ import {
     type ShareLinkPublicState,
     type ShareLinkPublicContentView,
     type ListShareLinksInput,
+    type RegisterClrEndorsementShareInput,
     type PaginatedShareLinks,
     type SentCredentialInfo,
     ShareManifestPresentationValidator,
@@ -54,10 +55,12 @@ import {
     type VerificationBudget,
 } from 'learn-card-base/helpers/credentials/clr/verification';
 import { normalizeClrCredential } from 'learn-card-base/helpers/credentials/clr/normalize';
+import { registerClrEndorsementShare } from '../clr-renderer/clrChildEndorsementSharing';
+import type { ClrIdentityWallet } from '../clr-renderer/clrLearnerIdentity';
 
 /** Narrow boundary shared by browser adapters and tests; no app-wide wallet store coupling. */
 export interface ShareWallet {
-    id: { did(): string };
+    id: ClrIdentityWallet['id'];
     read: { get(uri: string): Promise<unknown> };
     index: {
         LearnCloud: {
@@ -73,7 +76,11 @@ export interface ShareWallet {
         };
     };
     invoke: {
-        getProfile(): Promise<{ profileId: string; displayName?: string } | undefined>;
+        getProfile(): Promise<
+            { profileId: string; displayName?: string; did?: string } | undefined
+        >;
+        resolveDid: ClrIdentityWallet['invoke']['resolveDid'];
+        registerClrEndorsementShare(input: RegisterClrEndorsementShareInput): Promise<{ ok: true }>;
         issuePresentation(vp: UnsignedVP, options: { proofPurpose: string }): Promise<VP>;
         createDagJwe(value: unknown, recipients: string[]): Promise<ShareOwnerRecovery>;
         decryptDagJwe(value: ShareOwnerRecovery): Promise<unknown>;
@@ -115,20 +122,16 @@ export interface ShareWallet {
 }
 export const shareWallet = (wallet: unknown): ShareWallet => wallet as ShareWallet;
 export type CredentialChoice = { uri: string; credential?: VC; category?: string; title?: string };
-export type PreparedShare = {
-    input: CreateShareLinkInput;
+type PreparedRevision = {
+    /** Local-only retry for the exact preview, never part of the published input. */
+    retryEndorsements?: (wallet: ShareWallet) => Promise<void>;
     key: string;
     ownerDid: string;
     /** Exact manifest that was encrypted: the preview must render this, not a rebuild. */
     payload: SharePayload;
 };
-export type PreparedShareUpdate = {
-    input: UpdateShareLinkInput;
-    key: string;
-    ownerDid: string;
-    /** Exact manifest that was encrypted: the preview must render this, not a rebuild. */
-    payload: SharePayload;
-};
+export type PreparedShare = PreparedRevision & { input: CreateShareLinkInput };
+export type PreparedShareUpdate = PreparedRevision & { input: UpdateShareLinkInput };
 export type ProofState = 'checking' | 'verified' | 'failed' | 'unavailable';
 
 export const SAVED_SHARE_METADATA_TYPE = 'learncard.share-link.v1' as const;
@@ -426,7 +429,28 @@ const prepareEncryptedRevision = async (
         decrypt: value => wallet.invoke.decryptDagJwe(value),
     });
 
-    return { envelope, ownerEncryptedRecovery, ownerDid, payload };
+    const register = (current: ShareWallet) =>
+        registerClrEndorsementShare(
+            current,
+            {
+                share: {
+                    kind: 'managed',
+                    id: options.id,
+                    contentVersion: options.contentVersion,
+                    envelopeIv: envelope.iv,
+                },
+                linkSecret: `${options.key}:${envelope.iv}`,
+            },
+            credentials,
+            profile.did ?? ownerDid
+        );
+    const revision = { envelope, ownerEncryptedRecovery, ownerDid, payload };
+    try {
+        await register(wallet);
+        return { ...revision, retryEndorsements: undefined };
+    } catch {
+        return { ...revision, retryEndorsements: register };
+    }
 };
 
 export const readShareRecovery = async (
@@ -487,7 +511,13 @@ export const prepareShare = async (
     });
     if (new TextEncoder().encode(JSON.stringify(input)).byteLength > 1024 * 1024)
         throw new Error('size');
-    return { input, key, ownerDid: revision.ownerDid, payload: revision.payload };
+    return {
+        input,
+        key,
+        ownerDid: revision.ownerDid,
+        payload: revision.payload,
+        retryEndorsements: revision.retryEndorsements,
+    };
 };
 
 /** Re-sign and replace a share's contents while preserving its permanent URL key. */
@@ -537,6 +567,7 @@ export const prepareShareUpdate = async (
         key: recovery.latest.key,
         ownerDid: revision.ownerDid,
         payload: revision.payload,
+        retryEndorsements: revision.retryEndorsements,
     };
 };
 
@@ -625,7 +656,7 @@ export const verifyCredentialTree = async (
             node.proof === 'invalid' ||
             node.lifecycle === 'revoked' ||
             node.lifecycle === 'suspended' ||
-            node.validity ||
+            node.validity === 'expired' ||
             (!isClr && node.errors.length > 0)
         )
             return 'failed';

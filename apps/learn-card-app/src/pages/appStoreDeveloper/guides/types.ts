@@ -3,9 +3,12 @@ export type UseCaseId =
     | 'embed-claim'
     | 'embed-app'
     | 'consent-flow'
+    | 'referrals'
     | 'verify-credentials'
     | 'server-webhooks'
     | 'course-catalog';
+
+export const getGuidePath = (id: UseCaseId): string => `/app-store/developer/guides/${id}`;
 
 export interface UseCaseConfig {
     id: UseCaseId;
@@ -174,6 +177,19 @@ export const USE_CASES: Record<UseCaseId, Omit<UseCaseConfig, 'steps'>> = {
         icon: 'shield-check',
         color: 'text-emerald-600',
         bgColor: 'bg-emerald-100',
+    },
+    'referrals': {
+        id: 'referrals',
+        title: 'Referrals',
+        titleKey: 'developerPortal.guides.useCases.referrals.title',
+        subtitle: 'Set up a referral',
+        subtitleKey: 'developerPortal.guides.useCases.referrals.subtitle',
+        description:
+            'Connect a referring organization and a partner, then test consent and outcomes in staging.',
+        descriptionKey: 'developerPortal.guides.useCases.referrals.description',
+        icon: 'people',
+        color: 'text-grayscale-700',
+        bgColor: 'bg-grayscale-100',
     },
     'course-catalog': {
         id: 'course-catalog',

@@ -23,25 +23,32 @@ define, the schema comments say "LearnCard addition".
 
 Mounted once in `src/app.ts` as `hcp`; every procedure is `hcp.v1.<area>.<op>`.
 
-| tRPC                      | OpenAPI                           | Draft 3                         | Who may call                                                    |
-| ------------------------- | --------------------------------- | ------------------------------- | --------------------------------------------------------------- |
-| `hcp.v1.meta`             | `GET /hcp/v1/meta`                | §19 discovery (adapted)         | anyone, no auth                                                 |
-| `hcp.v1.entries.create`   | `POST /hcp/v1/entries`            | §5.2.3 Create                   | subject; client with `write` on every category                  |
-| `hcp.v1.entries.query`    | `POST /hcp/v1/entries/query`      | §5.2.1 Query                    | subject; client with `read` + purpose                           |
-| `hcp.v1.entries.get`      | `POST /hcp/v1/entries/get`        | §5.2.2 Get entry                | subject (by `entryId`); client (by `ref`) with `read` + purpose |
-| `hcp.v1.entries.revise`   | `POST /hcp/v1/entries/revisions`  | §5.2.4 Revise                   | subject; client with `write` on every category of the entry     |
-| `hcp.v1.entries.withdraw` | `POST /hcp/v1/entries/withdraw`   | §5.2.5 Withdraw                 | subject; client with `write` on every category of the entry     |
-| `hcp.v1.entries.accept`   | `POST /hcp/v1/entries/accept`     | none (LearnCard addition)       | subject only                                                    |
-| `hcp.v1.grants.create`    | `POST /hcp/v1/grants`             | §6.1.5 grant                    | subject only                                                    |
-| `hcp.v1.grants.offer`     | `GET /hcp/v1/contract-offer`      | none (LearnCard addition)       | subject only                                                    |
-| `hcp.v1.grants.list`      | `GET /hcp/v1/grants`              | §5.4 List grants                | subject only                                                    |
-| `hcp.v1.grants.get`       | `GET /hcp/v1/grants/{grantId}`    | §5.2.6 Read own grant           | subject, or the grant's client                                  |
-| `hcp.v1.grants.revoke`    | `DELETE /hcp/v1/grants/{grantId}` | §6.2 Revoke / §5.2.7 Relinquish | subject, or the grant's client                                  |
-| `hcp.v1.entries.list`     | `POST /hcp/v1/entries/list`       | none (LearnCard addition)       | subject only                                                    |
-| `hcp.v1.audit.list`       | `POST /hcp/v1/audit`              | §8.3 Read audit log             | subject only                                                    |
-| `hcp.v1.export`           | `POST /hcp/v1/export`             | §5.4.1 Export                   | subject only                                                    |
-| `hcp.v1.oauth.approve`    | `POST /hcp/v1/oauth/approve`      | none (LearnCard addition, §13)  | subject only                                                    |
-| `hcp.v1.oauth.deny`       | `POST /hcp/v1/oauth/deny`         | none (LearnCard addition, §13)  | subject only                                                    |
+| tRPC                            | OpenAPI                                 | Draft 3                            | Who may call                                                    |
+| ------------------------------- | --------------------------------------- | ---------------------------------- | --------------------------------------------------------------- |
+| `hcp.v1.meta`                   | `GET /hcp/v1/meta`                      | §19 discovery (adapted)            | anyone, no auth                                                 |
+| `hcp.v1.entries.create`         | `POST /hcp/v1/entries`                  | §5.2.3 Create                      | subject; client with `write` on every category                  |
+| `hcp.v1.entries.query`          | `POST /hcp/v1/entries/query`            | §5.2.1 Query                       | subject; client with `read` + purpose                           |
+| `hcp.v1.entries.get`            | `POST /hcp/v1/entries/get`              | §5.2.2 Get entry                   | subject (by `entryId`); client (by `ref`) with `read` + purpose |
+| `hcp.v1.entries.revise`         | `POST /hcp/v1/entries/revisions`        | §5.2.4 Revise                      | subject; client with `write` on every category of the entry     |
+| `hcp.v1.entries.withdraw`       | `POST /hcp/v1/entries/withdraw`         | §5.2.5 Withdraw                    | subject; client with `write` on every category of the entry     |
+| `hcp.v1.entries.accept`         | `POST /hcp/v1/entries/accept`           | none (LearnCard addition)          | subject only                                                    |
+| `hcp.v1.grants.create`          | `POST /hcp/v1/grants`                   | §6.1.5 grant                       | subject only                                                    |
+| `hcp.v1.grants.offer`           | `GET /hcp/v1/contract-offer`            | none (LearnCard addition)          | subject only                                                    |
+| `hcp.v1.grants.list`            | `GET /hcp/v1/grants`                    | §5.4 List grants                   | subject only                                                    |
+| `hcp.v1.grants.get`             | `GET /hcp/v1/grants/{grantId}`          | §5.2.6 Read own grant              | subject, or the grant's client                                  |
+| `hcp.v1.grants.revoke`          | `DELETE /hcp/v1/grants/{grantId}`       | §6.2 Revoke / §5.2.7 Relinquish    | subject, or the grant's client                                  |
+| `hcp.v1.entries.list`           | `POST /hcp/v1/entries/list`             | none (LearnCard addition)          | subject only                                                    |
+| `hcp.v1.audit.list`             | `POST /hcp/v1/audit`                    | §8.3 Read audit log                | subject only                                                    |
+| `hcp.v1.export`                 | `POST /hcp/v1/export`                   | §5.4.1 Export                      | subject only                                                    |
+| `hcp.v1.credentials.lookup`     | `POST /hcp/v1/credentials/lookup`       | none (LearnCard addition, LC-2419) | subject only                                                    |
+| `hcp.v1.credentials.add`        | `POST /hcp/v1/credentials/add`          | none (LearnCard addition, LC-2419) | subject only                                                    |
+| `hcp.v1.credentials.dismiss`    | `POST /hcp/v1/credentials/dismiss`      | none (LearnCard addition, LC-2419) | subject only                                                    |
+| `hcp.v1.credentials.status`     | `POST /hcp/v1/credentials/status`       | none (LearnCard addition, LC-2419) | subject only                                                    |
+| `hcp.v1.credentials.forget`     | `POST /hcp/v1/credentials/forget`       | none (LearnCard addition, LC-2419) | subject only                                                    |
+| `hcp.v1.oauth.approve`          | `POST /hcp/v1/oauth/approve`            | none (LearnCard addition, §13)     | subject only                                                    |
+| `hcp.v1.oauth.deny`             | `POST /hcp/v1/oauth/deny`               | none (LearnCard addition, §13)     | subject only                                                    |
+| `hcp.v1.oauth.contract`         | `POST /hcp/v1/oauth/contract`           | none (LearnCard addition, §13)     | subject only                                                    |
+| `hcp.v1.oauth.approveFromTerms` | `POST /hcp/v1/oauth/approve-from-terms` | none (LearnCard addition, §13)     | subject only                                                    |
 
 Wire types live in `schemas.ts`; read it alongside this table.
 
@@ -55,6 +62,14 @@ answers the client `access_denied`. It needs a signer (`HCP_OAUTH_KMS_KEY_ID`, o
 and at least one issuer (`HCP_OAUTH_TENANTS`, or `HCP_OAUTH_ISSUER_URL` for a local AS);
 without them it fails with `PRECONDITION_FAILED`. See
 `service/oauth-consent.ts`.
+
+`oauth.contract` and `oauth.approveFromTerms` (LC-2461) are how the app signs in now:
+`contract` verifies the ticket and finds or creates the OAuth client's ConsentFlow
+contract (one per client DID and categories, owned by a reserved `hcp-oauth-*` service
+profile whose DID is the client's), so the person consents through the standard
+ConsentFlow screens. `approveFromTerms` verifies the ticket again and signs the sign-in
+for the caller's newest active ConsentFlow grant to that client under that contract,
+issued since the ticket; with no such grant it fails `malformed-request`.
 
 ### Who is calling
 
@@ -213,8 +228,13 @@ that may act under it. `actions` is read only; contract grants never get `canWri
   The consent screen shows that name and owner instead of a self-asserted name.
 - `grants.create({ client: { id }, source: { type: 'consentflow', contractUri,
 contractVersion } })` issues the grant. Only the agent DID and the version the
-  person reviewed come from the request; access, duration and the client name come
-  from the contract. A contract that moved past that version is `version-conflict`;
+  person reviewed come from the request; access and the client name come from the
+  contract. `duration` (LC-2462, `1h`, `4h`, `24h` or `ongoing`) is the person's pick, at
+  most the contract's own duration, else `malformed-request`. Without it the grant gets
+  the contract's duration, or `1h` for an OAuth client's sign-in contract (whose own
+  duration is `ongoing`, the longest on offer). Re-issued without one under a contract that
+  is not an OAuth sign-in (a terms edit), it never outlasts the live grant it replaces: same
+  expiry, and an ongoing grant stays ongoing. Direct grants refuse it. A contract that moved past that version is `version-conflict`;
   an agent the contract does not name, or a contract without an HCP section (gone,
   retired or expired), is `malformed-request`.
 - Two optional fields tie the grant to the person's consent. `access` is the
@@ -248,7 +268,10 @@ contractVersion } })` issues the grant. Only the agent DID and the version the
   already held reaches the grant again: the person allowed it.
 - Allowing the contract again issues a new grant pinned to the current version and
   revokes the earlier ones for that agent and contract (`grant.revoked` with
-  `data: { reason: 'superseded', supersededBy }`).
+  `data: { reason: 'superseded', supersededBy }`). Not for an OAuth client's sign-in
+  contract (owner profile id prefix `hcp-oauth-`, LC-2461): the earlier grant is the one a
+  host's token is bound to, so the AS revokes it only after the new sign-in's code is
+  exchanged.
 - Versioning reuses LC-2194: an HCP change creates a contract version like any
   other. `classifyHcpChange` (`@learncard/helpers`) classifies it; anything that
   reaches further (new agent, category, action or purpose, a changed purpose
@@ -283,12 +306,65 @@ grants are always `false`) decides, through the `WritePolicy` seam
   active ones.
 - Grants issued before LC-2423 read as `canWrite: false`.
 
+### Entries from credentials (LC-2419)
+
+One direction only: a credential the person holds becomes an entry. Entries the
+person writes themself are untouched. Code: `credentials/`.
+
+- Draft 3 §3.7/§14.10 accept a content VC only from its issuer, a client the issuer
+  authorizes, or a recorded arrangement. The holder is none of those, so the entry
+  is `person-declared` by the subject, asserted when they add it, with
+  `basis.drawnFrom: ['document']`, `provenance.source: 'learncard-credential'`, and
+  **no credential in `evidence`**. Nothing in the entry names the credential.
+- The link stays internal: an `HcpV1CredentialLink` per subject and `sourceKey` (the
+  credential id, else a sha256 of it without its proof) holds the entry id, the
+  wallet URI and the profile id. No response discloses it (§7.4 withholds `source`).
+- The client's wallet `uri` is a claim, not a fact. `add` and `dismiss` look the
+  credential's `sourceKey` up among the credentials the profile holds on this network
+  (readable, accepted) and use that credential's URI and lifecycle, whatever URI came
+  with it. With no match, a network-style (`lc:network:`) URI must be a credential the
+  profile holds, with a matching key: otherwise `credential-not-held` or
+  `credential-mismatch` (a `malformed-request` whose detail starts with the code).
+  Credentials the brain can't read (`lc:cloud:`, or stored encrypted) are accepted with
+  no lifecycle tracking. The submitted URI is stored only as a forget-only field, used
+  to withdraw the entry when the holder deletes that credential from their wallet,
+  never for status, and never shown to clients. The sourceKey lookup includes
+  credentials sent to the profile but not yet accepted, so a revoked pending
+  credential can't be relabeled as `lc:cloud:`.
+- The wallet builds My info suggestions on the device with the shared mapping in
+  `@learncard/helpers`, and `credentials.lookup` takes only source keys: it says
+  whether each is already added or was dismissed, and writes nothing. No claim
+  reaches the brain until the person picks Add. `credentials.add` verifies the
+  proof, checks the credential names the caller (the profile's did:key or its
+  LearnCard did:web, nothing else) and that LearnCard has not recorded it revoked or
+  suspended, then creates one active entry. A second add of the same credential
+  returns the first entry. Health information (accommodations) needs
+  `confirmSensitive: true`. `credentials.dismiss` remembers a dismissal.
+- The category comes from the credential's own type (`hcp-credential-mapping.ts` in `@learncard/helpers`, re-exported by `credentials/mapping.ts`),
+  never from the client or `lc:category`: achievements, learning and accomplishments
+  go to `education_learner_profile`; work history and qualifications to
+  `work_context`; accommodations to `health_context`; IDs, memberships, family and
+  unknown types to the custom `https://learncard.com/hcp/categories/credential`
+  (high, declared in `meta.supported_categories` with its definer). CLRs are held
+  whole. Endorsements and self-declared credentials are not mapped.
+- Lifecycle is read lazily from the status the revoke and suspend routes already
+  store (`getLifecycleStatusesForCredentialUris`). Before a query or get discloses
+  anything, `HcpV1Deps.settleSources` withdraws any entry whose credential was
+  revoked, recorded as `context.withdrawn` by the provider with reason
+  `source credential revoked`. A suspended credential changes nothing on its own:
+  `credentials.status` reports it and My info offers Remove.
+- `credentials.forget` withdraws the entries of credentials the holder deleted
+  (reason `source credential deleted`); the app calls it from the delete flow.
+- Writes reject `role: content` evidence and drop any client `verification`; reads
+  never return one (§4.2.2: a provider that is not a §14 verifier records none).
+  Revise keeps "omitted means none" (§5.2.4); My info resends the current evidence.
+
 ### Profile delete
 
 Deleting a profile deletes all of that person's HCP data, keyed by the profile DID
 (the same `profile.did` the router uses as `subjectDid`): entries and every version,
-grants where they are the subject, refs under those grants or to those entries, and
-their audit events. `accesslayer/profile/delete.ts` calls
+grants where they are the subject, refs under those grants or to those entries,
+credential links, and their audit events. `accesslayer/profile/delete.ts` calls
 `deleteHcpDataForSubject` (from `src/hcp/index.ts`) first. The cascade is one
 transaction; if it fails, the profile delete fails and the profile stays, so
 nothing is orphaned and the delete can be retried. The audit log goes with the
@@ -308,6 +384,7 @@ src/hcp/
     ports.ts            the only brain-internal imports v1 needs
     service/            transport-free domain logic: plain functions (deps, caller, input)
       entries.ts grants.ts governance.ts meta.ts views.ts seams.ts deps.ts errors.ts
+    credentials/        LC-2419: entries from held credentials (mapping, service, procedures)
     store/
       port.ts           HcpV1Store interface
       neo4j.ts          production adapter (raw Cypher, HcpV1* labels)
@@ -324,7 +401,7 @@ src/hcp/
   (`@instance`) and `router.ts` (`@routes` builders).
 - Versions never import each other.
 - Neo4j: v1 owns `HcpV1ContextEntry`, `HcpV1EntryVersion`, `HcpV1EntryRef`,
-  `HcpV1Grant`, `HcpV1Event`, and draws no relationship to other brain nodes. Subject
+  `HcpV1Grant`, `HcpV1Event`, `HcpV1CredentialLink`, and draws no relationship to other brain nodes. Subject
   and client are DID properties.
 
 `structure.test.ts` fails on any violation.
@@ -339,11 +416,14 @@ src/hcp/
 
 - Neo4j labels stay version-named (`HcpV1*`). A future v2 gets its own `HcpV2*`
   labels and a one-time copy of v1 data, not a shared or migrated label set.
+- **Schema at startup.** The `hcp_v1_*` constraints and indexes are created by their own step,
+  `ensureHcpV1Schema`, apart from the brain's `createIndices`. The Docker entry runs it after
+  the other schema and its migration and stops startup if it fails. Every store read and
+  write also waits for it, so a Lambda, which has no boot step, creates it on its first
+  request. A failed attempt isn't kept; the next call tries again.
 
 ## Before real users
 
-- **Schema by migration.** Constraints and indexes are created lazily on the first
-  query (`store/neo4j.ts` `ensureSchema`). Create them in a migration instead.
 - **Query paging.** A query considers only the 500 most recently updated entries
   (`QUERY_CANDIDATE_LIMIT`); older ones are never found. Page through all of them.
 - **Entry list paging.** `entries.list` returns the 500 most recently updated entries
@@ -358,7 +438,8 @@ Not implemented yet (Draft 3 has them): Idempotency-Key (§9.6), onward sharing 
 `context.shared` (§5.2.8), standing rules and directives (§6.3, §6.4), confirmation
 (§3.8), recategorize and restrict purposes,
 hard delete and import (§5.4), narrowed grants (§6.1.5.1), the `provenance` action
-(§7.4.1), relationships and conflicts (§4.2.3, §4.7), VC evidence ingest (§14).
+(§7.4.1), relationships and conflicts (§4.2.3, §4.7), §14 attestation verification
+(content VCs in evidence; LC-2419 entries carry none).
 Relevance ordering is `lexical` (§7.3).
 
 ### MCP + OAuth (Units 1–3) - proven locally, official URIs unclaimed

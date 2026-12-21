@@ -4,6 +4,7 @@ import { DidDocument } from '@learncard/types';
 
 const getXWingCacheSuffix = (): string => (isPqcPublishXWingKeysEnabled() ? ':xwing' : '');
 
+/** Uses the persisted profile ID verbatim; re-normalizing stored escapes can change the ID. */
 export const getDidDocCacheKey = (profileId: string): string =>
     `did-doc:${profileId}${getXWingCacheSuffix()}`;
 

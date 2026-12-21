@@ -4,6 +4,7 @@
  */
 import {
     disclosableCategories,
+    grantedCategories,
     queryCategories,
     requireWrite,
     resolveActor,
@@ -125,6 +126,14 @@ const resolveEntry = async (
     return settleEntryExpiry(deps, record);
 };
 
+/** Runs the source settler when one is wired (credential-sourced entries). */
+const settleSources = (
+    deps: HcpV1Deps,
+    subjectDid: string,
+    records: EntryRecord[]
+): Promise<EntryRecord[]> =>
+    deps.settleSources ? deps.settleSources(deps, subjectDid, records) : Promise.resolve(records);
+
 /** Categories of the entry that any detail of the client's grant covers (Draft 3 §7.4). */
 const coveredCategories = (
     actor: Actor & { kind: 'client' },
@@ -214,11 +223,21 @@ const assertionAndProvenance = (
     };
 };
 
-export const createEntry = async (
+/** A new entry and its `context.created` event, built but not yet stored. */
+export type PreparedEntry = { record: EntryRecord; event: StoredEvent; actor: Actor };
+
+/**
+ * Checks the caller may create `input` and builds the entry and its created event
+ * without storing them, so a caller can store them together with other writes
+ * (LC-2419 stores the entry with its credential link in one transaction).
+ */
+export const prepareEntry = async (
     deps: HcpV1Deps,
     caller: HcpV1Caller,
-    input: CreateEntryInput
-): Promise<EntryView> => {
+    input: CreateEntryInput,
+    /** Extra `context.created` event data, e.g. that the entry came from a credential. */
+    options: { eventData?: Record<string, unknown> } = {}
+): Promise<PreparedEntry> => {
     const actor = await resolveActor(deps, caller, input.grantId);
     if (input.subject.id !== actor.subjectDid) throw scopeDenied();
     const categories = input.classification.categories;
@@ -266,13 +285,25 @@ export const createEntry = async (
         },
     };
 
-    await deps.store.insertEntry(
+    return {
         record,
-        entryEvent(deps, actor, 'context.created', at, record, {
+        event: entryEvent(deps, actor, 'context.created', at, record, {
+            ...options.eventData,
             version: 1,
             ...(suggested ? { suggested: true } : {}),
-        })
-    );
+        }),
+        actor,
+    };
+};
+
+export const createEntry = async (
+    deps: HcpV1Deps,
+    caller: HcpV1Caller,
+    input: CreateEntryInput,
+    options: { eventData?: Record<string, unknown> } = {}
+): Promise<EntryView> => {
+    const { record, event, actor } = await prepareEntry(deps, caller, input, options);
+    await deps.store.insertEntry(record, event);
 
     const visible =
         actor.kind === 'client' ? coveredCategories(actor, record.header.categories) : [];
@@ -419,7 +450,11 @@ const runQuery = async (
             ...REGISTERED_CATEGORY_IDS,
             ...candidates.flatMap(record => record.header.categories),
         ]);
-    const settled = await Promise.all(candidates.map(record => settleEntryExpiry(deps, record)));
+    const settled = await settleSources(
+        deps,
+        actor.subjectDid,
+        await Promise.all(candidates.map(record => settleEntryExpiry(deps, record)))
+    );
 
     const reachable: { record: EntryRecord; visible: Category[] }[] = [];
     for (const record of settled) {
@@ -492,13 +527,64 @@ export const getEntry = (
 ): Promise<GetEntryResult> =>
     loggingDenials(deps, caller, { ...input, operation: 'get' }, () => runGet(deps, caller, input));
 
+/** What a client is told about a suggestion it made that the person has not reviewed. */
+export const PENDING_SUGGESTION_NOTE =
+    "Your suggestion is waiting for the person to review it in LearnCard. It won't show up in reads until they accept it.";
+
+export type PendingSuggestion = {
+    ref: string;
+    status: 'pending_suggestion';
+    note: string;
+};
+
+/**
+ * LC-2461: the client reading, by its own ref, a suggestion it made that is still waiting
+ * for the person. Null for anything else, so the caller falls through to `getEntry` and
+ * its usual answer: a ref that is not this grant's, an entry another client suggested, one
+ * the person already accepted or dismissed, and one that does not exist all look the same.
+ * Returns no content, only that the suggestion is pending.
+ */
+export const ownPendingSuggestion = async (
+    deps: HcpV1Deps,
+    caller: HcpV1Caller,
+    input: { grantId: string; ref: string }
+): Promise<PendingSuggestion | null> => {
+    let actor: Actor;
+    try {
+        actor = await resolveActor(deps, caller, input.grantId);
+    } catch {
+        return null;
+    }
+    if (actor.kind !== 'client') return null;
+    const entryId = await deps.store.resolveRef(actor.grant.grantId, input.ref);
+    const record = entryId ? await deps.store.getEntry(actor.subjectDid, entryId) : null;
+    if (
+        !record ||
+        record.header.status !== 'suggested' ||
+        record.current.provenance.submittedByClient.id !== actor.did
+    )
+        return null;
+    // The person, or a narrowed token, may have taken away a category the suggestion is
+    // in. Then it is out of reach like any other ref: null, so the caller gives the usual
+    // denial. A suggest-only category carries `write`, so this keeps suggest-only reads.
+    const reachable = new Set([
+        ...grantedCategories(actor.grant, 'read'),
+        ...grantedCategories(actor.grant, 'write'),
+    ]);
+    if (!record.header.categories.every(category => reachable.has(category))) return null;
+    return { ref: input.ref, status: 'pending_suggestion', note: PENDING_SUGGESTION_NOTE };
+};
+
 const runGet = async (
     deps: HcpV1Deps,
     caller: HcpV1Caller,
     input: GetEntryInput
 ): Promise<GetEntryResult> => {
     const actor = await resolveActor(deps, caller, input.grantId);
-    const record = await resolveEntry(deps, actor, input);
+    const [record] = await settleSources(deps, actor.subjectDid, [
+        await resolveEntry(deps, actor, input),
+    ]);
+    if (!record) throw scopeDenied();
 
     const version =
         input.version === undefined || input.version === record.header.version

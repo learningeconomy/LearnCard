@@ -1,6 +1,6 @@
 import React from 'react';
 
-import { IonCol } from '@ionic/react';
+import { AppCol } from 'learn-card-base/ui/layout';
 
 import type { ConsentFlowContract } from '@learncard/types';
 import {
@@ -118,7 +118,7 @@ const AdminToolsConsentFlowCategorySettings: React.FC<{
                 </h6>
             </div>
 
-            <IonCol size="12" className="w-full bg-white rounded-[15px] py-2 px-5">
+            <AppCol size="12" className="w-full bg-white rounded-[15px] py-2 px-5">
                 {consentFlowCategorySettingOptions.map((option, index) => {
                     const isSelected = getSelectedOption(option.type);
 
@@ -158,10 +158,10 @@ const AdminToolsConsentFlowCategorySettings: React.FC<{
                         </fieldset>
                     );
                 })}
-            </IonCol>
+            </AppCol>
 
             {mode === 'write' && (
-                <IonCol size="12" className="w-full bg-white rounded-[15px] py-2 px-5 mt-3">
+                <AppCol size="12" className="w-full bg-white rounded-[15px] py-2 px-5 mt-3">
                     <section className="w-full justify-between items-center flex gap-3 py-3">
                         <label
                             htmlFor={`${inputId}-can-write`}
@@ -195,7 +195,7 @@ const AdminToolsConsentFlowCategorySettings: React.FC<{
                             }}
                         />
                     </section>
-                </IonCol>
+                </AppCol>
             )}
         </div>
     );

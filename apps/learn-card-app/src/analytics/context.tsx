@@ -1,6 +1,5 @@
 import { isSharePrivateSession } from '../components/share-links/sharePrivacy';
 import React, {
-    createContext,
     useContext,
     useEffect,
     useLayoutEffect,
@@ -19,7 +18,7 @@ import { getSharedEventContext, shouldDropEvents } from './sharedContext';
 import { getResolvedTenantConfig, isTenantAnalyticsEnabled } from '../config/tenantConfigState';
 import { setAnalyticsProvider as setSendCredentialFlowProvider } from '../helpers/sendCredentialFlow.helpers';
 import { usePrivacyConsent } from 'learn-card-base/hooks/usePrivacyGate';
-import { UserflowConsentLifecycle } from '../constants/userflow';
+import { getAnalyticsContext, type AnalyticsContextValue } from './analyticsContextObject';
 
 /**
  * Lazily load and instantiate the analytics provider from the already validated TenantConfig.
@@ -116,26 +115,6 @@ function withSharedContext(
     };
 }
 
-interface AnalyticsContextValue {
-    provider: AnalyticsProvider;
-    isReady: boolean;
-}
-
-const ANALYTICS_CONTEXT_KEY = '__learncardAnalyticsContext__';
-
-const getAnalyticsContext = (): React.Context<AnalyticsContextValue | null> => {
-    const globalScope = globalThis as typeof globalThis & {
-        [ANALYTICS_CONTEXT_KEY]?: React.Context<AnalyticsContextValue | null>;
-    };
-
-    if (!globalScope[ANALYTICS_CONTEXT_KEY]) {
-        globalScope[ANALYTICS_CONTEXT_KEY] = createContext<AnalyticsContextValue | null>(null);
-        globalScope[ANALYTICS_CONTEXT_KEY].displayName = 'AnalyticsContext';
-    }
-
-    return globalScope[ANALYTICS_CONTEXT_KEY];
-};
-
 const AnalyticsContext = getAnalyticsContext();
 
 interface AnalyticsProviderProps {
@@ -209,12 +188,7 @@ export function AnalyticsContextProvider({ children }: AnalyticsProviderProps) {
     }, [permitted, consent.identityKey]);
 
     const value = useMemo(() => ({ provider, isReady }), [provider, isReady]);
-    return (
-        <AnalyticsContext.Provider value={value}>
-            <UserflowConsentLifecycle />
-            {children}
-        </AnalyticsContext.Provider>
-    );
+    return <AnalyticsContext.Provider value={value}>{children}</AnalyticsContext.Provider>;
 }
 
 /**

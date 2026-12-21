@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useHistory } from 'react-router-dom';
-import { capitalize } from 'lodash-es';
+import { useNavigate } from 'react-router';
+import { upperFirst } from 'lodash-es';
 import useOnScreen from 'learn-card-base/hooks/useOnScreen';
 
 import X from 'learn-card-base/svgs/X';
@@ -48,9 +48,17 @@ import { useGetVCInfo } from 'learn-card-base';
 import * as m from '../../../paraglide/messages.js';
 import { getNotificationDuplicateLookup } from './notificationDuplicateLookup';
 import {
+    assessTranscriptCandidate,
     getTranscriptPendingReceivedKey,
-    isMatchingTranscript,
+    noteUnconfirmedTranscript,
 } from '../../../hooks/useTranscriptArrival';
+import {
+    bucketSince,
+    emitTranscriptEvent,
+    getTranscriptRequestRef,
+} from '../../../hooks/transcriptTelemetry';
+import { useOptionalTrack } from '../../../analytics/useOptionalTrack';
+import { AnalyticsEvents } from '../../../analytics/events';
 import { claimTranscriptOnce } from '../../../hooks/transcriptClaim';
 import { ensureTranscriptInWallet } from '../../../hooks/ensureTranscriptInWallet';
 import {
@@ -104,7 +112,11 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
     const onScreen: boolean = useOnScreen<HTMLDivElement>(ref, '-130px');
 
     const credentialUri = notification?.data?.vcUris?.[0];
-    const history = useHistory();
+    const navigate = useNavigate();
+    const track = useOptionalTrack();
+    // Kept out of the claim decision's dependencies: a new `track` is not a new decision.
+    const trackRef = useRef(track);
+    trackRef.current = track;
     const query = usePathQuery();
     const _uri = query.get('uri') ?? '';
     const _claim = query.get('claim') ?? '';
@@ -261,12 +273,12 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                     successCallback={async () => {
                         await handleSuccess();
                         setClaimModalOpen(false);
-                        history.replace('/notifications');
+                        navigate('/notifications', { replace: true });
                     }}
                     onDismiss={async () => {
                         handleReadStatus();
                         setClaimModalOpen(false);
-                        history.replace('/notifications');
+                        navigate('/notifications', { replace: true });
                     }}
                     notification={notification}
                     hideEndorsementRequestCard
@@ -374,17 +386,53 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
             try {
                 const wallet = await initWallet();
                 const userDid = wallet.id.did();
-                const isMatch = await isMatchingTranscript({
+                const { result, reason, verificationProblem } = await assessTranscriptCandidate({
                     vc: resolvedCred,
                     senderProfileId,
                     expectedSenderProfileId: issuerProfileId,
                     expectedIssuerDid: issuerDid,
                     userDid,
                     requestedAt: latest.requestedAt,
+                    // Set by the network when the issuer sent it, never by the issuer.
+                    sentAt: notification?.sent,
                     expectedRequestId: requestId,
                     wallet,
                 });
-                if (!isMatch) {
+                emitTranscriptEvent(
+                    trackRef.current,
+                    AnalyticsEvents.TRANSCRIPT_CANDIDATE_EVALUATED,
+                    {
+                        request_ref: getTranscriptRequestRef(requestId),
+                        path: 'notification',
+                        result,
+                        reason,
+                        verification_problem: verificationProblem,
+                        // This path claims a match, sends invalid and inconclusive records to
+                        // the transcript card, and leaves anything else to the claim modal.
+                        decision:
+                            result === 'match'
+                                ? 'claim'
+                                : result === 'invalid'
+                                  ? 'show_invalid'
+                                  : result === 'retry'
+                                    ? 'wait'
+                                    : 'reject',
+                        since_request: bucketSince(latest.requestedAt),
+                    }
+                );
+                if (result === 'invalid' || result === 'retry') {
+                    // It is the school's answer to this request, so the transcript card is
+                    // the place for it, not the generic claim screen: an invalid record is
+                    // explained there with a way to ask again, and an inconclusive one is
+                    // re-checked and added on the card's bounded schedule.
+                    if (result === 'invalid')
+                        noteUnconfirmedTranscript(requestId, credentialUri, reason);
+                    navigate('/school-connect?view=transcript', { replace: true });
+                    return;
+                }
+                if (result !== 'match') {
+                    // From the school, but not this request's transcript (another request, or
+                    // sent before it): the student reviews it like any other credential.
                     openClaimModalRef.current();
                     return;
                 }
@@ -428,7 +476,11 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                     queryClient.invalidateQueries({ queryKey: ['transcriptStatus'] }),
                     queryClient.invalidateQueries({ queryKey: ['useGetCredentials'] }),
                 ]);
-                history.replace('/school-connect?view=transcript');
+                presentToast(m['transcriptOptIn.addedToPassportToast'](), {
+                    type: ToastTypeEnum.Success,
+                    hasDismissButton: true,
+                });
+                navigate('/school-connect?view=transcript', { replace: true });
             } catch (error) {
                 log.error('transcript.auto-claim.failed', error);
                 presentToast(m['transcriptOptIn.autoAcceptFailed'](), {
@@ -457,7 +509,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
         initWallet,
         addVCtoWallet,
         queryClient,
-        history,
+        navigate,
         presentToast,
     ]);
     let buttonText: string = '';
@@ -491,6 +543,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                 acceptCredentialCompleted={isClaimed}
                 successCallback={handleSuccess}
                 notification={notification}
+                onDismissEndorsement={notification.archived ? undefined : handleArchive}
                 onDismiss={async () => {
                     handleReadStatus();
                     setClaimModalOpen(false);
@@ -548,6 +601,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                 acceptCredentialCompleted={isClaimed}
                 successCallback={handleSuccess}
                 notification={notification}
+                onDismissEndorsement={notification.archived ? undefined : handleArchive}
                 onDismiss={async () => {
                     handleReadStatus();
                     setClaimModalOpen(false);
@@ -605,7 +659,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                     )}
                     <button
                         type="button"
-                        aria-label={`View ${capitalize(title)}`}
+                        aria-label={`View ${upperFirst(title)}`}
                         className="notification-card-left-side px-[0px] flex cursor-pointer"
                         onClick={handleCardClick}
                     >
@@ -697,7 +751,7 @@ const NotificationBoostCard: React.FC<NotificationBoostCardProps> = ({
                                     className="cursor-pointer text-left"
                                     onClick={handleCardClick}
                                 >
-                                    {capitalize(title)}
+                                    {upperFirst(title)}
                                 </button>
                             </h3>
                             <p

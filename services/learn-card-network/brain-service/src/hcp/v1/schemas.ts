@@ -186,6 +186,15 @@ export type Content = z.infer<typeof ContentSchema>;
 export const EvidenceItemSchema = z.record(z.string(), z.unknown());
 export type EvidenceItem = z.infer<typeof EvidenceItemSchema>;
 
+/**
+ * An evidence item as a writer submits it. v1 is not a §14 attestation verifier, so
+ * Draft 3 §4.2.2 has it reject `role: content` and record no `verification`: a
+ * client-supplied `verification` is dropped, never stored or returned.
+ */
+export const EvidenceInputItemSchema = EvidenceItemSchema.refine(item => item.role !== 'content', {
+    message: 'evidence with role "content" needs a §14 attestation verifier, which v1 is not',
+}).transform(({ verification: _dropped, ...item }) => item);
+
 export const BasisSchema = z.object({
     drawnFrom: z
         .array(z.enum(['conversation', 'document', 'observation', 'assessment', 'entries']))
@@ -229,7 +238,7 @@ export const CreateEntryInputSchema = z.object({
     schema: z.literal(HCP_ENTRY_SCHEMA),
     subject: z.object({ id: Id }),
     content: ContentSchema,
-    evidence: z.array(EvidenceItemSchema).max(20).optional(),
+    evidence: z.array(EvidenceInputItemSchema).max(20).optional(),
     classification: z.object({
         categories: uniqueCategories(),
         dimension: z.string().min(1).max(512).nullish(),
@@ -266,7 +275,7 @@ export const ReviseEntryInputSchema = z
         ...EntryName,
         expectedVersion: z.number().int().min(1),
         content: ContentSchema,
-        evidence: z.array(EvidenceItemSchema).max(20).optional(),
+        evidence: z.array(EvidenceInputItemSchema).max(20).optional(),
         reason: z.string().min(1).max(2000),
         assertion: z
             .object({ declarationType: DeclarationTypeSchema.optional(), ...AssertionFields })
@@ -454,6 +463,8 @@ export const GrantSourceSchema = z.discriminatedUnion('type', [
 export type GrantSource = z.infer<typeof GrantSourceSchema>;
 
 export const GrantTypeSchema = z.enum(['temporary', 'persistent']);
+/** LC-2462: how long a person allows a contract's agent, shortest first. */
+export const ContractGrantDurationSchema = z.enum(['1h', '4h', '24h', 'ongoing']);
 export const GrantStatusSchema = z.enum(['active', 'revoked', 'expired']);
 export type GrantStatus = z.infer<typeof GrantStatusSchema>;
 
@@ -463,7 +474,7 @@ const ContractUri = z.string().min(1).max(2048);
  * One object (the OpenAPI adapter needs a ZodObject), two forms by `source.type`:
  *  - `direct`: the subject names the client, its access and duration.
  *  - `consentflow` (LC-2421): allow an agent named by a contract's HCP section. Only
- *    `client.id` and `source` are read; the brain resolves access, duration and the
+ *    `client.id`, `source` and `duration` are read; the brain resolves access and the
  *    client name from the contract. `contractVersion` is the version the person
  *    reviewed, so a contract that changed since is refused.
  */
@@ -481,6 +492,19 @@ export const CreateGrantInputSchema = z
          * subject to accept. Contract grants never write directly.
          */
         canWrite: z.boolean().optional(),
+        /**
+         * LC-2462, contract grants: how long the person chose, at most the contract's own
+         * duration. Missing means the contract's duration, or 1 hour for an OAuth client's
+         * sign-in contract, whose own duration (`ongoing`) is only the longest on offer.
+         */
+        duration: ContractGrantDurationSchema.optional(),
+        /**
+         * LC-2462 review: contract grants only. True when a terms edit re-issues a grant the
+         * agent already holds. The brain then requires a still-live grant to that agent under
+         * this contract and keeps its end; with none, it refuses instead of issuing a first
+         * grant at the contract's default.
+         */
+        reissue: z.boolean().optional(),
         source: z
             .discriminatedUnion('type', [
                 z.object({ type: z.literal('direct') }),
@@ -499,6 +523,18 @@ export const CreateGrantInputSchema = z
         if (!input.client.name)
             ctx.addIssue({ code: 'custom', path: ['client', 'name'], message: 'Required' });
         if (!input.access) ctx.addIssue({ code: 'custom', path: ['access'], message: 'Required' });
+        if (input.duration)
+            ctx.addIssue({
+                code: 'custom',
+                path: ['duration'],
+                message: 'Only contract grants take a duration; use grantType and expiresAt.',
+            });
+        if (input.reissue)
+            ctx.addIssue({
+                code: 'custom',
+                path: ['reissue'],
+                message: 'Only contract grants can be re-issued.',
+            });
     });
 export type CreateGrantInput = z.infer<typeof CreateGrantInputSchema>;
 
@@ -550,6 +586,12 @@ export const OAuthApproveResultSchema = z.object({
     /** The AS's `/oauth/consent/complete?assertion=` URL; open it to finish signing in. */
     completeUrl: z.string(),
     grantId: z.string(),
+});
+/** LC-2461: the OAuth client's ConsentFlow contract, for the app to open. */
+export const OAuthContractResultSchema = z.object({
+    contractUri: z.string(),
+    /** The client's HCP DID: the one agent the contract names. */
+    clientDid: z.string(),
 });
 export const OAuthDenyResultSchema = z.object({
     /** The AS URL that answers the client `access_denied`; open it to hand back. */
@@ -721,13 +763,15 @@ export const MetaSchema = z.object({
     api_version: z.literal('v1'),
     spec: z.object({ repository: z.string(), path: z.string(), commit: z.string() }),
     operations: z.array(z.string()),
+    /** Draft 3 §19: `registry` for a registered category, `definer` for a custom one. */
     supported_categories: z.array(
         z.object({
             id: z.string(),
             name: z.string(),
             description: z.string(),
             sensitivity: z.enum(['low', 'medium', 'high']),
-            registry: z.string(),
+            registry: z.string().optional(),
+            definer: z.string().optional(),
         })
     ),
     category_registry: z.string(),

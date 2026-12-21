@@ -4,7 +4,7 @@ import * as m from '../../../paraglide/messages.js';
 import { TransP } from '../../../i18n/TransP';
 import { useLocale } from '../../../i18n';
 import Countdown from 'react-countdown';
-import { useHistory } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import { useFlags } from 'launchdarkly-react-client-sdk';
 import { z } from 'zod';
 import { getLogger } from 'learn-card-base';
@@ -21,14 +21,13 @@ import {
     currentUserStore,
     getRandomBaseColor,
     redirectStore,
-    usePathQuery,
     useSQLiteStorage,
     setPlatformPrivateKey,
     useSignInAdapter,
 } from 'learn-card-base';
 import { walletStore } from 'learn-card-base/stores/walletStore';
 
-import { IonCol } from '@ionic/react';
+import { AppCol } from 'learn-card-base/ui/layout';
 
 import { setAuthToken } from 'learn-card-base/helpers/authHelpers';
 
@@ -46,6 +45,7 @@ import AccessibleCodeInput from './AccessibleCodeInput';
 import { exchangeEmailCode } from '../../../auth/exchangeEmailCode';
 import { Capacitor } from '@capacitor/core';
 import { KeycloakSignInOverlay } from '../../../components/auth/KeycloakSignInOverlay';
+import { resolveRecognitionConsentAfterOnboarding } from '../../../components/onboarding/v2/postOnboardingRedirect';
 
 const StateValidator = z.object({
     email: z.string().regex(EMAIL_REGEX, `Missing or Invalid Email`),
@@ -95,8 +95,9 @@ const EmailForm: React.FC<EmailFormProps> = ({
     const loginButtonTextColor = theme.colors.defaults.loginButtonTextColor;
 
     const flags = useFlags();
-    const query = usePathQuery();
-    const history = useHistory();
+    const { pathname, search } = useLocation();
+    const query = new URLSearchParams(search);
+    const navigate = useNavigate();
     const { initWallet } = useWallet();
     const { setCurrentUser } = useSQLiteStorage();
     const { sendSignInLink, signInWithCustomFirebaseToken } = useFirebase();
@@ -324,7 +325,7 @@ const EmailForm: React.FC<EmailFormProps> = ({
             if (!suppressRedirect) {
                 const redirectTo =
                     redirectStore.get.authRedirect() || query.get('redirectTo') || '/wallet';
-                history.push(redirectTo);
+                navigate(redirectTo);
                 // ! hotFix: hard refresh on login, otherwise sidememu does not display
                 // window.location.href = '/wallet';
             }
@@ -417,7 +418,16 @@ const EmailForm: React.FC<EmailFormProps> = ({
     const resetForm = () => {
         setCurrentStep(EmailFormStepsEnum.email);
         if (resetRedirectPath !== null) {
-            history.replace(resetRedirectPath);
+            const recognitionConsent =
+                resetRedirectPath === '/login'
+                    ? resolveRecognitionConsentAfterOnboarding(pathname, search)
+                    : null;
+            navigate(
+                recognitionConsent
+                    ? `/login?redirectTo=${encodeURIComponent(recognitionConsent)}`
+                    : resetRedirectPath,
+                { replace: true }
+            );
         }
         redirectStore.set.email(null);
         capturedEmailRef.current = null;
@@ -498,7 +508,7 @@ const EmailForm: React.FC<EmailFormProps> = ({
             />
         );
         activeStep = (
-            <IonCol size="12" className="w-full ion-no-padding ion-no-margin mb-[20px]">
+            <AppCol size="12" className="w-full ion-no-padding ion-no-margin mb-[20px]">
                 <AccessibleCodeInput
                     key={codeInputKey}
                     name="emailVerification"
@@ -513,7 +523,7 @@ const EmailForm: React.FC<EmailFormProps> = ({
                         verificationCodeInputClassName ?? ''
                     }`}
                 />
-            </IonCol>
+            </AppCol>
         );
         buttonTitle = isLoading ? m['common.verifying']() : m['common.verify']();
         disabled = code?.length < 6 || isLoading || isRateLimited;
@@ -524,7 +534,7 @@ const EmailForm: React.FC<EmailFormProps> = ({
             {keycloakOverlayPhase && <KeycloakSignInOverlay phase={keycloakOverlayPhase} />}
             <form onSubmit={handleOnClick} className="w-full">
                 {formTitle && (
-                    <IonCol size="12">
+                    <AppCol size="12">
                         <div
                             className={
                                 formTitleClassNameOverride ?? 'w-full font-medium text-white normal'
@@ -532,7 +542,7 @@ const EmailForm: React.FC<EmailFormProps> = ({
                         >
                             {formTitle}
                         </div>
-                    </IonCol>
+                    </AppCol>
                 )}
 
                 {activeStep}

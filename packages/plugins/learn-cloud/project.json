@@ -5,7 +5,15 @@
     "projectType": "library",
     "root": "packages/plugins/learn-cloud",
     "tags": [],
-    "implicitDependencies": ["types", "learn-cloud-client", "core", "didkit-plugin", "helpers"],
+    "implicitDependencies": [
+        "types",
+        "learn-cloud-client",
+        "core",
+        "didkit-plugin",
+        "didkey-plugin",
+        "did-web-plugin",
+        "helpers"
+    ],
     "namedInputs": {
         "scripts": ["{projectRoot}/scripts/**/*"],
         "source": ["{projectRoot}/src/**/*"],

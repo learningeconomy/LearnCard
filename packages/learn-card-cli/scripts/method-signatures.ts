@@ -21,7 +21,6 @@ export const PLUGIN_METHOD_BLOCKS: readonly (readonly [string, string])[] = [
     ['packages/plugins/learn-cloud/src/types.ts', 'export type LearnCloudPluginMethods = {'],
     ['packages/plugins/vc-templates/src/types.ts', 'export type VCTemplatePluginMethods = {'],
     ['packages/plugins/vpqr/src/types.ts', 'export type VpqrPluginMethods = {'],
-    ['packages/plugins/ethereum/src/types.ts', 'export type EthereumPluginMethods = {'],
     ['packages/plugins/learn-card/src/types.ts', 'export type LearnCardPluginMethods = {'],
     ['packages/plugins/openid4vc/src/types.ts', 'export type OpenID4VCPluginMethods = {'],
     ['packages/plugins/chapi/src/types.ts', 'export type CHAPIPluginMethods = {'],
@@ -30,6 +29,15 @@ export const PLUGIN_METHOD_BLOCKS: readonly (readonly [string, string])[] = [
         'export type SdJwtVcPluginMethods = VerifyExtension & {',
     ],
     ['packages/plugins/crypto/src/types.ts', 'export type CryptoPluginMethods = {'],
+];
+
+/**
+ * Optional plugin method blocks that are off by default in `@learncard/init` and enabled
+ * explicitly (e.g. via `--chain` for Ethereum). Still extracted so `call <method> --describe`
+ * can document them offline.
+ */
+export const OPTIONAL_PLUGIN_METHOD_BLOCKS: readonly (readonly [string, string])[] = [
+    ['packages/plugins/ethereum/src/types.ts', 'export type EthereumPluginMethods = {'],
 ];
 
 export interface MethodSignature {
@@ -121,7 +129,7 @@ export const readMethodSignatures = async (
     repoRoot: string
 ): Promise<Record<string, MethodSignature>> => {
     const all: Record<string, MethodSignature> = {};
-    for (const [file, start] of PLUGIN_METHOD_BLOCKS) {
+    for (const [file, start] of [...PLUGIN_METHOD_BLOCKS, ...OPTIONAL_PLUGIN_METHOD_BLOCKS]) {
         const source = await readFile(resolve(repoRoot, file), 'utf8');
         const plugin = file.split('/')[2]!;
         for (const [name, signature] of parseMethodBlock(source, start, plugin))

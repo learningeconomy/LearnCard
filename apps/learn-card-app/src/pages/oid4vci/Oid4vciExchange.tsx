@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useHistory, useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import queryString from 'query-string';
-import { IonContent, IonPage } from '@ionic/react';
 import { getLogger } from 'learn-card-base';
 const log = getLogger('oid4vci-exchange');
 
@@ -48,6 +47,7 @@ import {
 } from '../../helpers/oid4vc-resilience/resilientVci';
 import { useResilientExchange } from '../../hooks/useResilientExchange';
 import { RecoveryPromptModal } from '../../components/oid4vc-recovery/RecoveryPromptModal';
+import { AppContent, AppPage } from 'learn-card-base/ui/chrome';
 
 const PRE_AUTH_GRANT_KEY = 'urn:ietf:params:oauth:grant-type:pre-authorized_code';
 
@@ -110,7 +110,7 @@ type Phase =
  *  3. **Bare page**: no query params \u2014 we render a friendly error.
  */
 const Oid4vciExchange: React.FC = () => {
-    const history = useHistory();
+    const navigate = useNavigate();
     const { search } = useLocation();
     const params = queryString.parse(search);
     const isLoggedIn = useIsLoggedIn();
@@ -289,8 +289,8 @@ const Oid4vciExchange: React.FC = () => {
 
     const handleCancel = useCallback(() => {
         clearAuthCodeState();
-        history.push('/');
-    }, [history]);
+        navigate('/');
+    }, [navigate]);
 
     const handleAccept = useCallback(
         async ({ txCode }: { txCode?: string }) => {
@@ -410,12 +410,12 @@ const Oid4vciExchange: React.FC = () => {
                     category as keyof typeof BOOST_CATEGORY_TO_WALLET_ROUTE
                 ];
 
-            history.push(route ? `/${route}` : '/passport');
+            navigate(route ? `/${route}` : '/passport');
             return;
         }
 
-        history.push('/passport');
-    }, [history, phase]);
+        navigate('/passport');
+    }, [navigate, phase]);
 
     const handleRetry = useCallback(() => {
         if (phase.kind !== 'error' || !phase.retryOffer) return;
@@ -436,8 +436,8 @@ const Oid4vciExchange: React.FC = () => {
 
     if (!offer && !code) {
         return (
-            <IonPage>
-                <IonContent>
+            <AppPage>
+                <AppContent>
                     <ExchangeErrorDisplay
                         friendly={{
                             kind: 'request_invalid',
@@ -447,16 +447,16 @@ const Oid4vciExchange: React.FC = () => {
                             suggestion:
                                 'Scan the QR code or click the link the issuer gave you again.',
                         }}
-                        onCancel={() => history.push('/')}
+                        onCancel={() => navigate('/')}
                     />
-                </IonContent>
-            </IonPage>
+                </AppContent>
+            </AppPage>
         );
     }
 
     return (
-        <IonPage>
-            <IonContent>
+        <AppPage>
+            <AppContent>
                 {phase.kind === 'loading' && <OfferLoading />}
 
                 {phase.kind === 'authReturn' && <OfferStoring message="Finishing sign-in..." />}
@@ -499,8 +499,8 @@ const Oid4vciExchange: React.FC = () => {
                         issuerName={phase.issuerName}
                         issuerLogoUri={phase.issuerLogoUri}
                         onViewWallet={handleViewWallet}
-                        onShare={() => history.push('/wallet')}
-                        onDone={() => history.push('/')}
+                        onShare={() => navigate('/wallet')}
+                        onDone={() => navigate('/')}
                     />
                 )}
 
@@ -528,15 +528,15 @@ const Oid4vciExchange: React.FC = () => {
                             })
                         }
                         onRetry={phase.retryOffer ? handleRetry : undefined}
-                        onCancel={() => history.push('/')}
+                        onCancel={() => navigate('/')}
                     />
                 )}
-            </IonContent>
+            </AppContent>
             <RecoveryPromptModal
                 prompt={resilience.pendingPrompt}
                 onResolve={resilience.resolvePrompt}
             />
-        </IonPage>
+        </AppPage>
     );
 };
 
