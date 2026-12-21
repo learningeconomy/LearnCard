@@ -254,7 +254,7 @@ abort 'legacy EC2 job must not run for PR events' unless legacy_e2e.fetch('if') 
 
 [browser_steps, service.fetch('steps')].each do |steps|
   preflight = steps.find { |step| step['name'] == 'Capture runner preflight' }
-  upload = steps.find { |step| step['uses'] == 'actions/upload-artifact@v4' }
+  upload = steps.find { |step| step['uses'] == 'actions/upload-artifact@v7' }
   abort 'artifact upload must remain unconditional' unless upload.fetch('if').include?('always()')
 
   %w[success failure].each do |checkout_outcome|

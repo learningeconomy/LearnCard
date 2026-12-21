@@ -289,6 +289,50 @@ describe('percentile tooltip and disclosure interaction', () => {
         expect(screen.getByRole('tooltip')).toHaveStyle({ left: '148px', top: '242px' });
     });
 
+    it('bounds the portal above the drawer footer and keeps partial heads pinned on scroll', () => {
+        vi.stubGlobal('innerWidth', 375);
+        vi.stubGlobal('innerHeight', 812);
+        const footer = document.createElement('div');
+        let headTop = 30;
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+            this: HTMLElement
+        ) {
+            if (this === footer) return new DOMRect(0, 120, 375, 692);
+            if (this.getAttribute('role') === 'tooltip') return new DOMRect(0, 0, 160, 60);
+            if (this.hasAttribute('data-percentile')) {
+                const height = parseFloat(this.style.height);
+                return new DOMRect(345, headTop + 20 - height, 24, height);
+            }
+            if (this.parentElement?.hasAttribute('data-percentile'))
+                return new DOMRect(345, headTop, 8, 8);
+            return new DOMRect();
+        });
+        const { container } = render(
+            <AiPathwayWagePercentileChart
+                occupation="Synthetic occupation"
+                presentation={buildWagePresentation({ origin: 'supplied', source: synthetic })}
+                tooltipFooterRef={{ current: footer }}
+            />
+        );
+        const button = marker(container, 25);
+        fireEvent.click(button);
+        // The usual below-head fallback would end at 118px, inside the footer gap.
+        expect(screen.getByRole('tooltip')).toHaveStyle({ top: '52px' });
+        for (const y of [90, 60, 119]) {
+            headTop = y;
+            fireEvent.scroll(document);
+            expect(screen.getByRole('tooltip')).toBeInTheDocument();
+        }
+        // Scrolling did not turn the pin into a hover: a second click dismisses it.
+        fireEvent.click(button);
+        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+        fireEvent.click(button);
+        expect(screen.getByRole('tooltip')).toBeInTheDocument();
+        headTop = 120;
+        fireEvent.scroll(document);
+        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    });
+
     it('keeps the adjacent list collapsed until its native disclosure is activated', () => {
         const { container } = draw();
         expect(container.querySelector('details')).not.toHaveAttribute('open');

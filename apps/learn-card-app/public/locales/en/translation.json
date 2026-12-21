@@ -207,6 +207,8 @@
         "requestingFrom": "Requesting from {{state}} school records…",
         "takingAWhile": "This can take a while. We'll let you know when it's here.",
         "addedToAccount": "Added to your account",
+        "arrived": "Arrived",
+        "addingToPassport": "Your transcript arrived. Adding it to your Passport…",
         "updated": "Updated {{date}}",
         "viewTranscript": "View Transcript",
         "arrivedTitle": "Your transcript arrived",
@@ -260,7 +262,19 @@
             "expectedLabel": "Expected {{when}}"
         },
         "promptTitle": "Get Your Transcript",
-        "notNow": "Not now"
+        "notNow": "Not now",
+        "requestAgain": "Request Again",
+        "unconfirmed": {
+            "title": "We couldn't confirm your transcript",
+            "body": "We received a record from your school but couldn't confirm it. Contact your school or try again.",
+            "banner": "We couldn't confirm the record from your school"
+        },
+        "retrying": "We're getting your transcript from your school. We'll let you know.",
+        "addedToPassportToast": "Your transcript was added to your Passport.",
+        "checking": "Checking…",
+        "notHereYet": "Not here yet. We'll keep watching.",
+        "checkFailed": "We couldn't check just now. Try again in a moment.",
+        "staleRequestAgain": "Still nothing after a day? Your school may not have sent it yet. You can ask for it again."
     },
     "consentUpdate": {
         "summary": {
@@ -11268,7 +11282,13 @@
         "publisherDetails": "Publisher details",
         "includedRecordAttention": "Included records need attention",
         "signatureCheckFailedExplanation": "This record did not pass the signature check. The publisher’s signature is checked separately.",
-        "verificationIncompleteExplanation": "This check could not finish. Check your connection and try again."
+        "verificationIncompleteExplanation": "This check could not finish. Check your connection and try again.",
+        "fallback": {
+            "untitled": "Learning record",
+            "issuedBy": "Issued by {{issuer}}",
+            "notice": "We couldn't show this record in full, so here is a summary. Everything in it is still saved.",
+            "records": "Records in this credential"
+        }
     },
     "schoolConnect": {
         "signInFirst": "Sign in, then connect your school again.",
