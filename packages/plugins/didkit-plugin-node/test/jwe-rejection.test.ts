@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateLearnCard } from '@learncard/core';
 import { getDidKitPlugin } from '../src/plugin';
-// Built native N-API addon (requires BUILD_DIDKIT_NAPI=1 build).
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const native = require('../index.js') as {
+type NativeAddon = {
     generateEd25519KeyFromBytes: (bytes: Buffer) => string;
     deriveXWingKeyFromJwk: (jwkJson: string) => string;
     createJweForKeys: (
@@ -21,6 +19,17 @@ const native = require('../index.js') as {
     ) => string;
     decryptDagJwe: (jwe: string, jwks: string[]) => string;
 };
+
+// Built native N-API addon (requires BUILD_DIDKIT_NAPI=1 build).
+// On JS-only CI runners without a compiled .node binary, skip cleanly rather than failing import.
+let nativeAddon: NativeAddon | undefined;
+try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    nativeAddon = require('../index.js') as NativeAddon;
+} catch {
+    nativeAddon = undefined;
+}
+const describeWithNative = nativeAddon ? describe : describe.skip;
 
 type JweDecryptErrorCode =
     'JWE_MALFORMED' | 'JWE_NO_MATCHING_RECIPIENT' | 'JWE_CONTENT_AUTH_FAILED';
@@ -58,7 +67,8 @@ function captureThrow(fn: () => unknown): unknown {
     throw new Error('Expected function to throw, but it returned');
 }
 
-describe('N-API didkit-plugin-node structured JWE decrypt rejections', () => {
+describeWithNative('N-API didkit-plugin-node structured JWE decrypt rejections', () => {
+    const native = nativeAddon!;
     const aliceJson = native.generateEd25519KeyFromBytes(Buffer.alloc(32, 0x33));
     const bobJson = native.generateEd25519KeyFromBytes(Buffer.alloc(32, 0x44));
     const alice = JSON.parse(aliceJson);
