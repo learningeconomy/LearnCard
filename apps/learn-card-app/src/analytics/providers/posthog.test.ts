@@ -43,6 +43,7 @@ vi.mock('learn-card-base', () => ({
 }));
 
 import { PostHogProvider } from './posthog';
+import { AnalyticsEvents } from '../events';
 
 const FIRST_UUID = '00000000-0000-4000-8000-000000000001';
 const SECOND_UUID = '00000000-0000-4000-8000-000000000002';
@@ -190,5 +191,105 @@ describe('PostHogProvider.submitFeedbackIdea', () => {
             'Invalid PostHog API host'
         );
         expect(fetchRequest).not.toHaveBeenCalled();
+    });
+});
+
+describe('PostHogProvider transcript diagnostics', () => {
+    const event = AnalyticsEvents.TRANSCRIPT_MARK_RECEIVED;
+    const payload = { request_ref: 'tr_123456789abc', outcome: 'failed' as const, attempt: 2 };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        init.mockReturnValue({
+            capture,
+            identify,
+            register,
+            reset,
+            opt_in_capturing: vi.fn(),
+            opt_out_capturing: vi.fn(),
+            shutdown: vi.fn(),
+        });
+    });
+
+    it('posts only sanitized, non-person-linked events after the SDK identifies an account', async () => {
+        const fetchRequest = vi.fn().mockResolvedValue({ ok: true });
+        const randomUUID = vi.fn().mockReturnValueOnce(FIRST_UUID).mockReturnValueOnce(SECOND_UUID);
+        const provider = createProvider(fetchRequest, randomUUID);
+        await provider.init();
+        await provider.setEnabled(true);
+        await provider.identify('did:key:signed-in-wallet', { email: 'signed-in@example.com' });
+
+        const given = {
+            ...payload,
+            distinct_id: 'did:key:signed-in-wallet',
+            $device_id: 'persistent-device',
+            $session_id: 'persistent-session',
+            $set_once: { email: 'signed-in@example.com' },
+            $current_url: 'https://learncard.example/claim/private',
+        };
+        await provider.track(event, given);
+        await provider.track(event, payload);
+
+        expect(identify).toHaveBeenCalledWith('did:key:signed-in-wallet', {
+            email: 'signed-in@example.com',
+        });
+        expect(capture).not.toHaveBeenCalled();
+        expect(fetchRequest).toHaveBeenCalledTimes(2);
+        expect(fetchRequest).toHaveBeenNthCalledWith(
+            1,
+            'https://eu.i.posthog.com/capture/',
+            expect.objectContaining({
+                credentials: 'omit',
+                referrerPolicy: 'no-referrer',
+                redirect: 'error',
+                signal: expect.any(AbortSignal),
+            })
+        );
+        expect(readRequestBody(fetchRequest, 0)).toEqual({
+            api_key: 'ph_test',
+            event,
+            properties: {
+                ...payload,
+                environment: 'production',
+                app_version: '2.0.0',
+                platform: 'web',
+                distinct_id: FIRST_UUID,
+                $process_person_profile: false,
+                $geoip_disable: true,
+            },
+        });
+        expect(readRequestBody(fetchRequest, 1)).toMatchObject({
+            properties: { distinct_id: SECOND_UUID },
+        });
+
+        // Ordinary events still use the previously identified SDK.
+        await provider.track(AnalyticsEvents.FEEDBACK_IDEA_SUBMITTED, IDEA_PAYLOAD);
+        expect(capture).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not send before opt-in or after consent is lost, and aborts in-flight diagnostics', async () => {
+        let allowed = true;
+        const fetchRequest = vi.fn().mockResolvedValue({ ok: true });
+        const provider = new PostHogProvider(
+            { apiKey: 'ph_test' },
+            { fetch: fetchRequest, randomUUID: () => FIRST_UUID, canCapture: () => allowed }
+        );
+        await provider.init();
+        await provider.track(event, payload);
+        expect(fetchRequest).not.toHaveBeenCalled();
+
+        await provider.setEnabled(true);
+        await provider.track(event, payload);
+        const signal = fetchRequest.mock.calls[0]?.[1]?.signal as AbortSignal;
+        expect(signal.aborted).toBe(false);
+
+        allowed = false;
+        await provider.track(event, payload);
+        expect(fetchRequest).toHaveBeenCalledTimes(1);
+        await provider.setEnabled(false);
+        expect(signal.aborted).toBe(true);
+        await provider.track(event, payload);
+        expect(fetchRequest).toHaveBeenCalledTimes(1);
+        expect(capture).not.toHaveBeenCalled();
     });
 });

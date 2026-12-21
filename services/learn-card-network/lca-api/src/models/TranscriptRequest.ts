@@ -23,8 +23,32 @@ export interface MongoTranscriptRequestType {
     /** When the issuer said it expects to deliver the transcript, if it gave a hint. */
     expectedBy?: Date;
     status: TranscriptRequestStatus;
+    /**
+     * The TRANSCRIPT_ISSUERS key the request was sent to. Lets a delivery be linked only to a
+     * request made to the issuer that sent it. Absent on requests made before it was recorded.
+     */
+    issuerKey?: string;
+    /**
+     * When the network delivered the credential linked to this request (the network's own
+     * `sent` time on the `CREDENTIAL_RECEIVED` notification). Set once, never overwritten.
+     */
+    deliveredAt?: Date;
+    /** Network URI of the delivered credential linked to this request. Set with `deliveredAt`. */
+    deliveredCredentialUri?: string;
     issuerHttpStatus?: number;
     issuerResponseCode?: string;
+    /**
+     * Set while the issuer is being retried after a transient failure (unreachable, 429, 502,
+     * 503, 504). The request stays `requested`; `transcriptIssuerRetry` re-sends it (same `jti`,
+     * fresh assertion) at `nextAttemptAt` and removes this when the issuer answers for good.
+     */
+    issuerRetry?: TranscriptIssuerRetry;
+}
+
+export interface TranscriptIssuerRetry {
+    /** Attempts made so far, including the first one. */
+    attempts: number;
+    nextAttemptAt: Date;
 }
 
 export type TranscriptRequestInput = Omit<MongoTranscriptRequestType, 'requestedAt'>;
@@ -57,6 +81,16 @@ export const ensureTranscriptRequestIndexes = (): Promise<void> => {
             getTranscriptRequestsCollection().createIndex({ firebaseUid: 1 }),
             getTranscriptRequestsCollection().createIndex({ primaryDid: 1 }),
             getTranscriptRequestsCollection().createIndex({ did: 1 }),
+            // Serves the unclaimed-delivery check, which only reads linked requests.
+            getTranscriptRequestsCollection().createIndex(
+                { deliveredAt: 1 },
+                { partialFilterExpression: { deliveredAt: { $exists: true } } }
+            ),
+            // Serves the issuer retry job, which only reads requests waiting on a retry.
+            getTranscriptRequestsCollection().createIndex(
+                { 'issuerRetry.nextAttemptAt': 1 },
+                { partialFilterExpression: { issuerRetry: { $exists: true } } }
+            ),
         ])
             .then(() => undefined)
             .catch(error => {
@@ -119,6 +153,80 @@ export const findLatestTranscriptRequest = async (
         .next();
 };
 
+/**
+ * The newest request for each of `states` owned by `owner`, newest first. Used to find the
+ * request a delivery answers; the same ownership rules as every route apply.
+ */
+export const findLatestTranscriptRequests = async (
+    owner: TranscriptRequestOwner,
+    states: string[]
+): Promise<MongoTranscriptRequestType[]> => {
+    const latest = await Promise.all(
+        [...new Set(states.filter(Boolean))].map(state => findLatestTranscriptRequest(owner, state))
+    );
+    return latest
+        .filter((record): record is MongoTranscriptRequestType => Boolean(record))
+        .sort((a, b) => b.requestedAt.getTime() - a.requestedAt.getTime());
+};
+
+/**
+ * Link a network delivery to an outstanding request. Atomic and idempotent: only a
+ * `requested`, not yet received, not yet linked request made at most `skewMs` after
+ * `deliveredAt` is updated, so a retry or a second delivery never overwrites the first
+ * link. Returns the linked request, or null when nothing was linked.
+ */
+export const linkTranscriptRequestDelivery = async (
+    jti: string,
+    {
+        deliveredAt,
+        deliveredCredentialUri,
+        skewMs,
+    }: { deliveredAt: Date; deliveredCredentialUri: string; skewMs: number }
+): Promise<MongoTranscriptRequestType | null> =>
+    getTranscriptRequestsCollection().findOneAndUpdate(
+        {
+            jti,
+            status: 'requested',
+            receivedAt: { $exists: false },
+            deliveredCredentialUri: { $exists: false },
+            requestedAt: { $lte: new Date(deliveredAt.getTime() + skewMs) },
+        },
+        // A delivery proves the issuer has the request: stop retrying it.
+        { $set: { deliveredAt, deliveredCredentialUri }, $unset: { issuerRetry: '' } },
+        { returnDocument: 'after' }
+    );
+
+/**
+ * How many linked deliveries were not acknowledged as received by `deliveredBefore`, and
+ * when the oldest and newest of them were delivered. Reads no student data.
+ */
+export const countUnclaimedTranscriptDeliveries = async (
+    deliveredBefore: Date
+): Promise<{ count: number; oldestDeliveredAt?: Date; newestDeliveredAt?: Date }> => {
+    const filter: Filter<MongoTranscriptRequestType> = {
+        deliveredAt: { $lte: deliveredBefore },
+        receivedAt: { $exists: false },
+        status: 'requested',
+    };
+    const collection = getTranscriptRequestsCollection();
+    const edge = (direction: 1 | -1) =>
+        collection
+            .find(filter, { projection: { _id: 0, deliveredAt: 1 } })
+            .sort({ deliveredAt: direction })
+            .limit(1)
+            .next();
+    const [count, oldest, newest] = await Promise.all([
+        collection.countDocuments(filter),
+        edge(1),
+        edge(-1),
+    ]);
+    return {
+        count,
+        ...(oldest?.deliveredAt ? { oldestDeliveredAt: oldest.deliveredAt } : {}),
+        ...(newest?.deliveredAt ? { newestDeliveredAt: newest.deliveredAt } : {}),
+    };
+};
+
 export const updateTranscriptRequest = async (
     jti: string,
     partial: Partial<Omit<MongoTranscriptRequestType, 'jti' | 'requestedAt'>>
@@ -126,6 +234,92 @@ export const updateTranscriptRequest = async (
     getTranscriptRequestsCollection().findOneAndUpdate(
         { jti },
         { $set: { ...partial } } as UpdateFilter<MongoTranscriptRequestType>,
+        { returnDocument: 'after' }
+    );
+
+/** Whether `record` is still waiting on an issuer retry (see {@link TranscriptIssuerRetry}). */
+export const isAwaitingIssuerRetry = (record: MongoTranscriptRequestType | null): boolean =>
+    Boolean(
+        record?.issuerRetry &&
+        record.status === 'requested' &&
+        !record.receivedAt &&
+        !record.deliveredAt
+    );
+
+/** Filter for requests whose issuer retry is due at `now` (and not delivered or received). */
+const dueRetryFilter = (now: Date): Filter<MongoTranscriptRequestType> => ({
+    'issuerRetry.nextAttemptAt': { $lte: now },
+    status: 'requested',
+    receivedAt: { $exists: false },
+    deliveredAt: { $exists: false },
+});
+
+/**
+ * Atomically takes the oldest due issuer retry: counts the attempt and pushes `nextAttemptAt`
+ * out by `leaseMs`, so a concurrent run (or a run that dies mid-attempt) never sends it twice
+ * before the lease ends. Returns the request after the claim (`returnDocument: 'after'`), so
+ * `issuerRetry.attempts` already counts this attempt and `nextAttemptAt` is the lease end;
+ * null when nothing is due.
+ */
+export const claimDueTranscriptIssuerRetry = async (
+    now: Date,
+    leaseMs: number
+): Promise<MongoTranscriptRequestType | null> =>
+    getTranscriptRequestsCollection().findOneAndUpdate(
+        dueRetryFilter(now),
+        {
+            $set: { 'issuerRetry.nextAttemptAt': new Date(now.getTime() + leaseMs) },
+            $inc: { 'issuerRetry.attempts': 1 },
+        } as UpdateFilter<MongoTranscriptRequestType>,
+        { sort: { 'issuerRetry.nextAttemptAt': 1 }, returnDocument: 'after' }
+    );
+
+/**
+ * Settles a request's issuer retry: either schedules the next attempt (`nextAttemptAt`) or
+ * removes the retry and records the final outcome. A final outcome without an
+ * `issuerResponseCode` clears the `'retrying'` code set when the retry was scheduled. Only
+ * touches a request still waiting on a retry, so a delivery or acknowledgement that landed
+ * meanwhile is never overwritten.
+ */
+export const settleTranscriptIssuerRetry = async (
+    jti: string,
+    update:
+        | { nextAttemptAt: Date; issuerHttpStatus?: number }
+        | {
+              status: TranscriptRequestStatus;
+              issuerHttpStatus?: number;
+              issuerResponseCode?: string;
+              expectedBy?: Date;
+          }
+): Promise<MongoTranscriptRequestType | null> =>
+    getTranscriptRequestsCollection().findOneAndUpdate(
+        {
+            jti,
+            issuerRetry: { $exists: true },
+            status: 'requested',
+            receivedAt: { $exists: false },
+            deliveredAt: { $exists: false },
+        },
+        'nextAttemptAt' in update
+            ? ({
+                  $set: {
+                      'issuerRetry.nextAttemptAt': update.nextAttemptAt,
+                      ...(update.issuerHttpStatus === undefined
+                          ? {}
+                          : { issuerHttpStatus: update.issuerHttpStatus }),
+                  },
+              } as UpdateFilter<MongoTranscriptRequestType>)
+            : {
+                  $set: Object.fromEntries(
+                      Object.entries(update).filter(([, value]) => value !== undefined)
+                  ),
+                  $unset: {
+                      issuerRetry: '',
+                      ...(update.issuerResponseCode === undefined
+                          ? { issuerResponseCode: '' }
+                          : {}),
+                  },
+              },
         { returnDocument: 'after' }
     );
 

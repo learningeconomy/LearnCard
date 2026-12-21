@@ -59,6 +59,11 @@ export interface SignIssuerAssertionOptions {
     audience: string;
     /** Override "now" for deterministic tests/replay math. Defaults to `new Date()`. */
     now?: Date;
+    /**
+     * Re-sign an existing request (a retry after a transient issuer failure): the same `jti`
+     * and `request_id`, with a fresh `iat`/`exp`. Omit for a new request (a random UUID).
+     */
+    jti?: string;
 }
 
 /** Result of {@link signIssuerAssertion}. */
@@ -109,7 +114,7 @@ export const signIssuerAssertion = async (
     claims: IssuerAssertionClaims,
     opts: SignIssuerAssertionOptions
 ): Promise<SignedIssuerAssertion> => {
-    const { issuerDid, audience, now = new Date() } = opts;
+    const { issuerDid, audience, now = new Date(), jti = randomUUID() } = opts;
     const { sub, ...bodyClaims } = claims;
 
     const learnCard = await getLearnCard();
@@ -119,7 +124,6 @@ export const signIssuerAssertion = async (
     // async `getLearnCard()`/`getSigningAuthorityLearnCard` helpers above.
     const privateKey = await importJWK(learnCard.id.keypair('ed25519'), 'EdDSA');
 
-    const jti = randomUUID();
     const iat = Math.floor(now.getTime() / 1000);
     const exp = iat + ISSUER_ASSERTION_TTL_SECONDS;
 
