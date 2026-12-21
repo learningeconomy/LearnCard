@@ -6,9 +6,13 @@ export const useRequestTranscript = () => {
     const queryClient = useQueryClient();
 
     return useMutation({
-        mutationFn: async () => {
+        /** `replaceRequestId`: request again after the school sent a record we couldn't confirm. */
+        mutationFn: async (args?: { replaceRequestId?: string }) => {
             if (!learnCard) throw new Error('Account is not ready');
-            return learnCard.invoke.transcriptsRequest({ consent: true });
+            return learnCard.invoke.transcriptsRequest({
+                consent: true,
+                ...(args?.replaceRequestId ? { replaceRequestId: args.replaceRequestId } : {}),
+            });
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['transcriptStatus', learnCard?.id.did()] });

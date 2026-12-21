@@ -1,4 +1,6 @@
 export { AnalyticsContextProvider, useAnalytics, useAnalyticsContext } from './context';
+export { useOptionalTrack } from './useOptionalTrack';
+export type { OptionalTrack } from './useOptionalTrack';
 export { useSetAnalyticsUserId } from './useSetAnalyticsUserId';
 export { useScreenView, normalizeScreenName } from './useScreenView';
 

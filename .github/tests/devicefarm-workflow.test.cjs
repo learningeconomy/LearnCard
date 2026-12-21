@@ -233,7 +233,7 @@ test('native jobs publish direct failure media while keeping the evidence bundle
         );
         assert.equal(evidence.with['if-no-files-found'], 'ignore');
         assert.equal(job.outputs.evidence_url, '${{ steps.evidence.outputs.artifact-url }}');
-        assert.equal(result.uses, 'actions/upload-artifact@v4');
+        assert.equal(result.uses, 'actions/upload-artifact@v7');
 
         const failureVideo = job.steps.find(step => step.id === 'failure-video');
         const failureScreenshot = job.steps.find(step => step.id === 'failure-screenshot');

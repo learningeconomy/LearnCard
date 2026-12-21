@@ -86,6 +86,14 @@ const CLR_VC: VC = {
         id: USER_DID,
         achievement: { name: 'Example High School' },
     },
+    // Placeholder: verifyCredential is faked below, but an unsigned record is never accepted.
+    proof: {
+        type: 'Ed25519Signature2020',
+        created: REQUESTED_AT,
+        verificationMethod: `${ISSUER_DID}#key-1`,
+        proofPurpose: 'assertionMethod',
+        proofValue: 'z-harness-placeholder',
+    },
 } as unknown as VC;
 
 if (scenario === 'arrived-sheet') {

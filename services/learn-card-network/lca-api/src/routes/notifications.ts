@@ -17,6 +17,7 @@ import {
 } from '@learncard/types';
 import { sendPushNotification } from '@helpers/pushNotifications.helpers';
 import { isDidOwnerOfNotification } from '@helpers/notifications.helpers';
+import { linkTranscriptDelivery } from '@helpers/transcriptDeliveryLink.helpers';
 import {
     createNotification,
     isRecognitionNotification,
@@ -384,6 +385,9 @@ export const notificationsRouter = t.router({
 
                 if (!refreshResult) return false;
 
+                // Never throws; runs only once the delivery is durably stored.
+                await linkTranscriptDelivery(input, ctx.user);
+
                 if (refreshResult.created) {
                     await recordE2ePushAttempt(input);
 
@@ -409,6 +413,10 @@ export const notificationsRouter = t.router({
             const creationResult = await createNotification(input);
 
             if (!creationResult) return false;
+
+            // Link a transcript issuer's delivery to the student's request (no-op for anything
+            // else). Never throws, so it cannot fail ingest; runs after durable storage.
+            await linkTranscriptDelivery(input, ctx.user);
 
             if (creationResult.created && !isReferralUpdateNotification(input)) {
                 try {

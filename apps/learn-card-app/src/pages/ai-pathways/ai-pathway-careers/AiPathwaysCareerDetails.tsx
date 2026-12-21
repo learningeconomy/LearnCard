@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 
 import AiPathwayCareerHeader from './AiPathwayCareerHeader';
 import AiPathwayCareerSkills from './AiPathwayCareerSkills';
@@ -17,6 +17,7 @@ const AiPathwayCareerDetails: React.FC<{ occupation: OccupationDetailsResponse }
     occupation,
 }) => {
     const { closeModal } = useModal();
+    const footerRef = useRef<HTMLDivElement>(null);
 
     return (
         <div
@@ -27,7 +28,7 @@ const AiPathwayCareerDetails: React.FC<{ occupation: OccupationDetailsResponse }
                 <div className="h-full overflow-y-auto pb-[150px] px-[20px] flex flex-col gap-[20px] items-center justify-start">
                     <AiPathwayCareerHeader occupation={occupation} />
 
-                    <AiPathwayCareerSalaries occupation={occupation} />
+                    <AiPathwayCareerSalaries occupation={occupation} tooltipFooterRef={footerRef} />
                     <AiPathwayCareerSkills occupation={occupation} />
 
                     {/* <AiPathwayCareerQualitativeInsights occupation={occupation} /> */}
@@ -39,6 +40,7 @@ const AiPathwayCareerDetails: React.FC<{ occupation: OccupationDetailsResponse }
                 </div>
             </div>
             <AppFooter
+                ref={footerRef}
                 mode="ios"
                 className="w-full flex justify-center items-center  backdrop-blur-[5px] p-[20px] absolute bottom-0 left-0 bg-white/80 border-solid border border-white"
             >

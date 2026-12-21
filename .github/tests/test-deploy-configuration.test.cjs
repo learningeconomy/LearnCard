@@ -85,7 +85,16 @@ const lcaServerless = yaml.load(
     fs.readFileSync(path.join(root, 'services/learn-card-network/lca-api/serverless.yml'), 'utf8')
 );
 assert.equal(lcaServerless.provider.environment, '${file(./serverless.function-env.cjs):provider}');
-for (const name of ['trpc', 'api', 'swagger', 'didWeb', 'seedMigration', 'accountDeletionRetry']) {
+for (const name of [
+    'trpc',
+    'api',
+    'swagger',
+    'didWeb',
+    'seedMigration',
+    'accountDeletionRetry',
+    'transcriptDeliveryReconciler',
+    'transcriptIssuerRetry',
+]) {
     assert.equal(
         lcaServerless.functions[name].environment,
         '${file(./serverless.function-env.cjs):api}'
@@ -104,6 +113,8 @@ assert.deepEqual(functionsWithRole(undefined), [
     'escrowBlobRewrap',
     'escrowHoldReminders',
     'swagger',
+    'transcriptDeliveryReconciler',
+    'transcriptIssuerRetry',
 ]);
 assert.deepEqual(functionsWithRole('SigningAuthorityExecutionRole'), [
     'api',
@@ -117,6 +128,8 @@ for (const name of [
     'escrowHoldReminders',
     'escrowBlobRewrap',
     'accountDeletionRetry',
+    'transcriptDeliveryReconciler',
+    'transcriptIssuerRetry',
 ]) {
     const fn = lcaServerless.functions[name];
     assert.equal(Object.hasOwn(fn, 'role'), false, name);
@@ -143,6 +156,14 @@ const deletionRetry = lcaServerless.functions.accountDeletionRetry;
 assert.equal(deletionRetry.handler, 'lambda.accountDeletionRetryHandler');
 assert.equal(deletionRetry.timeout, 45);
 assert.deepEqual(deletionRetry.events, [{ schedule: 'rate(5 minutes)' }]);
+const deliveryReconciler = lcaServerless.functions.transcriptDeliveryReconciler;
+assert.equal(deliveryReconciler.handler, 'lambda.transcriptDeliveryReconcilerHandler');
+assert.deepEqual(deliveryReconciler.events, [{ schedule: 'rate(15 minutes)' }]);
+// Starts new issuer attempts only in its first 30s, so a 15s issuer timeout fits in 60s.
+const issuerRetry = lcaServerless.functions.transcriptIssuerRetry;
+assert.equal(issuerRetry.handler, 'lambda.transcriptIssuerRetryHandler');
+assert.equal(issuerRetry.timeout, 60);
+assert.deepEqual(issuerRetry.events, [{ schedule: 'rate(1 minute)' }]);
 const runtimeStatement = {
     Effect: 'Allow',
     Action: 'secretsmanager:GetSecretValue',
