@@ -14,7 +14,8 @@ vi.mock('@tanstack/react-query', () => ({
     useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }));
 vi.mock('../../../hooks/useTranscriptArrival', () => ({
-    isMatchingTranscript: vi.fn(),
+    assessTranscriptCandidate: vi.fn(),
+    noteUnconfirmedTranscript: vi.fn(),
     getTranscriptPendingReceivedKey: () => '',
 }));
 vi.mock('../../../hooks/transcriptClaim', () => ({ claimTranscriptOnce: vi.fn() }));

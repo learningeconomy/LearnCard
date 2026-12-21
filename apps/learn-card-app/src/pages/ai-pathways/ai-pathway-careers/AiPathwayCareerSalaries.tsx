@@ -13,8 +13,9 @@ import { buildWagePresentation } from './wage-presentation.helpers';
 export const AiPathwayCareerSalaries: React.FC<{
     occupation: OccupationDetailsResponse;
     compact?: boolean;
+    tooltipFooterRef?: React.RefObject<HTMLElement | null>;
 }> = memo(
-    ({ occupation, compact = false }) => {
+    ({ occupation, compact = false, tooltipFooterRef }) => {
         // Locale changes must still update the section title through the memo boundary.
         useLocale();
         const wages = occupation?.Wages;
@@ -43,6 +44,7 @@ export const AiPathwayCareerSalaries: React.FC<{
                                 <AiPathwayWagePercentileChart
                                     presentation={presentation}
                                     occupation={occupation.OnetTitle}
+                                    tooltipFooterRef={tooltipFooterRef}
                                 />
                             ) : undefined
                         }
@@ -53,6 +55,7 @@ export const AiPathwayCareerSalaries: React.FC<{
     },
     (previous, next) =>
         previous.compact === next.compact &&
+        previous.tooltipFooterRef === next.tooltipFooterRef &&
         previous.occupation.OnetCode === next.occupation.OnetCode &&
         previous.occupation.OnetTitle === next.occupation.OnetTitle &&
         // Background refetches can return equivalent wages in newly allocated objects.

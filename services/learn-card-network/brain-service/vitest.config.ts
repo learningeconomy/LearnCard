@@ -81,6 +81,8 @@ export default createVitestConfig(brainServicePreset, {
             'src/helpers/docker-graph-startup.helpers.test.ts',
             'src/routes/credential-refreshes.test.ts',
             'src/routes/credential-input-privacy.test.ts',
+            'src/helpers/credential-conformance.helpers.test.ts',
+            'src/routes/credentials-send-conformance.test.ts',
             'src/routes/act-as.test.ts',
             'src/routes/delegate-context.test.ts',
             'src/helpers/percentile.helpers.test.ts',
