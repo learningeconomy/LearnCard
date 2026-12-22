@@ -181,6 +181,24 @@ jobs:
                   ${{ matrix.settings.strip }} packages/plugins/didkit-plugin-node/${{ matrix.settings.node_file }}
               shell: bash
 
+            - name: Show DIDKit submodule pin
+              if: matrix.settings.target == 'x86_64-unknown-linux-gnu'
+              run: |
+                  git submodule status lib/didkit
+                  git -C lib/didkit rev-parse HEAD
+
+            # Runs the structured JWE decrypt-error suite against the addon built above. The
+            # strict guard fails the job if the addon is missing, so the suite cannot skip here.
+            - name: Test structured JWE decrypt errors against the built native addon
+              if: matrix.settings.target == 'x86_64-unknown-linux-gnu'
+              working-directory: packages/plugins/didkit-plugin-node
+              env:
+                  REQUIRE_DIDKIT_NATIVE: '1'
+              run: |
+                  ls -la index.linux-x64-gnu.node
+                  sha256sum index.linux-x64-gnu.node
+                  bunx vitest run test/jwe-rejection.test.ts --reporter=verbose
+
             - name: Upload artifacts
               uses: actions/upload-artifact@v7
               with:

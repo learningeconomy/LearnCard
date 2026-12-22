@@ -1,3 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 import { generateLearnCard } from '@learncard/core';
 import { getDidKitPlugin } from '../src/plugin';
@@ -22,12 +26,46 @@ type NativeAddon = {
 
 // Built native N-API addon (requires BUILD_DIDKIT_NAPI=1 build).
 // On JS-only CI runners without a compiled .node binary, skip cleanly rather than failing import.
+// With REQUIRE_DIDKIT_NATIVE=1 (set by the native prebuild CI job) a missing addon fails the
+// suite instead of skipping, so a green run proves the cases executed against the built addon.
+const requireNative = process.env.REQUIRE_DIDKIT_NATIVE === '1';
+const addonDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const localAddonFiles = fs
+    .readdirSync(addonDir)
+    .filter(f => f.startsWith('index.') && f.endsWith('.node'));
+
 let nativeAddon: NativeAddon | undefined;
+let nativeLoadError: unknown;
 try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     nativeAddon = require('../index.js') as NativeAddon;
-} catch {
+} catch (error) {
     nativeAddon = undefined;
+    nativeLoadError = error;
+}
+
+if (requireNative && (!nativeAddon || localAddonFiles.length === 0)) {
+    const loadMessage =
+        nativeLoadError instanceof Error
+            ? nativeLoadError.message
+            : String(nativeLoadError ?? 'none');
+    throw new Error(
+        'REQUIRE_DIDKIT_NATIVE=1 but no locally built .node addon loaded from ' +
+            addonDir +
+            ' (found: ' +
+            (localAddonFiles.join(', ') || 'none') +
+            '). Load error: ' +
+            loadMessage
+    );
+}
+
+if (nativeAddon) {
+    console.log(
+        '[jwe-rejection] native addon loaded from ' +
+            addonDir +
+            ': ' +
+            (localAddonFiles.join(', ') || '(platform package)')
+    );
 }
 const describeWithNative = nativeAddon ? describe : describe.skip;
 
