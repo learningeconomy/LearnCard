@@ -1,4 +1,4 @@
-import { getClient } from '@learncard/lca-api-client';
+import { getClient, getOpenClient } from '@learncard/lca-api-client';
 import { useMutation } from '@tanstack/react-query';
 import type { ContactMethodType } from '@learncard/types';
 import { useWallet, useToast, ToastTypeEnum } from 'learn-card-base';
@@ -295,21 +295,28 @@ export const useVerifyNetworkHandoffToken = () => {
     });
 };
 
-export const useClassLinkAuthorizeUrl = () => {
-    const { initWallet } = useWallet();
+/**
+ * Client for lca-api's open ClassLink sign-in routes. They need no account, so they skip the
+ * wallet and DID-Auth: building a throwaway wallet, fetching its profile, challenges and
+ * encryption key, and signing each request cost about 0.6 s per page before the real call.
+ */
+const getClassLinkOpenClient = () => {
+    const tenantId = networkStore.get.tenantId();
+    return getOpenClient(
+        networkStore.get.apiEndpoint(),
+        tenantId ? { 'X-Tenant-Id': tenantId } : undefined
+    );
+};
 
-    return useMutation<
+export const useClassLinkAuthorizeUrl = () =>
+    useMutation<
         { url: string },
         Error,
         { redirectUri: string; codeChallenge: string; state: string; nonce: string }
     >({
-        mutationFn: async args => {
-            // Errors propagate unwrapped so callers keep the tRPC `data.code`.
-            const wallet = await initWallet('aaa');
-            return wallet.invoke.classlinkGetAuthorizeUrl(args);
-        },
+        // Errors propagate unwrapped so callers keep the tRPC `data.code`.
+        mutationFn: args => getClassLinkOpenClient().classlink.getAuthorizeUrl.mutate(args),
     });
-};
 
 export const useClassLinkConnect = () => {
     const { initWallet } = useWallet();
@@ -327,18 +334,12 @@ export const useClassLinkConnect = () => {
     });
 };
 
-export const useClassLinkExchangeCode = () => {
-    const { initWallet } = useWallet();
-
-    return useMutation<
+export const useClassLinkExchangeCode = () =>
+    useMutation<
         { token: string; displayName?: string },
         Error,
         { code: string; codeVerifier: string; redirectUri: string; nonce: string }
     >({
-        mutationFn: async args => {
-            // Errors propagate unwrapped so callers keep the tRPC `data.code`.
-            const wallet = await initWallet('aaa');
-            return wallet.invoke.classlinkExchangeCode(args);
-        },
+        // Errors propagate unwrapped so callers keep the tRPC `data.code`.
+        mutationFn: args => getClassLinkOpenClient().classlink.exchangeCode.mutate(args),
     });
-};
