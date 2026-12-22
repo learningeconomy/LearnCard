@@ -62,7 +62,7 @@ docker run --rm --network none --user "$(id -u):$(id -g)" \
     -v "$SCHEMA_DIR/openapi.json:/schema/openapi.json:ro" \
     -v "$CLIENT_ROOT/templates/python:/templates:ro" -v "$STAGING:/output" \
     "$GENERATOR_IMAGE" generate -g python -i /schema/openapi.json \
-    -t /templates -o /output --skip-validate-spec
+    -t /templates -o /output --skip-validate-spec --additional-properties=packageVersion=2.0.0
 
 # Keep these operations ordered: dependency post-processing must see all the
 # generated metadata, and only then may nested GitHub metadata be discarded.
