@@ -193,7 +193,7 @@ jobs:
                   cleanup: ${{ runner.environment != 'github-hosted' }}
 
             - name: Expose GitHub Actions cache runtime
-              uses: crazy-max/ghaction-github-runtime@v3
+              uses: crazy-max/ghaction-github-runtime@v4
 
             - name: Setup Node
               uses: actions/setup-node@v7
@@ -309,7 +309,7 @@ jobs:
                   cleanup: ${{ runner.environment != 'github-hosted' }}
 
             - name: Expose GitHub Actions cache runtime
-              uses: crazy-max/ghaction-github-runtime@v3
+              uses: crazy-max/ghaction-github-runtime@v4
 
             - name: Setup Node
               uses: actions/setup-node@v7

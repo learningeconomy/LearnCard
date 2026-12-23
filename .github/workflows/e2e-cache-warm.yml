@@ -53,7 +53,7 @@ jobs:
                   cleanup: false
 
             - name: Expose GitHub Actions cache runtime
-              uses: crazy-max/ghaction-github-runtime@v3
+              uses: crazy-max/ghaction-github-runtime@v4
 
             # Cache-only outputs: nothing is loaded or pushed; each target imports
             # and re-exports its own scope exactly as the E2E jobs would.
