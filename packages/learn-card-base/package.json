@@ -28,7 +28,7 @@
         "@learncard/sss-key-manager": "workspace:*",
         "@learncard/types": "workspace:*",
         "@radix-ui/react-popover": "1.3.2",
-        "@radix-ui/react-slot": "1.5.1",
+        "@radix-ui/react-slot": "1.5.4",
         "@typeform/embed-react": "^5.0.0",
         "@udecode/zustood": "1.1.1",
         "@web3auth/base": "^9.7.0",
