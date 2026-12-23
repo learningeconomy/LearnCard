@@ -1,6 +1,6 @@
 # Resolve the complete runtime graph, verifying Maven Central checksums strictly.
 # No Maven/JDK build tooling is copied into the runtime image.
-FROM maven:3.10.0-eclipse-temurin-27@sha256:a83dca2f65c72ace081f55a63231adbd6d88741caa4fdc68f7d5c9e450d1070c AS jdbc
+FROM maven:3.10.2-eclipse-temurin-27@sha256:f290c21ed5f807f94c4d9cb4bfd7d73fa2be3b3905ee508130352935eea0e23f AS jdbc
 WORKDIR /jdbc
 COPY jdbc/pom.xml ./pom.xml
 RUN mvn --batch-mode --no-transfer-progress --strict-checksums \
@@ -9,7 +9,7 @@ RUN mvn --batch-mode --no-transfer-progress --strict-checksums \
 
 # start --optimized rejects changes to build-time options at runtime: bake them here.
 # In 26.7.4 HTTP_RELATIVE_PATH is build-time; CACHE and CACHE_STACK are runtime.
-FROM quay.io/keycloak/keycloak:26.8.2-4 AS builder
+FROM quay.io/keycloak/keycloak:26.8.4-2 AS builder
 COPY --from=jdbc --chown=keycloak:keycloak /jdbc/providers/ /opt/keycloak/providers/
 
 # Apple Identity Provider for Keycloak (https://github.com/klausbetz/apple-identity-provider-keycloak)
@@ -30,7 +30,7 @@ ENV KC_DB=postgres \
     KC_HTTP_RELATIVE_PATH=/
 RUN /opt/keycloak/bin/kc.sh build
 
-FROM quay.io/keycloak/keycloak:26.8.2-4
+FROM quay.io/keycloak/keycloak:26.8.4-2
 COPY --from=builder /opt/keycloak/ /opt/keycloak/
 ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]
 CMD ["start", "--optimized"]
