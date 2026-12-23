@@ -3,7 +3,7 @@
 # both architecture-independent, so it runs on the builder's native platform.
 # Building it under QEMU for linux/arm64 made apt + `bun install` take ~4 min.
 # The arm64 runtime stage below still smoke-tests the bundle on the target arch.
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.5 AS build
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0 AS build
 
 ENV NODE_ENV=production \
     SKIP_DIDKIT_NAPI=1
@@ -32,7 +32,7 @@ RUN bun build services/learn-card-network/ai-agent/scripts/runtime-did-auth-smok
 # recipe until signed ARM64 packages are published; keep build tools out of
 # the runtime. The pinned archive hash also protects its APKBUILD and patches.
 # Archive: https://gitlab.alpinelinux.org/alpine/aports/-/archive/6886ccb041fe43c9cf0f1a76ad3d9a1f2a24785c/aports-6886ccb041fe43c9cf0f1a76ad3d9a1f2a24785c.tar.gz?path=main%2Fbusybox
-FROM oven/bun:1.4.5-alpine AS busybox-build
+FROM oven/bun:1.5.0-alpine AS busybox-build
 COPY services/learn-card-network/ai-agent/vendor/aports-busybox-6886ccb041fe43c9cf0f1a76ad3d9a1f2a24785c.tar.gz /tmp/aports.tar.gz
 RUN apk add --no-cache alpine-sdk sudo && \
     adduser -D builder && addgroup builder abuild && \
@@ -46,7 +46,7 @@ WORKDIR /home/builder/busybox
 RUN abuild-keygen -a -n && sudo cp /home/builder/.abuild/*.pub /etc/apk/keys/ && abuild -r
 RUN mkdir /home/builder/public-keys && cp /etc/apk/keys/* /home/builder/public-keys/
 
-FROM oven/bun:1.4.5-alpine
+FROM oven/bun:1.5.0-alpine
 
 RUN --mount=from=busybox-build,source=/home/builder/public-keys,target=/tmp/apk-keys,ro \
     --mount=from=busybox-build,source=/home/builder/packages/builder,target=/tmp/busybox-packages,ro \
