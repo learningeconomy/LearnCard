@@ -23,10 +23,10 @@
         "@learncard/holder-continuity": "workspace:*",
         "@learncard/lca-api-plugin": "workspace:*",
         "@learncard/types": "workspace:*",
-        "@xapi/xapi": "^3.0.0",
+        "@xapi/xapi": "^3.0.4",
         "hex-lite": "^1.5.0",
         "ioredis": "^5.2.2",
-        "mongodb": "^7.10.0",
+        "mongodb": "^7.10.1",
         "neo4j-driver": "^5.18.0",
         "pg": "^8.23.1"
     },
