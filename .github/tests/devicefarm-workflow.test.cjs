@@ -29,9 +29,29 @@ const workflow = JSON.parse(
     )
 );
 
+test('CapGo preflight reads deployment metadata without starting native jobs or using credentials', () => {
+    assert.deepEqual((workflow.on ?? workflow.true).workflow_run, {
+        workflows: ['CapGo Staging Deploy'],
+        types: ['completed'],
+    });
+    const job = workflow.jobs['capgo-preflight'];
+    assert.deepEqual(job.permissions, { contents: 'read', actions: 'read' });
+    assert.equal(job.environment, undefined);
+    assert.match(job.steps[1].with.script, /resolveCapgoSmokeTrigger/);
+    assert.match(job.steps[1].with.script, /device check not yet implemented/);
+    assert.deepEqual(job.outputs, {
+        eligible: '${{ steps.target.outputs.eligible }}',
+        source_sha: '${{ steps.target.outputs.source_sha }}',
+        deploy_run_id: '${{ steps.target.outputs.deploy_run_id }}',
+        channel: '${{ steps.target.outputs.channel }}',
+        bundle_version: '${{ steps.target.outputs.bundle_version }}',
+    });
+    assert.match(workflow.jobs['resolve-target'].if, /github.event_name != 'workflow_run'/);
+});
+
 test('only main workflow code authorizes a target, without signing or OIDC permissions', () => {
     const resolver = workflow.jobs['resolve-target'];
-    assert.equal(resolver.if, "github.ref == 'refs/heads/main'");
+    assert.equal(resolver.if, "github.ref == 'refs/heads/main' && github.event_name != 'workflow_run'");
     assert.equal(resolver.environment, undefined);
     assert.deepEqual(resolver.permissions, { contents: 'read', 'pull-requests': 'read' });
     const checkout = resolver.steps.find(step => step.uses?.startsWith('actions/checkout@'));
@@ -577,7 +597,7 @@ test('Slack reports scheduled and manual outcomes on main when delivery is confi
     assert.deepEqual(job.needs, ['android', 'ios', 'report']);
     assert.equal(
         job.if,
-        "always() && !cancelled() && github.ref == 'refs/heads/main' && vars.DEVICEFARM_SMOKE_SLACK_CHANNEL_ID != ''"
+        "always() && !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' && vars.DEVICEFARM_SMOKE_SLACK_CHANNEL_ID != ''"
     );
 });
 
