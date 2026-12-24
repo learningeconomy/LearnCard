@@ -27,12 +27,13 @@ export const getInAppMessageEntryPath = (pathname: string): string => {
     return rawPath === pathname || decodeURI(rawPath) === pathname ? rawPath : pathname;
 };
 
-export const resumeAuthRedirect = (navigate: NavigateFunction, path: string): void => {
-    if (isSafeInAppMessageAuthRedirect(path)) {
-        // The message ID stays percent-encoded: React Router 8 writes the path as given.
-        void navigate(path, { replace: true });
-        return;
-    }
-
-    void navigate(path);
+/**
+ * Go to the destination a signed-out visit was sent to login from. A message link replaces the
+ * login entry so Back doesn't reopen it; only its pathname decides that, and its query string and
+ * fragment (e.g. `?from=email`) go along with it.
+ */
+export const resumeAuthRedirect = (navigate: NavigateFunction, destination: string): void => {
+    const pathname = destination.split(/[?#]/, 1)[0] ?? destination;
+    // The message ID stays percent-encoded: React Router 8 writes the path as given.
+    void navigate(destination, { replace: isSafeInAppMessageAuthRedirect(pathname) });
 };

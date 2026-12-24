@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 
 import { useModal, ModalTypes, useGetProfile, useIsLoggedIn } from 'learn-card-base';
 import { calculateAge } from 'learn-card-base/helpers/dateHelpers';
+import { walletStore } from 'learn-card-base/stores/walletStore';
 
 import EUParentalConsentModalContent from 'apps/learn-card-app/src/components/onboarding/onboardingNetworkForm/components/EUParentalConsentModalContent';
 import { requiresEUParentalConsent } from 'apps/learn-card-app/src/components/onboarding/onboardingNetworkForm/helpers/gdpr';
@@ -9,17 +10,23 @@ import { requiresEUParentalConsent } from 'apps/learn-card-app/src/components/on
 export const useEUParentalConsentModal = (onDismiss?: () => void) => {
     const { data: cachedProfile, isLoading: cachedLoading, isError: cachedError } = useGetProfile();
     const profileId = cachedProfile?.profileId;
+    // The fresh read by profile ID calls initWallet(). The own profile can come from the persisted
+    // cache while the account is still restoring, so wait for the restored wallet before reading.
+    const walletReady = Boolean(walletStore.use.wallet());
+    const freshEnabled = Boolean(profileId) && walletReady;
     const {
         data: freshProfile,
         isLoading: freshLoading,
         isError: freshError,
         refetch: refetchFresh,
-    } = useGetProfile(profileId, Boolean(profileId));
+    } = useGetProfile(profileId, freshEnabled);
 
     const profile = freshProfile ?? cachedProfile;
     // Treat an errored profile fetch as "still resolving" so a transient failure
     // can't be read as a settled state and surface the consent modal prematurely.
-    const isLoading = cachedLoading || freshLoading || cachedError || freshError;
+    // Until the wallet is back, the cached profile alone doesn't settle it either.
+    const isLoading =
+        cachedLoading || freshLoading || cachedError || freshError || (!!profileId && !walletReady);
 
     const isLoggedIn = useIsLoggedIn();
 
@@ -29,8 +36,8 @@ export const useEUParentalConsentModal = (onDismiss?: () => void) => {
     });
 
     useEffect(() => {
-        if (profileId) refetchFresh();
-    }, [profileId]);
+        if (freshEnabled) refetchFresh();
+    }, [profileId, freshEnabled]);
 
     const presentEUParentalConsentModal = () => {
         newModal(

@@ -8,6 +8,7 @@ import { createHash, randomBytes } from 'crypto';
 import ClaimBoost from './ClaimBoost';
 
 const mocks = vi.hoisted(() => ({
+    authSettled: true,
     did: 'did:key:learner',
     isLoggedIn: true,
     challenge: 'challenge',
@@ -39,6 +40,7 @@ vi.mock('react-router', async () => {
         useNavigate: () => navigateFromHistory({ push: mocks.push, replace: mocks.replace }),
     };
 });
+vi.mock('../../providers/useAuthSettled', () => ({ useAuthSettled: () => mocks.authSettled }));
 vi.mock('@capacitor/core', () => ({
     Capacitor: { isNativePlatform: () => false },
 }));
@@ -229,8 +231,27 @@ vi.mock('../../components/accessibility/AccessibleCredentialCard', () => ({
     default: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock('learn-card-base/components/vcmodal/VCDisplayCardWrapper2', () => ({
-    default: () => <div>Credential preview</div>,
+    default: (props: {
+        handleClaim?: () => void;
+        claimDisabled?: boolean;
+        deferWalletQueries?: boolean;
+    }) => {
+        cardProps.current = props;
+        return (
+            <div>
+                Credential preview
+                <button type="button" onClick={props.handleClaim} disabled={props.claimDisabled}>
+                    Join on card
+                </button>
+            </div>
+        );
+    },
 }));
+const cardProps: {
+    current: { handleClaim?: () => void; claimDisabled?: boolean; deferWalletQueries?: boolean };
+} = {
+    current: {},
+};
 vi.mock('../../components/render-method/RenderMethodDisplay', () => ({ default: () => null }));
 vi.mock(
     'learn-card-base/components/boost/claimBoostLoggedOutPrompt/ClaimBoostLoggedOutPrompt',
@@ -285,6 +306,7 @@ describe('ClaimBoost recovery', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.authSettled = true;
         mocks.did = 'did:key:learner';
         mocks.isLoggedIn = true;
         mocks.challenge = 'challenge';
@@ -326,6 +348,62 @@ describe('ClaimBoost recovery', () => {
             },
         });
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 200, json: async () => boost }));
+    });
+
+    it('shows the boost before sign-in settles but holds claiming and verifying until it does', async () => {
+        mocks.authSettled = false;
+        await renderClaim();
+
+        expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled();
+        expect(mocks.initWallet).not.toHaveBeenCalled();
+        expect(mocks.verifyCredential).not.toHaveBeenCalled();
+        // The card's own wallet lookups (VCDisplayCardWrapper2.deferWallet.test) wait too.
+        expect(cardProps.current.deferWalletQueries).toBe(true);
+    });
+
+    it("disables the card's Join like the footer and ignores its handler while restoring", async () => {
+        mocks.authSettled = false;
+        await renderClaim();
+
+        expect(screen.getByRole('button', { name: 'Join on card' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled();
+
+        // A click that reaches the shared handler anyway (stale render, keyboard) does nothing.
+        await act(async () => {
+            await cardProps.current.handleClaim?.();
+        });
+        expect(mocks.requestDuplicateResolution).not.toHaveBeenCalled();
+        expect(mocks.initWallet).not.toHaveBeenCalled();
+    });
+
+    it('holds a Recognition link while sign-in settles, then resolves it with the wallet', async () => {
+        mocks.challenge = 'recognition-v1.private-claim';
+        mocks.authSettled = false;
+        mocks.isLoggedIn = false;
+        const queryClient = new QueryClient();
+        const page = () => (
+            <QueryClientProvider client={queryClient}>
+                <ClaimBoost />
+            </QueryClientProvider>
+        );
+        const { rerender } = render(page());
+
+        // Neither the sign-in prompt nor "Not found": we don't know yet who is here.
+        expect(screen.getAllByText(/^Loading/).length).toBeGreaterThan(0);
+        expect(screen.queryByText('Please log in to continue.')).toBeNull();
+        expect(screen.queryAllByText('Not found')).toHaveLength(0);
+        expect(mocks.initWallet).not.toHaveBeenCalled();
+
+        // A cached session restores: still no wallet start until sign-in settles.
+        mocks.isLoggedIn = true;
+        rerender(page());
+        expect(mocks.initWallet).not.toHaveBeenCalled();
+        expect(mocks.storageResolve).not.toHaveBeenCalled();
+
+        mocks.authSettled = true;
+        rerender(page());
+        await screen.findByText('Credential preview');
+        expect(mocks.storageResolve).toHaveBeenCalledOnce();
     });
 
     it('opens sign-in for a private Recognition link and loads the preview with wallet auth', async () => {

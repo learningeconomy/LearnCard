@@ -74,6 +74,7 @@ const mockFns = {
     useGetCurrentLCNUser: vi.fn(),
     getAvailableProfiles: vi.fn(),
     switchedDid: undefined as string | undefined,
+    walletReady: true,
     initWallet: vi.fn(),
     presentToast: vi.fn(),
 };
@@ -191,7 +192,7 @@ vi.mock('learn-card-base/stores/walletStore', () => ({
     __esModule: true,
     walletStore: {
         get: {
-            wallet: () => null,
+            wallet: () => (mockFns.walletReady ? {} : null),
             isMigrating: () => false,
             syncState: () => ({ status: 0, text: null }),
         },
@@ -202,7 +203,7 @@ vi.mock('learn-card-base/stores/walletStore', () => ({
             setIsSyncing: vi.fn(),
         },
         use: {
-            wallet: () => null,
+            wallet: () => (mockFns.walletReady ? {} : null),
             isMigrating: () => false,
             syncState: () => ({ status: 0, text: null }),
         },
@@ -235,6 +236,9 @@ vi.mock('../../providers/AuthCoordinatorProvider', () => ({
         state: { status: 'idle' },
     }),
 }));
+
+const authGate = vi.hoisted(() => ({ settled: true }));
+vi.mock('../../providers/useAuthSettled', () => ({ useAuthSettled: () => authGate.settled }));
 
 vi.mock('../../config/bootstrapTenantConfig', () => ({
     getLoginRedirectUrl: () => 'https://example.com/login',
@@ -281,8 +285,10 @@ describe('ExternalConsentFlowDoor', () => {
         });
     beforeEach(() => {
         vi.clearAllMocks();
+        authGate.settled = true;
         queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         mockFns.switchedDid = undefined;
+        mockFns.walletReady = true;
         mockFns.getAvailableProfiles.mockResolvedValue({ records: [], hasMore: false });
         mockFns.initWallet.mockResolvedValue({
             invoke: { getAvailableProfiles: mockFns.getAvailableProfiles },
@@ -318,6 +324,25 @@ describe('ExternalConsentFlowDoor', () => {
     });
 
     afterEach(() => queryClient.clear());
+
+    it('shows the contract but holds the actions until sign-in settles', () => {
+        authGate.settled = false;
+        mockFns.useCurrentUser.mockReturnValue(null);
+
+        const { rerender } = renderDoor();
+
+        expect(screen.getByRole('heading', { name: 'Test Contract' })).toBeTruthy();
+        expect(screen.getByRole('status')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: /Sign up/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Continue/ })).toBeNull();
+
+        authGate.settled = true;
+        mockFns.useCurrentUser.mockReturnValue({ name: 'Test User', uid: 'test-uid' });
+        rerender(<ExternalConsentFlowDoor />);
+
+        expect(screen.getByRole('button', { name: /Continue/ })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: /Sign up/ })).toBeNull();
+    });
     it('shows the selected organization identity after wallet restoration', () => {
         mockFns.useCurrentUser.mockReturnValue({ name: '', profileImage: '', uid: 'test-uid' });
         mockFns.useGetCurrentLCNUser.mockReturnValue({
@@ -417,6 +442,55 @@ describe('ExternalConsentFlowDoor', () => {
             );
         }
     );
+
+    it('waits for the restored wallet before looking up a managed profile’s family identity', async () => {
+        // Cold load: the page renders before sign-in settles, with a persisted switched profile
+        // whose cached network profile has no name or image.
+        mockFns.walletReady = false;
+        authGate.settled = false;
+        mockFns.switchedDid = 'did:web:localhost%3A4000:users:child-id';
+        mockFns.useCurrentUser.mockReturnValue({
+            name: 'Parent',
+            profileImage: '',
+            uid: 'parent-auth',
+        });
+        mockFns.useGetCurrentLCNUser.mockReturnValue({
+            currentLCNUser: { profileId: 'child-id', displayName: '', image: '' },
+            currentLCNUserLoading: false,
+        });
+        // Key restoration outlasts the lookup: starting the parent wallet now fails.
+        mockFns.initWallet.mockRejectedValue(new Error('Private key not restored'));
+        mockFns.getAvailableProfiles.mockResolvedValue({
+            records: [
+                {
+                    profile: { profileId: 'child-id', did: mockFns.switchedDid },
+                    manager: { displayName: 'Lil Demo', image: 'https://example.com/child.png' },
+                },
+            ],
+            hasMore: false,
+        });
+
+        const { rerender } = renderDoor();
+
+        // Public contract content renders while the wallet restores.
+        expect(screen.getByRole('heading', { name: 'Test Contract' })).toBeTruthy();
+        await new Promise(resolve => setTimeout(resolve, 50));
+        expect(mockFns.initWallet).not.toHaveBeenCalled();
+
+        // The wallet is restored: the lookup runs now and the managed identity appears.
+        mockFns.initWallet.mockResolvedValue({
+            invoke: { getAvailableProfiles: mockFns.getAvailableProfiles },
+        });
+        mockFns.walletReady = true;
+        authGate.settled = true;
+        rerender(<ExternalConsentFlowDoor />);
+
+        await screen.findByRole('button', { name: 'Continue as Lil Demo' });
+        expect(mockFns.initWallet).toHaveBeenCalledWith(undefined, true);
+        expect(screen.getByRole('img', { name: 'Lil Demo' }).getAttribute('src')).toBe(
+            'https://example.com/child.png'
+        );
+    });
 
     it('waits for the child’s identity instead of allowing consent as an opaque account ID', () => {
         mockFns.switchedDid = 'did:web:localhost%3A4000:users:child-id';

@@ -47,7 +47,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { publishWalletEvent } from '../pathways/events/walletEventBus';
 import { CATEGORY_TO_ROUTE } from '../../helpers/categoryRoutes';
-import { ROUTE_PRELOAD, warmRoute } from '../../AppRoutes';
+import { ROUTE_PRELOAD, warmRoute } from '../../routing/routePreload';
 
 import ExchangePresentationRequest from './ExchangePresentationRequest';
 import ExchangeRedirect from './ExchangeRedirect';

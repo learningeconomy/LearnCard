@@ -7,11 +7,11 @@ import { useLocation, useNavigate } from 'react-router';
 import queryString from 'query-string';
 
 import { AppSplitPane } from 'learn-card-base/ui/app-shell/AppSplitPane';
-import SideMenu from './components/sidemenu/SideMenu';
+import AppSideMenu from './components/sidemenu/AppSideMenu';
 import NewMyData from './components/new-my-data/NewMyData';
 import ViewSharedBoost from './components/creds-bundle/ViewSharedBoost';
 import MobileNavBar from './components/mobile-nav-bar/MobileNavBar';
-import { preloadRoutes } from './components/mobile-nav-bar/RoutesOutlet';
+import { prefetchRoutes, warmRoute } from './routing/routePreload';
 import { afterFirstScreen } from 'learn-card-base/helpers/firstScreen';
 import { ClassLinkRouteGate } from './pages/auth/ClassLinkHandoff';
 import { ClassLinkAwareModals } from './pages/auth/ClassLinkAwareModals';
@@ -50,6 +50,8 @@ import {
     redirectStore,
 } from 'learn-card-base';
 import { useAppAuth } from './providers/AuthCoordinatorProvider';
+import { isAuthSettled } from './providers/useAuthSettled';
+import { rendersBeforeAuth } from './routing/authGate';
 import { useRecoverySetupAutoOpen } from './components/recovery/useRecoverySetupAutoOpen';
 import { useAuthStatus } from 'learn-card-base';
 import { OfflineBootGate } from './components/network-listener/OfflineBootGate';
@@ -151,6 +153,7 @@ const AppRouter: React.FC = () => {
         !walletReady &&
         (authStatus.tag === 'unauthenticated' || authStatus.tag === 'resolving');
 
+    const authSettled = isAuthSettled(coordinatorState.status, walletReady);
     // Captured once: boot landing destination doesn't follow in-app navigations.
     const initialPathRef = useRef(window.location.pathname);
 
@@ -181,15 +184,10 @@ const AppRouter: React.FC = () => {
         };
     }, [walletReady, landsOnDashboard]);
 
+    // Share viewers and the public pages in rendersBeforeAuth don't depend on who is signed in
+    // (or wait for useAuthSettled where they do), so they skip the gate.
     const authBlockingLoader =
-        !isShareViewer &&
-        !(
-            walletReady ||
-            coordinatorState.status === 'idle' ||
-            coordinatorState.status === 'needs_setup' ||
-            coordinatorState.status === 'needs_recovery' ||
-            coordinatorState.status === 'error'
-        );
+        !isShareViewer && !rendersBeforeAuth(location.pathname) && !authSettled;
     const dashboardBlockingLoader =
         Boolean(walletReady) && landsOnDashboard && !dashboardImportReady;
     const initLoading = authBlockingLoader || dashboardBlockingLoader;
@@ -205,16 +203,10 @@ const AppRouter: React.FC = () => {
     // smooth fade from native splash → final screen, not a stack of JS loaders.
     useEffect(() => {
         if (!Capacitor.isNativePlatform()) return;
-        const ready =
-            walletReady ||
-            coordinatorState.status === 'idle' ||
-            coordinatorState.status === 'needs_setup' ||
-            coordinatorState.status === 'needs_recovery' ||
-            coordinatorState.status === 'error';
-        if (ready) {
+        if (authSettled) {
             SplashScreen.hide({ fadeOutDuration: 200 }).catch(() => undefined);
         }
-    }, [walletReady, coordinatorState.status]);
+    }, [authSettled]);
 
     // Safety net: never let the native splash stay up longer than 8s even if
     // auth initialization hangs. After this, the user sees whatever the app
@@ -523,10 +515,7 @@ const AppRouter: React.FC = () => {
         afterFirstScreen()
             .then(() => {
                 if (cancelled) return;
-                // Lazy-import to avoid a circular import on the Routes module graph.
-                return import('./AppRoutes').then(m =>
-                    m.prefetchRoutes({ aiEnabled: isAiEnabled })
-                );
+                prefetchRoutes({ aiEnabled: isAiEnabled });
             })
             .catch(() => undefined);
         return () => {
@@ -551,17 +540,11 @@ const AppRouter: React.FC = () => {
     // routes: the default landing pages plus wherever the URL already points.
     useEffect(() => {
         observeDashboardLongTasks();
-        // Lets the shell mount Routes without suspending once the wallet is ready.
-        preloadRoutes().catch(() => undefined);
-        import('./AppRoutes')
-            .then(m => {
-                // Speculative warm is fetch-only (LC-2437). Dashboard import() waits
-                // until auth + destination are confirmed (see dashboard boot prime effect).
-                m.warmRoute('/dashboard');
-                m.warmRoute('/wallet');
-                m.warmRoute(initialPathRef.current);
-            })
-            .catch(() => undefined);
+        // Speculative warm is fetch-only (LC-2437). Dashboard import() waits
+        // until auth + destination are confirmed (see dashboard boot prime effect).
+        warmRoute('/dashboard');
+        warmRoute('/wallet');
+        warmRoute(initialPathRef.current);
     }, []);
 
     const showScanner = QRCodeScannerStore.useTracked.showScanner();
@@ -712,9 +695,10 @@ const AppRouter: React.FC = () => {
                                         }
                                     >
                                         <GenericErrorBoundary>
-                                            {isLoggedIn && !hideSideMenu && (
-                                                <SideMenu branding={BrandingEnum.learncard} />
-                                            )}
+                                            <AppSideMenu
+                                                hidden={hideSideMenu}
+                                                branding={BrandingEnum.learncard}
+                                            />
                                             <div id="main" tabIndex={-1} className="w-full">
                                                 <MobileNavBar />
                                             </div>
