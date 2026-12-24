@@ -116,6 +116,35 @@ describe('wallet promise caches', () => {
         expect(mocks.initLearnCard.mock.calls[1]![0].trustedBoostRegistry).toBeUndefined();
     });
 
+    it('builds the account wallet without custom hashing and a did:web wallet with it', async () => {
+        const accountWallet = createWallet();
+        const profileWallet = createWallet();
+        mocks.initLearnCard
+            .mockResolvedValueOnce(accountWallet)
+            .mockResolvedValueOnce(profileWallet);
+
+        await getBespokeLearnCard('seed');
+        await getBespokeLearnCard('seed', 'did:web:network.example.com:users:child');
+
+        // useCustomHash is Boolean(didWeb): the account wallet hashes with its own seed (so its
+        // hash never waits on LCA API), and only a switched did:web profile hashes with the LCA
+        // key. Nothing is cached on the device, so the plugin gets no options either.
+        expect(mocks.getLCAPlugin).toHaveBeenNthCalledWith(
+            1,
+            accountWallet,
+            'https://api.example.com',
+            false,
+            undefined
+        );
+        expect(mocks.getLCAPlugin).toHaveBeenNthCalledWith(
+            2,
+            profileWallet,
+            'https://api.example.com',
+            true,
+            undefined
+        );
+    });
+
     it('keeps signing and offline wallets independent of local network trust', async () => {
         const network = 'http://localhost:4000/trpc';
         mocks.networkUrl.mockReturnValue(network);
