@@ -36,6 +36,10 @@ export const learnCloudServiceEnvironmentShape = {
     SHARE_CONTENT_SERVICE_DIDS: optionalEnvironmentString,
     SHARE_CONTENT_VERIFICATION_METHODS: optionalEnvironmentString,
     SHARE_CONTENT_NAMESPACE_BINDINGS: optionalEnvironmentString,
+    /** Phase B/C PQC X-Wing rollout flags (default false; see PR2 rollout plan). */
+    PQC_PUBLISH_XWING_KEYS: optionalEnvironmentBoolean.default(false),
+    PQC_WRITE_XWING: optionalEnvironmentBoolean.default(false),
+    PQC_LAZY_REENCRYPT_XWING: optionalEnvironmentBoolean.default(false),
 } satisfies z.ZodRawShape;
 
 export const learnCloudServiceEnvironmentSchema = z
@@ -116,5 +120,15 @@ export const parseLearnCloudServiceEnvironment = (
         }
     );
 };
+
+/** Live readers for PQC X-Wing rollout flags (so flips and tests take effect without restart). */
+export const isPqcPublishXWingKeysEnabled = (): boolean =>
+    optionalEnvironmentBoolean.parse(process.env.PQC_PUBLISH_XWING_KEYS) ?? false;
+
+export const isPqcWriteXWingEnabled = (): boolean =>
+    optionalEnvironmentBoolean.parse(process.env.PQC_WRITE_XWING) ?? false;
+
+export const isPqcLazyReencryptXWingEnabled = (): boolean =>
+    optionalEnvironmentBoolean.parse(process.env.PQC_LAZY_REENCRYPT_XWING) ?? false;
 
 export const environment = parseLearnCloudServiceEnvironment(process.env);

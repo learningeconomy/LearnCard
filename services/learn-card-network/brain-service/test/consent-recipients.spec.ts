@@ -737,11 +737,17 @@ describe('contract data recipients', () => {
         ]);
         expect(await owner.learnCard.invoke.decryptDagJwe(shared)).toEqual(payload);
         expect(await recipient.learnCard.invoke.decryptDagJwe(shared)).toEqual(payload);
-        await expect(outsider.learnCard.invoke.decryptDagJwe(shared)).resolves.toBe('');
+        await expect(outsider.learnCard.invoke.decryptDagJwe(shared)).rejects.toMatchObject({
+            name: 'JweDecryptError',
+            code: 'JWE_NO_MATCHING_RECIPIENT',
+        });
         const afterRemoval = await learner.learnCard.invoke.createDagJwe(payload, [
             owner.learnCard.id.did(),
         ]);
         expect(await owner.learnCard.invoke.decryptDagJwe(afterRemoval)).toEqual(payload);
-        await expect(recipient.learnCard.invoke.decryptDagJwe(afterRemoval)).resolves.toBe('');
+        await expect(recipient.learnCard.invoke.decryptDagJwe(afterRemoval)).rejects.toMatchObject({
+            name: 'JweDecryptError',
+            code: 'JWE_NO_MATCHING_RECIPIENT',
+        });
     });
 });

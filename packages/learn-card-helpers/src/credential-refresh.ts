@@ -115,20 +115,57 @@ export const canonicalizeCredentialContent = <T>(value: T): T => {
 export const canonicalizeCredentialJson = (value: unknown): string =>
     JSON.stringify(canonicalizeCredentialContent(value));
 
-/** Structural recipient check only; decryption and credential verification remain mandatory. */
-export const assertExactJweRecipients = (jwe: JWE, recipientKeyIds: string[]): void => {
-    const expected = new Set(recipientKeyIds);
+export type RecipientKeyIdSlot = string | readonly string[];
+
+/**
+ * Structural recipient check only; decryption and credential verification remain mandatory.
+ * Each slot may be a single expected `kid` or a list of mutually-exclusive acceptable `kid`s
+ * for one recipient DID (e.g. `[xwingKid, legacyX25519Kid]` during X-Wing rollout), requiring
+ * exactly one match per slot with no duplicates or unrecognised recipients.
+ */
+export const assertExactJweRecipients = (
+    jwe: JWE,
+    recipientKeyIds: readonly RecipientKeyIdSlot[]
+): void => {
+    const slots = recipientKeyIds.map(slot => (typeof slot === 'string' ? [slot] : [...slot]));
     const recipients = jwe.recipients ?? [];
     const actual = recipients.map(recipient => recipient.header.kid);
+
     if (
-        expected.size === 0 ||
-        expected.size !== recipientKeyIds.length ||
-        actual.length !== expected.size ||
+        slots.length === 0 ||
+        slots.some(slot => slot.length === 0 || new Set(slot).size !== slot.length) ||
+        actual.length !== slots.length ||
         new Set(actual).size !== actual.length ||
-        actual.some(kid => !kid || !expected.has(kid))
+        actual.some(kid => !kid)
     ) {
         throw new Error('ENCRYPTION_RECIPIENTS_MISMATCH');
     }
+
+    const kidToSlot = new Map<string, number>();
+
+    for (let i = 0; i < slots.length; i += 1) {
+        for (const candidate of slots[i]!) {
+            if (!candidate || kidToSlot.has(candidate)) {
+                throw new Error('ENCRYPTION_RECIPIENTS_MISMATCH');
+            }
+
+            kidToSlot.set(candidate, i);
+        }
+    }
+
+    const matchedSlots = new Set<number>();
+
+    for (const kid of actual) {
+        const slotIndex = kidToSlot.get(kid!);
+
+        if (slotIndex === undefined || matchedSlots.has(slotIndex)) {
+            throw new Error('ENCRYPTION_RECIPIENTS_MISMATCH');
+        }
+
+        matchedSlots.add(slotIndex);
+    }
+
+    if (matchedSlots.size !== slots.length) throw new Error('ENCRYPTION_RECIPIENTS_MISMATCH');
 };
 
 /** Compares exact public bindings while ignoring JSON object-key order, never array order. */

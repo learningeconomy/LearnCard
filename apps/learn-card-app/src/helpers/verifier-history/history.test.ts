@@ -533,10 +533,16 @@ describe('real DIDKit encryption at the Cloud boundary', () => {
                 expect(JSON.stringify(serverView)).not.toContain(canary);
             await expect(
                 methods.decryptDagJwe({} as never, serverView.encryptedRecord, [serverKey])
-            ).resolves.toBe('');
+            ).rejects.toMatchObject({
+                name: 'JweDecryptError',
+                code: 'JWE_NO_MATCHING_RECIPIENT',
+            });
             await expect(
                 methods.decryptDagJwe({} as never, document.payload as JWE, [otherKey])
-            ).resolves.toBe('');
+            ).rejects.toMatchObject({
+                name: 'JweDecryptError',
+                code: 'JWE_NO_MATCHING_RECIPIENT',
+            });
         }
         expect((await loadVerifierHistory(context)).receipts[0].label).toBe('VERIFIER_CANARY');
         expect(Object.keys(wallet.invoke).sort()).toEqual(

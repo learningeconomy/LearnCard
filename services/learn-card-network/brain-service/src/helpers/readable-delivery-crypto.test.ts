@@ -307,6 +307,9 @@ describe('readable delivery real crypto path', () => {
             ).dates
         ).toBe('invalid');
         const wrongKey = wallet.invoke.generateEd25519KeyFromBytes(randomBytes(32));
-        expect(await wallet.invoke.decryptDagJwe(ciphertext, [wrongKey])).toBeFalsy();
+        await expect(wallet.invoke.decryptDagJwe(ciphertext, [wrongKey])).rejects.toMatchObject({
+            name: 'JweDecryptError',
+            code: 'JWE_NO_MATCHING_RECIPIENT',
+        });
     });
 });

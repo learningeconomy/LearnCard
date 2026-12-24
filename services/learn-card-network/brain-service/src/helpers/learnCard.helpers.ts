@@ -23,7 +23,7 @@ import type { LearnCardPlugin } from '@learncard/learn-card-plugin';
 import { getDidWebPlugin } from '@learncard/did-web-plugin';
 import type { DidWebPlugin } from '@learncard/did-web-plugin';
 import { DynamicLoaderPlugin } from '@learncard/dynamic-loader-plugin';
-import type { JWE } from '@learncard/types';
+import { XWING_JWK_CRV, type DidDocument, type JWE } from '@learncard/types';
 
 // The DIDKit WASM is copied next to the compiled handler at build time (see
 // esbuildPlugins.cjs). The Lambda bundle's node_modules layout doesn't match what
@@ -237,21 +237,84 @@ export const createDagJweForRecipients = async <T>(
  * publish the expected holder-mode encryption recipient set (LC-2345) without ever
  * performing the encryption itself.
  */
+const classifyKeyAgreementIds = (doc: DidDocument): { xwingIds: string[]; legacyIds: string[] } => {
+    const agreements = doc.keyAgreement ?? [];
+    const resolveId = (id: string): string => (id.startsWith('#') ? `${doc.id}${id}` : id);
+
+    const resolveMethod = (agreement: (typeof agreements)[number]) => {
+        if (typeof agreement !== 'string') return agreement;
+
+        const targetId = resolveId(agreement);
+
+        return (doc.verificationMethod ?? []).find(
+            vm => typeof vm !== 'string' && resolveId(vm.id) === targetId
+        );
+    };
+
+    const xwingIds: string[] = [];
+    const legacyIds: string[] = [];
+
+    for (const agreement of agreements) {
+        const rawId = typeof agreement === 'string' ? agreement : agreement.id;
+        const resolvedId = resolveId(rawId);
+        const method = resolveMethod(agreement);
+
+        if (
+            method &&
+            typeof method !== 'string' &&
+            method.publicKeyJwk?.kty === 'OKP' &&
+            method.publicKeyJwk?.crv === XWING_JWK_CRV &&
+            typeof method.publicKeyJwk?.x === 'string'
+        ) {
+            if (!xwingIds.includes(resolvedId)) xwingIds.push(resolvedId);
+        } else if (!legacyIds.includes(resolvedId)) {
+            legacyIds.push(resolvedId);
+        }
+    }
+
+    return { xwingIds, legacyIds };
+};
+
+/**
+ * Resolves `did`'s preferred key-agreement verification-method id — matching Rust DIDKit's
+ * X-Wing-preferred, X25519-fallback selection rule.
+ */
 export const getKeyAgreementKeyId = async (
     did: string,
     seed = environment.SEED
 ): Promise<string> => {
     const learnCard = await getLearnCard(seed);
     const doc = await learnCard.invoke.resolveDid(did);
-    const [agreement] = doc.keyAgreement ?? [];
+    const { xwingIds, legacyIds } = classifyKeyAgreementIds(doc);
+    const selected = xwingIds[0] ?? legacyIds[0];
 
-    if (!agreement) {
+    if (!selected) {
         throw new Error(`No key-agreement verification method found for DID: ${did}`);
     }
 
-    const id = typeof agreement === 'string' ? agreement : agreement.id;
+    return selected;
+};
 
-    return id.startsWith('#') ? `${doc.id}${id}` : id;
+/**
+ * Resolves all acceptable key-agreement verification-method ids for `did` during the X-Wing
+ * migration window: the preferred X-Wing `kid` (if present) and the legacy X25519 `kid` (if
+ * present), so both upgraded and older issuers pass `assertExactJweRecipients` (still exactly
+ * one recipient per DID).
+ */
+export const getAcceptableKeyAgreementKeyIds = async (
+    did: string,
+    seed = environment.SEED
+): Promise<string[]> => {
+    const learnCard = await getLearnCard(seed);
+    const doc = await learnCard.invoke.resolveDid(did);
+    const { xwingIds, legacyIds } = classifyKeyAgreementIds(doc);
+    const acceptable = [...new Set([...xwingIds, ...legacyIds])];
+
+    if (acceptable.length === 0) {
+        throw new Error(`No key-agreement verification method found for DID: ${did}`);
+    }
+
+    return acceptable;
 };
 
 export const getServerDidWebDID = (): string => {

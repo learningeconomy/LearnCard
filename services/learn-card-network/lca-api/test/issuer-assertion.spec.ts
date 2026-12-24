@@ -18,7 +18,7 @@ const { env, cacheStore, randomUUIDMock } = vi.hoisted(() => ({
     randomUUIDMock: vi.fn(() => 'fixed-jti-00000000-0000-0000-0000-000000000000'),
 }));
 
-vi.mock('@environment', () => ({ environment: env }));
+vi.mock('@environment', () => ({ environment: env, isPqcPublishXWingKeysEnabled: () => false }));
 // `learnCard.helpers.ts` imports this unconditionally (for `getSigningAuthorityLearnCard`,
 // which this spec never calls); its real module pulls in Mongo models that fail fast
 // outside the Mongo-backed integration config, so it must be mocked the same way

@@ -60,7 +60,12 @@ import { runAudienceMutation } from '@accesslayer/consentflowcontract/relationsh
 import { contractWriteActionCypher } from '@helpers/contract-write-mode.helpers';
 import { termsReferralSnapshotCypher } from './consent-referral.helpers';
 
-import { createDagJweForRecipients, getKeyAgreementKeyId, getLearnCard } from './learnCard.helpers';
+import {
+    createDagJweForRecipients,
+    getAcceptableKeyAgreementKeyIds,
+    getKeyAgreementKeyId,
+    getLearnCard,
+} from './learnCard.helpers';
 import { verifyManagedRefreshProof } from './credential-refresh-proof.helpers';
 import { issueCredentialWithSigningAuthority } from './signingAuthority.helpers';
 import { logCredentialSent } from './activity.helpers';
@@ -575,6 +580,19 @@ export const getHolderEncryptionRecipientKeyIds = async (
     const dids = await getHolderEncryptionRecipients(holderProfile);
 
     return Promise.all(dids.map(did => getKeyAgreementKeyId(did)));
+};
+
+/**
+ * Acceptable `kid` slots for `assertExactJweRecipients` during X-Wing rollout: each recipient DID
+ * accepts either its X-Wing `kid` (upgraded issuers) or its legacy X25519 `kid` (older issuers),
+ * while still requiring exactly one match per recipient DID.
+ */
+export const getHolderAcceptableEncryptionRecipientKeyIds = async (
+    holderProfile: ProfileType
+): Promise<string[][]> => {
+    const dids = await getHolderEncryptionRecipients(holderProfile);
+
+    return Promise.all(dids.map(did => getAcceptableKeyAgreementKeyIds(did)));
 };
 
 /**
@@ -1217,7 +1235,7 @@ export const sendHolderEncryptedRefreshableCredential = async (
     try {
         assertExactJweRecipients(
             handoff.jwe,
-            await getHolderEncryptionRecipientKeyIds(holderProfile)
+            await getHolderAcceptableEncryptionRecipientKeyIds(holderProfile)
         );
     } catch {
         // A stale prepared set (a manager was added or removed since prepare) and a
@@ -2070,7 +2088,7 @@ export const publishHolderEncryptedRefreshableCredential = async (
     try {
         assertExactJweRecipients(
             handoff.jwe,
-            await getHolderEncryptionRecipientKeyIds(holderProfile)
+            await getHolderAcceptableEncryptionRecipientKeyIds(holderProfile)
         );
     } catch {
         throw new TRPCError({ code: 'CONFLICT', message: 'RECIPIENTS_CHANGED' });

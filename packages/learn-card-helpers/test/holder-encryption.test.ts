@@ -78,4 +78,62 @@ describe('exact JWE recipient set', () => {
             assertExactJweRecipients(jweFor(expected), [expected[0], expected[0]])
         ).toThrow();
     });
+
+    it('accepts either X-Wing or legacy X25519 kid per DID during transition (B8)', () => {
+        const holderSlot = ['did:web:holder.example#xwing-1', 'did:web:holder.example#x25519-1'];
+        const managerSlot = ['did:web:manager.example#xwing-1', 'did:web:manager.example#x25519-1'];
+        const slots = [holderSlot, managerSlot];
+
+        // New X-Wing issuer
+        expect(() =>
+            assertExactJweRecipients(
+                jweFor(['did:web:holder.example#xwing-1', 'did:web:manager.example#xwing-1']),
+                slots
+            )
+        ).not.toThrow();
+
+        // Legacy X25519 issuer
+        expect(() =>
+            assertExactJweRecipients(
+                jweFor(['did:web:holder.example#x25519-1', 'did:web:manager.example#x25519-1']),
+                slots
+            )
+        ).not.toThrow();
+
+        // Mixed (one DID has X-Wing, another still on X25519)
+        expect(() =>
+            assertExactJweRecipients(
+                jweFor(['did:web:manager.example#x25519-1', 'did:web:holder.example#xwing-1']),
+                slots
+            )
+        ).not.toThrow();
+
+        // Rejects encrypting to BOTH keys for the same DID (violates 1-per-slot)
+        expect(() =>
+            assertExactJweRecipients(
+                jweFor(['did:web:holder.example#xwing-1', 'did:web:holder.example#x25519-1']),
+                slots
+            )
+        ).toThrow('ENCRYPTION_RECIPIENTS_MISMATCH');
+
+        // Rejects extra recipient alongside both valid slots
+        expect(() =>
+            assertExactJweRecipients(
+                jweFor([
+                    'did:web:holder.example#xwing-1',
+                    'did:web:holder.example#x25519-1',
+                    'did:web:manager.example#xwing-1',
+                ]),
+                slots
+            )
+        ).toThrow('ENCRYPTION_RECIPIENTS_MISMATCH');
+
+        // Rejects overlapping candidate slots
+        expect(() =>
+            assertExactJweRecipients(
+                jweFor(['did:web:holder.example#xwing-1', 'did:web:manager.example#xwing-1']),
+                [holderSlot, ['did:web:holder.example#xwing-1', 'did:web:manager.example#xwing-1']]
+            )
+        ).toThrow('ENCRYPTION_RECIPIENTS_MISMATCH');
+    });
 });

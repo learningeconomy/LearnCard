@@ -1153,6 +1153,17 @@ describe('Delegate-bound issuance over HTTP', () => {
     });
 
     describe('contract write through the signing authority', () => {
+        beforeEach(() => {
+            // There is no HTTP listener on localhost:3000 in this injected-Fastify suite, so
+            // did:web recipients cannot be fetched. DIDKit now refuses to emit a 0-recipient JWE;
+            // stub the stand-in seal to encrypt to the stand-in service key while still recording
+            // the exact did:web recipient list passed by the route.
+            vi.spyOn(learnCards, 'createDagJweForRecipients').mockImplementation(
+                async (cleartext, _recipients) =>
+                    (await getLearnCard()).invoke.createDagJwe(cleartext, [])
+            );
+        });
+
         type Consented = {
             holder: User;
             holderDid: string;

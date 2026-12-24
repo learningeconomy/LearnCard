@@ -191,7 +191,10 @@ describe('managed resume through the real credential and encryption primitives',
             expect(JSON.stringify(ownerStored)).not.toContain(dataUri);
             await expect(
                 kit.methods.decryptDagJwe(host as never, ownerStored, [otherKeypair])
-            ).resolves.toBe('');
+            ).rejects.toMatchObject({
+                name: 'JweDecryptError',
+                code: 'JWE_NO_MATCHING_RECIPIENT',
+            });
             expect(await kit.methods.decryptDagJwe(host as never, ownerStored, [keypair])).toEqual(
                 credential
             );

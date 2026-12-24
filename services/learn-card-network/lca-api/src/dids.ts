@@ -1,9 +1,10 @@
-import { environment } from '@environment';
+import { environment, isPqcPublishXWingKeysEnabled } from '@environment';
 import Fastify, { FastifyPluginAsync } from 'fastify';
 import fastifyCors from '@fastify/cors';
 import _sodium from 'libsodium-wrappers';
 import { base64url } from 'multiformats/bases/base64';
 import { base58btc } from 'multiformats/bases/base58';
+import { XWING_JWK_CRV, XWING_VM_TYPE } from '@learncard/types';
 
 import { getEmptyLearnCard, getLearnCard } from '@helpers/learnCard.helpers';
 import { getDidDocForProfile, setDidDocForProfile } from '@cache/did-docs';
@@ -41,7 +42,8 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
     });
 
     fastify.get('/.well-known/did.json', async (request, reply) => {
-        const cachedResult = await getDidDocForProfile('::root::');
+        const rootCacheKey = isPqcPublishXWingKeysEnabled() ? '::root:::xwing' : '::root::';
+        const cachedResult = await getDidDocForProfile(rootCacheKey);
 
         if (cachedResult) return reply.send(cachedResult);
 
@@ -76,6 +78,23 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
         const ed25519Bytes = extractEd25519FromVerificationMethod(vm);
         const x25519PublicKeyBytes = sodium.crypto_sign_ed25519_pk_to_curve25519(ed25519Bytes);
 
+        const xwingKA =
+            isPqcPublishXWingKeysEnabled() &&
+            typeof learnCard.invoke.deriveXWingKeyFromJwk === 'function'
+                ? [
+                      {
+                          id: `${didWeb}#xwing-1`,
+                          type: XWING_VM_TYPE,
+                          controller: didWeb,
+                          publicKeyJwk: {
+                              kty: 'OKP',
+                              crv: XWING_JWK_CRV,
+                              x: learnCard.invoke.deriveXWingKeyFromJwk(learnCard.id.keypair()).x,
+                          },
+                      },
+                  ]
+                : [];
+
         const finalDoc = {
             ...replacedDoc,
             keyAgreement: [
@@ -85,10 +104,11 @@ export const didFastifyPlugin: FastifyPluginAsync = async fastify => {
                     controller: didWeb,
                     publicKeyBase58: base58btc.encode(x25519PublicKeyBytes).slice(1),
                 },
+                ...xwingKA,
             ],
         };
 
-        setDidDocForProfile('::root::', finalDoc);
+        setDidDocForProfile(rootCacheKey, finalDoc);
 
         return reply.send(finalDoc);
     });

@@ -44,8 +44,30 @@ export {
 } from './crypto';
 
 export {
+    XWING_PUBLIC_KEY_BYTES,
+    XWING_SECRET_KEY_BYTES,
+    XWING_CIPHERTEXT_BYTES,
+    XWING_SHARED_SECRET_BYTES,
+    XWING_ENCAP_RANDOMNESS_BYTES,
+    generateXWingKeyPair,
+    xwingKeyPairFromSeed,
+    deriveXWingKeyPairFromMasterSeed,
+    encapsulateXWing,
+    decapsulateXWing,
+    encodeBase64Url,
+    sha256Base64Url,
+    constantTimeEqual,
+    constantTimeEqualStrings,
+    toArrayBuffer,
+} from './xwing';
+
+export type { XWingKeyPair, XWingEncapsulation } from './xwing';
+
+export {
     EMAIL_RELAY_ALGORITHM,
+    EMAIL_RELAY_V2_ALGORITHM,
     EMAIL_RELAY_ENVELOPE_VERSION,
+    EMAIL_RELAY_V2_ENVELOPE_VERSION,
     encryptEmailRelayPayload,
     decryptEmailRelayPayload,
     generateEmailRelayConfirmationCode,
@@ -56,6 +78,8 @@ export {
 export type {
     EmailRelayBranding,
     EmailRelayEnvelope,
+    EmailRelayEnvelopeV1,
+    EmailRelayEnvelopeV2,
     EmailRelayPlaintext,
 } from './email-relay-crypto';
 
@@ -199,12 +223,23 @@ export type {
 } from './sss-strategy';
 
 export {
+    QR_LOGIN_V2_VERSION,
+    QR_LOGIN_V2_ALGORITHM,
+    isXWingEncryptedSharePayload,
+    verifyQrXWingPublicKeyCommitment,
     generateEphemeralKeypair,
     encryptShareForTransfer,
     decryptShareFromTransfer,
 } from './qr-crypto';
 
-export type { EphemeralKeypair, EncryptedSharePayload } from './qr-crypto';
+export type {
+    GenerateEphemeralKeypairOptions,
+    EphemeralKeypair,
+    LegacyEncryptedSharePayload,
+    XWingEncryptedSharePayload,
+    EncryptedSharePayload,
+    EncryptShareOptions,
+} from './qr-crypto';
 
 export {
     createQrLoginSession,
