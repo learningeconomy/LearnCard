@@ -229,15 +229,18 @@ const ShareBoostLink: React.FC<{
                         </div>
 
                         {!isLinkLoading && shareLink && shareLink?.length > 0 && (
-                            <div className="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-grayscale-100">
-                                <div className="w-[50%] flex grow justify-start items-center text-left text-ellipsis">
-                                    <p className="w-full flex items-center justify-start text-left text-grayscale-500 font-medium text-sm line-clamp-1 text-ellipsis">
+                            <div className="w-full min-w-0 flex flex-wrap items-center gap-3 px-4 py-3 rounded-2xl bg-grayscale-100">
+                                <div className="min-w-0 flex-1 basis-24">
+                                    <p
+                                        dir="ltr"
+                                        className="truncate text-left text-grayscale-700 font-medium text-sm rtl:text-right"
+                                    >
                                         {shareLink}
                                     </p>
                                 </div>
                                 <button
                                     onClick={() => copyBoostLinkToClipBoard()}
-                                    className="min-w-[88px] flex items-center justify-end text-[#2F99F0]"
+                                    className="ms-auto flex max-w-full shrink-0 items-center justify-end text-[#2F99F0]"
                                 >
                                     {m['boost.copyLink']()}
                                 </button>

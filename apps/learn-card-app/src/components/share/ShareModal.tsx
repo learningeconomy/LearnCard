@@ -1,19 +1,19 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import * as m from '../../paraglide/messages.js';
 import { Clipboard } from '@capacitor/clipboard';
 import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
 import { v4 as uuidv4 } from 'uuid';
-import { getLogger } from 'learn-card-base';
-const log = getLogger('share-modal');
 
 import { AppSpinner } from 'learn-card-base/ui/feedback/AppSpinner';
 import LinkChain from 'learn-card-base/svgs/LinkChain';
 import Select from 'learn-card-base/components/generic/Select';
 import CopyStack from '../svgs/CopyStack';
 
-import { useWallet, ToastTypeEnum, useToast } from 'learn-card-base';
+import { getLogger, useWallet, ToastTypeEnum, useToast } from 'learn-card-base';
 import { getAppBaseUrl } from '../../config/bootstrapTenantConfig';
+
+const log = getLogger('share-modal');
 
 type ShareModalProps = {
     contractUri?: string;
@@ -28,32 +28,51 @@ const ShareModal: React.FC<ShareModalProps> = ({ contractUri, profileId, overrid
     const [inviteLink, setInviteLink] = useState<string>('');
     const [loading, setLoading] = useState<boolean>(false);
     const [expiration, setExpiration] = useState<number>(2592000); // Default to 30 days (30 * 24 * 60 * 60)
-    const [expiresIn, setExpiresIn] = useState<number | null>(null);
+    const activeGeneration = useRef<symbol | null>(null);
+
+    const changeExpiration = (value: string | number) => {
+        const nextExpiration = Number(value);
+        if (nextExpiration === expiration) return;
+
+        activeGeneration.current = null;
+        setExpiration(nextExpiration);
+        setInviteLink('');
+        setLoading(false);
+    };
 
     const generateInviteLink = async () => {
-        const wallet = await initWallet();
+        if (activeGeneration.current) return;
+
+        const generation = Symbol();
+        activeGeneration.current = generation;
         setLoading(true);
+
         try {
-            const challenge = uuidv4();
-            const generatedInvite: {
-                challenge: string;
-                profileId: string;
-                expiresIn: number | null;
-            } = await wallet?.invoke?.generateInvite(challenge, expiration);
-            const _inviteLink = `${getAppBaseUrl()}/invite?challenge=${
-                generatedInvite?.challenge
-            }&profileId=${generatedInvite?.profileId}`;
-            setInviteLink(_inviteLink);
-            // Treat null as 0 for "never expire"
-            setExpiresIn(generatedInvite?.expiresIn === null ? 0 : generatedInvite?.expiresIn);
-        } catch (e) {
-            log.info('generateInvite::error', e);
+            const wallet = await initWallet();
+            if (activeGeneration.current !== generation) return;
+
+            const invite = await wallet?.invoke?.generateInvite(uuidv4(), expiration);
+            if (activeGeneration.current !== generation) return;
+
+            if (!invite?.challenge || !invite.profileId) throw new Error('Missing invite details');
+
+            const url = new URL(`${getAppBaseUrl()}/invite`);
+            url.searchParams.set('challenge', invite.challenge);
+            url.searchParams.set('profileId', invite.profileId);
+            setInviteLink(url.toString());
+        } catch {
+            if (activeGeneration.current !== generation) return;
+
+            log.info('Invite generation failed');
             presentToast(m['share.generateLinkFailed'](), {
                 type: ToastTypeEnum.Error,
                 hasDismissButton: true,
             });
         } finally {
-            setLoading(false);
+            if (activeGeneration.current === generation) {
+                activeGeneration.current = null;
+                setLoading(false);
+            }
         }
     };
 
@@ -156,7 +175,7 @@ const ShareModal: React.FC<ShareModalProps> = ({ contractUri, profileId, overrid
                         </p>
                         <Select
                             value={expiration}
-                            setValue={v => setExpiration(v)}
+                            setValue={changeExpiration}
                             placeholder={m['arabicFixes.selectExpiration']()}
                             className="font-semibold text-grayscale-800"
                             options={[
@@ -182,38 +201,50 @@ const ShareModal: React.FC<ShareModalProps> = ({ contractUri, profileId, overrid
                         />
                     </div>
 
-                    <div className="w-full flex items-center justify-center mt-4 px-4">
-                        <button
-                            onClick={generateInviteLink}
-                            className="flex items-center justify-center bg-grayscale-900 rounded-full px-[18px] py-[12px] text-white font-poppins text-xl w-full shadow-lg normal tracking-wide"
-                            disabled={loading}
-                        >
-                            {loading ? (
-                                <AppSpinner name="crescent" />
-                            ) : (
-                                <>
-                                    {m['share.generateInviteLink']()}
-                                    <LinkChain className="ms-1" version="thin" stroke="white" />
-                                </>
-                            )}
-                        </button>
-                    </div>
-
-                    {inviteLink && (
-                        <div className="flex items-center justify-center w-full mt-4 rounded-[15px] px-4">
-                            <div className="w-full bg-grayscale-100 flex items-center justify-between px-4 py-3 rounded-2xl">
-                                <div className="w-[80%] flex justify-start items-center text-left">
-                                    <p className="flex items-center justify-center text-left text-grayscale-500 font-medium text-sm line-clamp-1">
-                                        {inviteLink}
+                    {inviteLink ? (
+                        <div className="mt-4 px-4">
+                            <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl bg-grayscale-100 px-4 py-3 font-poppins">
+                                <div className="min-w-0 flex-1 basis-28" role="status">
+                                    <p className="m-0 text-sm font-semibold text-grayscale-900">
+                                        {m['share.inviteLinkReady']()}
+                                    </p>
+                                    <p
+                                        dir="ltr"
+                                        className="m-0 truncate text-left text-xs text-grayscale-700 rtl:text-right"
+                                    >
+                                        {inviteLink.split('?')[0].replace(/^https?:\/\//, '')}…
                                     </p>
                                 </div>
-                                <div
+                                <button
+                                    type="button"
                                     onClick={copyInviteLinkToClipBoard}
-                                    className="w-[20%] flex items-center justify-end"
+                                    className="inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-full bg-grayscale-900 px-4 py-2 text-sm font-medium text-white"
                                 >
-                                    <CopyStack className="w-[32px] h-[32px] text-grayscale-900" />
-                                </div>
+                                    {m['share.copyInviteLink']()}
+                                    <CopyStack className="h-5 w-5 shrink-0" version="2" />
+                                </button>
                             </div>
+                        </div>
+                    ) : (
+                        <div className="w-full flex items-center justify-center mt-4 px-4">
+                            <button
+                                type="button"
+                                onClick={generateInviteLink}
+                                className="flex items-center justify-center bg-grayscale-900 rounded-full px-[18px] py-[12px] text-white font-poppins text-xl w-full shadow-lg normal tracking-wide"
+                                disabled={loading}
+                            >
+                                {loading ? (
+                                    <span className="flex items-center gap-2" role="status">
+                                        <AppSpinner name="crescent" />
+                                        {m['share.generatingInviteLink']()}
+                                    </span>
+                                ) : (
+                                    <>
+                                        {m['share.generateInviteLink']()}
+                                        <LinkChain className="ms-1" version="thin" stroke="white" />
+                                    </>
+                                )}
+                            </button>
                         </div>
                     )}
                 </>

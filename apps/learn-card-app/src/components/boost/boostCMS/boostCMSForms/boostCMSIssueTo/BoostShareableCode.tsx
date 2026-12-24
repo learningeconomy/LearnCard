@@ -475,8 +475,8 @@ export const BoostShareableCode: React.FC<BoostShareableCodeProps> = ({
                                             {/* <div className="flex items-center justify-center w-full divider-with-text" /> */}
 
                                             <AppRow className="flex items-center justify-center w-full bg-grayscale-100 rounded-[15px]">
-                                                <AppCol className="w-full flex items-center justify-between px-4 py-3 rounded-2xl">
-                                                    <div className="w-[80%] flex justify-start items-center text-left">
+                                                <AppCol className="w-full min-w-0 flex items-center gap-3 px-4 py-3 rounded-2xl">
+                                                    <div className="min-w-0 flex flex-1 items-center text-left">
                                                         {isLinkLoading ||
                                                         getCurrentClaimLink().length === 0 ? (
                                                             <>
@@ -494,7 +494,10 @@ export const BoostShareableCode: React.FC<BoostShareableCodeProps> = ({
                                                                 </p>
                                                             </>
                                                         ) : (
-                                                            <p className="w-full flex items-center justify-start text-left text-grayscale-500 font-medium text-sm line-clamp-1 whitespace-nowrap text-ellipsis">
+                                                            <p
+                                                                dir="ltr"
+                                                                className="min-w-0 flex-1 truncate text-left text-grayscale-500 font-medium text-sm rtl:text-right"
+                                                            >
                                                                 {getCurrentClaimLink()}
                                                             </p>
                                                         )}
@@ -505,7 +508,7 @@ export const BoostShareableCode: React.FC<BoostShareableCodeProps> = ({
                                                                 copyBoostLinkToClipBoard();
                                                             }
                                                         }}
-                                                        className={`w-[20%] flex items-center justify-end ${
+                                                        className={`flex shrink-0 items-center ${
                                                             !getCurrentClaimLink()
                                                                 ? 'opacity-30 pointer-events-none'
                                                                 : 'cursor-pointer'

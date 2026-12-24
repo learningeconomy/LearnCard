@@ -65,14 +65,15 @@ const InviteLinkModal: React.FC = () => {
                         onClick={handleCopy}
                         aria-label={m['contacts.invite.copyLink']()}
                         data-testid="invite-copy-link"
-                        className="flex w-full items-center justify-between rounded-2xl bg-grayscale-100 px-4 py-3 text-left"
+                        className="flex w-full min-w-0 items-center gap-3 rounded-2xl bg-grayscale-100 px-4 py-3 text-left"
                     >
-                        <span className="flex w-[80%] items-center justify-start text-left">
-                            <span className="line-clamp-1 text-sm font-medium text-grayscale-500">
-                                {invite.url}
-                            </span>
+                        <span
+                            dir="ltr"
+                            className="min-w-0 flex-1 truncate text-left text-sm font-medium text-grayscale-500 rtl:text-right"
+                        >
+                            {invite.url}
                         </span>
-                        <span className="flex w-[20%] items-center justify-end">
+                        <span className="flex shrink-0 items-center">
                             <CopyStack className="h-[32px] w-[32px] text-grayscale-900" />
                         </span>
                     </button>

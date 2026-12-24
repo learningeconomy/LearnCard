@@ -281,15 +281,24 @@ export const FamilyInviteGuardian: React.FC<FamilyInviteGuardianProps> = ({
                     />
 
                     <div className="flex flex-col items-center justify-center w-full mb-4 mt-6 rounded-[15px]">
-                        <div className="w-[90%] bg-grayscale-100 flex items-center justify-between px-4 rounded-2xl py-4">
-                            <div className="w-[80%] flex flex-col justify-center items-start text-left">
-                                <p className="w-full text-grayscale-600 line-clamp-1 font-poppins text-sm">
-                                    {isLinkLoading ? 'Generating Link...' : boostClaimLink}
-                                </p>
+                        <div className="w-[90%] min-w-0 bg-grayscale-100 flex items-center gap-3 px-4 rounded-2xl py-4">
+                            <div className="min-w-0 flex-1 text-left">
+                                {isLinkLoading ? (
+                                    <p className="text-grayscale-600 font-poppins text-sm">
+                                        Generating Link...
+                                    </p>
+                                ) : (
+                                    <p
+                                        dir="ltr"
+                                        className="truncate text-grayscale-600 font-poppins text-sm rtl:text-right"
+                                    >
+                                        {boostClaimLink}
+                                    </p>
+                                )}
                             </div>
                             <div
                                 onClick={copyBoostLinkToClipBoard}
-                                className="w-[20%] flex items-center justify-end"
+                                className="flex shrink-0 items-center"
                             >
                                 <CopyStack className="w-[32px] h-[32px] text-grayscale-600" />
                             </div>

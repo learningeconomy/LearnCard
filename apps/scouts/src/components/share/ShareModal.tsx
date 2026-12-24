@@ -132,8 +132,8 @@ const ShareModal: React.FC<{
             </div>
 
             <div className="flex items-center justify-center w-full  mt-4 rounded-[15px] px-4">
-                <div className="w-full flex items-center bg-grayscale-100 justify-between px-4 py-3 rounded-2xl">
-                    <div className="w-[80%] flex justify-start items-center text-left">
+                <div className="w-full min-w-0 flex items-center gap-3 bg-grayscale-100 px-4 py-3 rounded-2xl">
+                    <div className="min-w-0 flex flex-1 items-center text-left">
                         {loading ? (
                             <>
                                 <AppSpinner
@@ -146,15 +146,15 @@ const ShareModal: React.FC<{
                                 </p>
                             </>
                         ) : (
-                            <p className="flex items-center justify-center text-left text-grayscale-500 font-medium text-sm line-clamp-1">
+                            <p
+                                dir="ltr"
+                                className="min-w-0 flex-1 truncate text-left text-grayscale-500 font-medium text-sm rtl:text-right"
+                            >
                                 {inviteLink}
                             </p>
                         )}
                     </div>
-                    <div
-                        onClick={copyInviteLinkToClipBoard}
-                        className="w-[20%] flex items-center justify-end"
-                    >
+                    <div onClick={copyInviteLinkToClipBoard} className="flex shrink-0 items-center">
                         <CopyStack className="w-[32px] h-[32px] text-grayscale-900" />
                     </div>
                 </div>
