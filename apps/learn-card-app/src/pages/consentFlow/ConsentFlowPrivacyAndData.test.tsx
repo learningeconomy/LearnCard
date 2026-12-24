@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ConsentFlowContractDetails, ConsentFlowTerms } from '@learncard/types';
 import ConsentFlowPrivacyAndData from './ConsentFlowPrivacyAndData';
 import { grantDurationLabel, grantUntilText } from '../hcp/GrantDurationPicker';
@@ -224,6 +224,77 @@ describe('ConsentFlowPrivacyAndData HCP access (LC-2421)', () => {
         state.grantsError = false;
     });
     afterEach(cleanup);
+
+    it('hands the edit to onSubmitTerms instead of saving it itself', async () => {
+        const onSubmitTerms = vi.fn().mockResolvedValue(true);
+        const onSaved = vi.fn();
+        const initial = {
+            read: { credentials: { categories: {} }, personal: {} },
+            write: { credentials: { categories: {} }, personal: {} },
+            hcp: { categories: ['goals_and_constraints', 'health_context'] },
+        };
+        render(
+            <ConsentFlowPrivacyAndData
+                contractDetails={hcpDetails}
+                terms={initial}
+                setTerms={vi.fn()}
+                isPostConsent
+                embedded
+                onSaved={onSaved}
+                onSubmitTerms={onSubmitTerms}
+            />
+        );
+        fireEvent.click(screen.getByRole('switch', { name: 'Health' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+        await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+        const [edited, from] = onSubmitTerms.mock.calls[0];
+        expect(edited.hcp).toEqual({ categories: ['goals_and_constraints'] });
+        expect(from).toEqual(initial);
+        expect(state.updateTerms).not.toHaveBeenCalled();
+        expect(state.allowHcp).not.toHaveBeenCalled();
+    });
+
+    it('shows the handed-off save as saving, once, with the form locked until it settles', async () => {
+        let settle = (_saved: boolean) => {};
+        const onSubmitTerms = vi.fn(
+            () =>
+                new Promise<boolean>(resolve => {
+                    settle = resolve;
+                })
+        );
+        const onSaved = vi.fn();
+        render(
+            <ConsentFlowPrivacyAndData
+                contractDetails={hcpDetails}
+                terms={{
+                    read: { credentials: { categories: {} }, personal: {} },
+                    write: { credentials: { categories: {} }, personal: {} },
+                    hcp: { categories: ['goals_and_constraints', 'health_context'] },
+                }}
+                setTerms={vi.fn()}
+                isPostConsent
+                embedded
+                onSaved={onSaved}
+                onSubmitTerms={onSubmitTerms}
+            />
+        );
+        fireEvent.click(screen.getByRole('switch', { name: 'Health' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        const saving = await screen.findByRole('button', { name: /Saving/ });
+        expect(saving).toBeDisabled();
+        fireEvent.click(saving);
+        expect(onSubmitTerms).toHaveBeenCalledOnce();
+        const form = screen.getByTestId('consent-privacy-and-data').querySelector('[aria-busy]')!;
+        expect(form).toHaveAttribute('inert');
+
+        // A failed save unlocks the form and keeps the edit for another try.
+        act(() => settle(false));
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+        expect(form).not.toHaveAttribute('inert');
+        expect(screen.getByRole('switch', { name: 'Health' })).not.toBeChecked();
+        expect(onSaved).not.toHaveBeenCalled();
+    });
 
     describe('for how long (LC-2462)', () => {
         const grant = (

@@ -13,12 +13,17 @@ import { useConsentAudienceReview } from './useConsentAudienceReview';
 export const useUpdateTerms = (
     termsUri: string,
     _contractOwnerDid: string,
-    contractUri?: string
+    contractUri?: string,
+    options: {
+        /** Replaces the recipient review step; the app detail page shows it once per visit. */
+        reviewAudience?: ReturnType<typeof useConsentAudienceReview>;
+    } = {}
 ) => {
     const { initWallet } = useWallet();
     const queryClient = useQueryClient();
 
-    const reviewAudience = useConsentAudienceReview();
+    const defaultReviewAudience = useConsentAudienceReview();
+    const reviewAudience = options.reviewAudience ?? defaultReviewAudience;
 
     return useMutation({
         mutationFn: async (_terms: {
@@ -29,10 +34,21 @@ export const useUpdateTerms = (
             shareAllCategories?: readonly string[];
             /** Runs after credential preparation, immediately before submitting terms. */
             beforeSubmit?: () => Promise<void>;
+            /**
+             * Gets the terms as written once they are accepted: shared credential URIs
+             * filled in and profile fields reviewed, which the input lacks.
+             */
+            onSubmitted?: (terms: ConsentFlowTerms) => void;
         }) => {
             const wallet = await initWallet();
 
-            const { beforeSubmit, acceptVersion, shareAllCategories = [], ...submission } = _terms;
+            const {
+                beforeSubmit,
+                onSubmitted,
+                acceptVersion,
+                shareAllCategories = [],
+                ...submission
+            } = _terms;
             let resolvedContractUri = contractUri;
             // Older callers can still discover the contract through their consent records.
             if (!resolvedContractUri) {
@@ -93,7 +109,10 @@ export const useUpdateTerms = (
                           ...terms,
                           audienceVersion: audience.audienceVersion,
                       });
-            if (accepted) await commitAcceptedFields(wallet, fields);
+            if (accepted) {
+                await commitAcceptedFields(wallet, fields);
+                onSubmitted?.(terms.terms);
+            }
             return accepted;
         },
         onSuccess: data => {

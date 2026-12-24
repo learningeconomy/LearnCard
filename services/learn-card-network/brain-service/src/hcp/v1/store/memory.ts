@@ -334,6 +334,22 @@ export const createMemoryHcpV1Store = (): HcpV1Store => {
                 }
             return changed;
         },
+
+        async setGrantDuration(grantId, change, event, limits, deadline): Promise<boolean> {
+            const grant = grants.get(grantId);
+            if (!grant || grant.status !== 'active') return false;
+            // Expiry settles lazily, so a lapsed grant can still read active here.
+            const at = deadline.now().getTime();
+            const ends = [grant.expiresAt, deadline.notAfter];
+            if (ends.some(end => end !== null && Date.parse(end) <= at)) return false;
+            checkEvent(event);
+            grants.set(grantId, { ...grant, ...change });
+            events.push(clone(event));
+            for (const [hash, token] of refreshTokens)
+                if (token.grantId === grantId && token.status === 'active')
+                    refreshTokens.set(hash, { ...token, ...limits(clone(token)) });
+            return true;
+        },
     };
 
     function linkMatches(link: StoredCredentialLink, expected: { entryId: string | null } | null) {

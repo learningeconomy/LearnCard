@@ -79,6 +79,24 @@ describe('HCP grants need a parent for a child (LC-2461)', () => {
         expect(await grantCount()).toBe(0);
     });
 
+    it("refuses a pending profile's duration change before reading the grant (LC-2462)", async () => {
+        const change = () =>
+            child.clients.fullAuth.hcp.v1.grants.setDuration({
+                grantId: 'urn:uuid:no-such-grant',
+                duration: '24h',
+            });
+        await Profile.update({ approved: false }, { where: { profileId: 'hcp-child' } });
+        await expect(change()).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+            message: expect.stringContaining('A parent or guardian must approve'),
+        });
+
+        // Approved, the gate lets it through to the service, which finds no such grant.
+        await Profile.update({ approved: true }, { where: { profileId: 'hcp-child' } });
+        const error = (await change().catch((caught: unknown) => caught)) as Error;
+        expect(error.message).not.toContain('A parent or guardian must approve');
+    });
+
     it('does not get in the way of a profile with no parental restriction', async () => {
         await expect(allow()).resolves.toMatchObject({ status: 'active' });
     });

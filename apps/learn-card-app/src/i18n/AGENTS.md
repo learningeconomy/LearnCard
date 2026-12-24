@@ -105,27 +105,27 @@ locale JSONs. See `2026-06-17-localizing-shared-packages` in the Obsidian vault.
 ≤1 language remains visible, the selector auto-hides. The **off** variation must
 serve `[]`.
 
--   Resolver (pure, unit-tested): `src/i18n/languageSelectorConfig.ts`
--   Hooks: `useLanguageSelectorConfig()` + `useEnforceVisibleLocale()` (mounted in `App`)
--   Both pickers (`LanguagePicker`, `LanguagePickerCompact`) self-gate; the modal
-    lists only `visibleLanguages`. Falls a user off a now-hidden active locale.
+- Resolver (pure, unit-tested): `src/i18n/languageSelectorConfig.ts`
+- Hooks: `useLanguageSelectorConfig()` + `useEnforceVisibleLocale()` (mounted in `App`)
+- Both pickers (`LanguagePicker`, `LanguagePickerCompact`) self-gate; the modal
+  lists only `visibleLanguages`. Falls a user off a now-hidden active locale.
 
 ## Known untranslated surfaces (follow-up)
 
--   **App Store admin + developer guides** (`src/pages/appStoreDeveloper/`,
-    ~127 files / ~56k LOC) — effectively a standalone app; tracked separately.
--   **AI assessment flow** (`src/components/ai-assessment/`, ~38 literals, LC-1901
-    follow-up) — `Final Assessment`, `Let's Go`, `Skills Earned`,
-    `Session Reflection`, `Next Steps`, `Assessment Question {n}`, and
-    `Skills You Can Earn` duplicated across three preview components. Surfaces
-    once a user _finishes_ a session, so it isn't hit by the chat-flow QA.
--   **`ChatBotQA.answer` strings** — `'New Topic'`, `'Revisit Topic'`,
-    `` `New Session for ${title}` `` (`useNewSessionForTopic.tsx`,
-    `AiInsightsPromptBox.tsx`). Hidden in the tutor flow but rendered in the
-    insights one. They live in the same **persisted** `chatBotStore` as the
-    questions, so localizing them needs an `answerKey` — gotcha 8 — not
-    `m[...]()`.
--   Keep this list current as surfaces are swept.
+- **App Store admin + developer guides** (`src/pages/appStoreDeveloper/`,
+  ~127 files / ~56k LOC) — effectively a standalone app; tracked separately.
+- **AI assessment flow** (`src/components/ai-assessment/`, ~38 literals, LC-1901
+  follow-up) — `Final Assessment`, `Let's Go`, `Skills Earned`,
+  `Session Reflection`, `Next Steps`, `Assessment Question {n}`, and
+  `Skills You Can Earn` duplicated across three preview components. Surfaces
+  once a user _finishes_ a session, so it isn't hit by the chat-flow QA.
+- **`ChatBotQA.answer` strings** — `'New Topic'`, `'Revisit Topic'`,
+  `` `New Session for ${title}` `` (`useNewSessionForTopic.tsx`,
+  `AiInsightsPromptBox.tsx`). Hidden in the tutor flow but rendered in the
+  insights one. They live in the same **persisted** `chatBotStore` as the
+  questions, so localizing them needs an `answerKey` — gotcha 8 — not
+  `m[...]()`.
+- Keep this list current as surfaces are swept.
 
 To enumerate what's left on any surface, point the existing AST config at it
 rather than grepping:
@@ -144,60 +144,58 @@ that fails only on _new_ violations.
 
 ### Swept
 
--   **Dashboard Home Screen** (`src/pages/dashboard/`, LC-1831) — fully localized
-    under the `dashboard.*` namespace (~130 keys). Notes for future edits there:
+- **Dashboard Home Screen** (`src/pages/dashboard/`, LC-1831) — fully localized
+  under the `dashboard.*` namespace (~130 keys). Notes for future edits there:
 
-    -   `helpers/greeting.ts` is intentionally id-based: `getTimeOfDay()` returns
-        `'morning' | 'afternoon' | 'evening'` and `getFirstName()` returns `''`
-        when there's no name, so `DashboardHeaderCard` maps to a localized greeting
-        (named vs. `…NoName` variant). Don't bake copy back into the helper.
-    -   `quickActions/registry.ts` builds `label`/`caption` via
-        `m['dashboard.quickActions.*']` inside `build()` — these run during render,
-        so calling `m` there is fine.
-    -   Notification titles, skill tiers, and goal CTAs switch on stable ids/enums
-        (`n.type`, `skill.strengthTier`, `pathwaysEnabled`/`nextNode`), never on the
-        translated label.
-    -   `DashboardView.stories.tsx` + `dashboard.personas.ts` are Storybook-only
-        fixtures (not imported by production) — left untranslated as test data.
+    - `helpers/greeting.ts` is intentionally id-based: `getTimeOfDay()` returns
+      `'morning' | 'afternoon' | 'evening'` and `getFirstName()` returns `''`
+      when there's no name, so `DashboardHeaderCard` maps to a localized greeting
+      (named vs. `…NoName` variant). Don't bake copy back into the helper.
+    - `quickActions/registry.ts` builds `label`/`caption` via
+      `m['dashboard.quickActions.*']` inside `build()` — these run during render,
+      so calling `m` there is fine.
+    - Notification titles, skill tiers, and goal CTAs switch on stable ids/enums
+      (`n.type`, `skill.strengthTier`, `pathwaysEnabled`/`nextNode`), never on the
+      translated label.
+    - `DashboardView.stories.tsx` + `dashboard.personas.ts` are Storybook-only
+      fixtures (not imported by production) — left untranslated as test data.
 
--   **Manage Data Sharing modal** (`src/components/data-sharing/ManageDataSharingModal.tsx`
-    and `consentSummary.ts`, LC-1831) — localized under the `dataSharing.*` namespace.
-    Re-i18n'd on top of main's PR #1310 refactor after the bun-migration merge took
-    main's hardcoded-English version wholesale. Notes for future edits there:
+- **Connected apps** (`src/components/data-sharing/ConsentedContractRow.tsx`, the
+  app detail page in `src/pages/privacy-settings/app-detail/`, and `consentSummary.ts`;
+  LC-1831, LC-2462) — rows under `dataSharing.*`, the page under `appDetail.*`. The
+  Manage Data Sharing modal was replaced by the page in LC-2462. Notes for future edits:
 
-    -   AI-consent-toggle copy switches on the stable `isLearnCardAiContract` id
-        (`contractUri === LEARNCARD_AI_PASSPORT_CONTRACT_URI`), never the label:
-        `dataSharing.revokeConfirm.aiTitle` / `.aiBody` / `dataSharing.disableAiRevoke`.
-    -   The non-AI revoke body is a `TransP` (`dataSharing.revokeConfirm.body`) with a
-        bolded app name spliced in via `components={[<span className="font-medium" />]}`.
-    -   `buildPermissionText` in `consentSummary.ts` calls `m` at render time to build
-        the "N read, M write" row summary (`dataSharing.readCount`/`writeCount`/
-        `noPermissions`) — fine because it only runs inside the row render.
-    -   Cancel / Back reuse `common.cancel` / `common.back`.
+    - AI-consent-toggle copy switches on the stable `isLearnCardAiContract` id
+      (`contractUri === LEARNCARD_AI_PASSPORT_CONTRACT_URI`), never the label:
+      the stop confirm shows `dataSharing.revokeConfirm.aiBody` for it.
+    - `buildPermissionText` in `consentSummary.ts` calls `m` at render time to build
+      the "N read, M write" row summary (`dataSharing.readCount`/`writeCount`/
+      `noPermissions`) — fine because it only runs inside the row render.
+    - Cancel / Back reuse `common.cancel` / `common.back`.
 
--   **AI session chat + plan** (`src/components/new-ai-session/`,
-    `src/components/ai-sessions/`, LC-1901) — localized under `aiSession.chat.*`,
-    `aiSession.plan.*` and `aiSession.loading.*`. Notes for future edits there:
+- **AI session chat + plan** (`src/components/new-ai-session/`,
+  `src/components/ai-sessions/`, LC-1901) — localized under `aiSession.chat.*`,
+  `aiSession.plan.*` and `aiSession.loading.*`. Notes for future edits there:
 
-    -   The chat Q&A entries live in the **persisted** `chatBotStore`, so they carry
-        `questionKey`/`emphasisKey`/`questionParams` and resolve at render via
-        `resolveChatBotQuestion` / `resolveChatBotEmphasis`. Never put a translated
-        string on `ChatBotQA.question` — see gotchas 8 and 9.
-    -   The three loader arrays are getter functions
-        (`getSessionLoadingText` / `getAiThinkingText` / `getSessionWrapUpText`),
-        called at each render site. Adding a line means adding a key to all four
-        catalogs, not pushing onto an array.
-    -   **AI-generated** content (tutor replies, plan body, summaries) is translated
-        server-side, not here — the client sends the locale and the AI answers in it.
-        See `getActiveLocale` / `addActiveLocaleToUrl` / `addActiveLocaleToPayload`
-        in `learn-card-base/src/i18n`. The headings around that content are ours;
-        the content is not.
-    -   Bulk translation went through the deepseek dispatch flow
-        (`~/.claude/dispatch/gen_lc1901_flavor_translate.py`), whose worklist is
-        `check-i18n-untranslated --json`. Seed es/fr/ar with the English source and
-        the guard picks the keys up automatically. **Do not list `AI` as a
-        never-translate brand token** in those prompts — unlike LearnCard/Boost/DID
-        it localizes (`IA` in es and fr).
+    - The chat Q&A entries live in the **persisted** `chatBotStore`, so they carry
+      `questionKey`/`emphasisKey`/`questionParams` and resolve at render via
+      `resolveChatBotQuestion` / `resolveChatBotEmphasis`. Never put a translated
+      string on `ChatBotQA.question` — see gotchas 8 and 9.
+    - The three loader arrays are getter functions
+      (`getSessionLoadingText` / `getAiThinkingText` / `getSessionWrapUpText`),
+      called at each render site. Adding a line means adding a key to all four
+      catalogs, not pushing onto an array.
+    - **AI-generated** content (tutor replies, plan body, summaries) is translated
+      server-side, not here — the client sends the locale and the AI answers in it.
+      See `getActiveLocale` / `addActiveLocaleToUrl` / `addActiveLocaleToPayload`
+      in `learn-card-base/src/i18n`. The headings around that content are ours;
+      the content is not.
+    - Bulk translation went through the deepseek dispatch flow
+      (`~/.claude/dispatch/gen_lc1901_flavor_translate.py`), whose worklist is
+      `check-i18n-untranslated --json`. Seed es/fr/ar with the English source and
+      the guard picks the keys up automatically. **Do not list `AI` as a
+      never-translate brand token** in those prompts — unlike LearnCard/Boost/DID
+      it localizes (`IA` in es and fr).
 
 ## Adding a new language
 

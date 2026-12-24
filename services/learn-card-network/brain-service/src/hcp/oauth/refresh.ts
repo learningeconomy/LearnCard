@@ -26,8 +26,6 @@ import {
 import type { StoredGrant, StoredRefreshToken } from '../v1/store/port';
 
 export const REFRESH_TOKEN_PREFIX = 'hcp_rt_';
-export const REFRESH_IDLE_MS = 14 * 24 * 60 * 60 * 1000;
-export const REFRESH_ABSOLUTE_MS = 90 * 24 * 60 * 60 * 1000;
 export const REFRESH_GRACE_SECONDS = 30;
 export { REFRESH_REUSE_EVENT } from '../v1/schemas';
 
@@ -37,19 +35,15 @@ export const newRefreshToken = (): string =>
 export const hashRefreshToken = (token: string): string =>
     createHash('sha256').update(token, 'utf8').digest('base64url');
 
-const minIso = (a: string, b: string) => (Date.parse(a) <= Date.parse(b) ? a : b);
+import {
+    familyAbsoluteExpiry,
+    idleExpiry,
+    minIso,
+    REFRESH_ABSOLUTE_MS,
+    REFRESH_IDLE_MS,
+} from '../v1/service/refresh-limits';
 
-/**
- * The family's hard end: 90 days for a persistent grant; the grant's own expiry (never
- * later than 90 days) for a temporary one.
- */
-export const familyAbsoluteExpiry = (grant: Pick<StoredGrant, 'expiresAt'>, now: Date): string => {
-    const cap = new Date(now.getTime() + REFRESH_ABSOLUTE_MS).toISOString();
-    return grant.expiresAt ? minIso(grant.expiresAt, cap) : cap;
-};
-
-export const idleExpiry = (absoluteExpiresAt: string, now: Date): string =>
-    minIso(new Date(now.getTime() + REFRESH_IDLE_MS).toISOString(), absoluteExpiresAt);
+export { familyAbsoluteExpiry, idleExpiry, REFRESH_ABSOLUTE_MS, REFRESH_IDLE_MS };
 
 export const refreshRecord = (input: {
     token: string;

@@ -659,6 +659,111 @@ export const describeHcpV1StoreContract = (
                 expect(await store.getRefreshToken('mine')).toBeNull();
                 expect(await store.getRefreshToken('theirs')).not.toBeNull();
             });
+
+            it('setGrantDuration changes an active grant in place, with its active tokens and event (LC-2462)', async () => {
+                const id = 'urn:uuid:rt-grant';
+                await store.insertGrant(
+                    grant(id, { duration: '1h', expiresAt: at(60) }),
+                    audit({ grantId: id })
+                );
+                await store.insertRefreshToken(rt('live'));
+                await store.insertRefreshToken(rt('old', { status: 'rotated', familyId: 'f0' }));
+                await store.insertRefreshToken(
+                    rt('elsewhere', { familyId: 'f2', grantId: 'urn:uuid:other-grant' })
+                );
+                const changed = await store.setGrantDuration(
+                    id,
+                    { grantType: 'persistent', expiresAt: null, duration: 'ongoing' },
+                    audit({ eventId: 'urn:uuid:changed', grantId: id }),
+                    token => ({ idleExpiresAt: token.issuedAt, absoluteExpiresAt: at(500) }),
+                    { notAfter: null, now: () => new Date(at(0)) }
+                );
+                expect(changed).toBe(true);
+                expect(await store.getGrant(id)).toEqual(
+                    grant(id, { grantType: 'persistent', expiresAt: null, duration: 'ongoing' })
+                );
+                expect(await store.getRefreshToken('live')).toMatchObject({
+                    idleExpiresAt: at(1),
+                    absoluteExpiresAt: at(500),
+                });
+                expect(await store.getRefreshToken('old')).toMatchObject({
+                    absoluteExpiresAt: at(200),
+                });
+                expect(await store.getRefreshToken('elsewhere')).toMatchObject({
+                    absoluteExpiresAt: at(200),
+                });
+                const ids = (await store.listEvents(SUBJECT, {}, { limit: 10 })).map(
+                    e => e.eventId
+                );
+                expect(ids).toContain('urn:uuid:changed');
+
+                await store.transitionGrantStatus(id, 'revoked', at(3), audit({ grantId: id }));
+                expect(
+                    await store.setGrantDuration(
+                        id,
+                        { grantType: 'temporary', expiresAt: at(90), duration: '1h' },
+                        audit({ eventId: 'urn:uuid:not-recorded', grantId: id }),
+                        () => ({ idleExpiresAt: at(9), absoluteExpiresAt: at(9) }),
+                        { notAfter: null, now: () => new Date(at(0)) }
+                    )
+                ).toBe(false);
+                expect(await store.getGrant(id)).toMatchObject({ duration: 'ongoing' });
+                const after = (await store.listEvents(SUBJECT, {}, { limit: 10 })).map(
+                    e => e.eventId
+                );
+                expect(after).not.toContain('urn:uuid:not-recorded');
+            });
+
+            it('setGrantDuration refuses a grant whose deadline passes before the write, changing nothing (LC-2462 review)', async () => {
+                // Active as stored (expiry settles lazily), ending at at(60); an effective
+                // deadline, e.g. the contract's, at at(30).
+                const cases = [
+                    { id: 'urn:uuid:own-end', notAfter: null, writeAt: at(61) },
+                    { id: 'urn:uuid:effective-end', notAfter: at(30), writeAt: at(31) },
+                ];
+                for (const { id, notAfter, writeAt } of cases) {
+                    await store.insertGrant(
+                        grant(id, { duration: '1h', expiresAt: at(60) }),
+                        audit({ grantId: id })
+                    );
+                    await store.insertRefreshToken(rt('live-' + id, { grantId: id }));
+                    // The service checked it was live; its end has passed by the time of the write.
+                    const changed = await store.setGrantDuration(
+                        id,
+                        { grantType: 'persistent', expiresAt: null, duration: 'ongoing' },
+                        audit({ eventId: 'urn:uuid:late-' + id, grantId: id }),
+                        () => ({ idleExpiresAt: at(9), absoluteExpiresAt: at(500) }),
+                        {
+                            notAfter,
+                            now: () => new Date(writeAt),
+                        }
+                    );
+                    expect(changed, id).toBe(false);
+                    expect(await store.getGrant(id), id).toEqual(
+                        grant(id, { duration: '1h', expiresAt: at(60), status: 'active' })
+                    );
+                    expect(await store.getRefreshToken('live-' + id), id).toMatchObject({
+                        idleExpiresAt: at(100),
+                        absoluteExpiresAt: at(200),
+                    });
+                    const ids = (await store.listEvents(SUBJECT, {}, { limit: 50 })).map(
+                        e => e.eventId
+                    );
+                    expect(ids, id).not.toContain('urn:uuid:late-' + id);
+                }
+
+                // Still live at the write: the same change goes through.
+                const id = 'urn:uuid:effective-end';
+                expect(
+                    await store.setGrantDuration(
+                        id,
+                        { grantType: 'persistent', expiresAt: null, duration: 'ongoing' },
+                        audit({ eventId: 'urn:uuid:in-time', grantId: id }),
+                        () => ({ idleExpiresAt: at(9), absoluteExpiresAt: at(500) }),
+                        { notAfter: at(30), now: () => new Date(at(29)) }
+                    )
+                ).toBe(true);
+            });
         });
 
         describe('writes each lifecycle change and its event atomically', () => {

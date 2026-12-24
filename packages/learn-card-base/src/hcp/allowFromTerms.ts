@@ -42,6 +42,10 @@ export type AllowFromTermsResult = { granted: number };
  * contract offers. Without it, a re-issue (as with existingOnly) keeps the expiry of the grant
  * it replaces, so editing terms never lengthens access; a first grant gets the contract's
  * default.
+ *
+ * `replaces` (LC-2462 review) is the id of the grant a duration pick for `client` replaces.
+ * The brain issues the pick only while that grant is still the app's live one, so a grant
+ * stopped meanwhile is not brought back.
  */
 export const allowHcpFromTerms = async (
     wallet: BespokeLearnCard,
@@ -50,13 +54,16 @@ export const allowHcpFromTerms = async (
         client,
         existingOnly = false,
         duration,
+        replaces,
     }: {
         contractUri: string;
         client?: string | null;
         existingOnly?: boolean;
         duration?: GrantDuration;
+        replaces?: string;
     }
 ): Promise<AllowFromTermsResult> => {
+    if (replaces && !client) throw new Error('A grant to replace needs the app it was given to');
     const terms = await findLiveTerms(wallet, contractUri);
     if (!terms) throw new Error('No live ConsentFlow terms for this contract');
     // Terms with no `hcp` say nothing about HCP, so the contract's own access stands.
@@ -91,6 +98,7 @@ export const allowHcpFromTerms = async (
             },
             ...(duration ? { duration } : {}),
             ...(existingOnly ? { reissue: true } : {}),
+            ...(replaces ? { replaces } : {}),
         });
     }
     return { granted: agents.length };
@@ -113,4 +121,18 @@ export const categoriesTheAppCannotUse = async (
     if (grants.length === 0) return [];
     const covered = new Set(grants.flatMap(grant => grant.access.flatMap(d => d.categories)));
     return categories.filter(category => !covered.has(category));
+};
+
+/**
+ * LC-2462: how long an OAuth app's sign-in grant lasts, from now. The brain changes the
+ * grant in place, so the app's tokens keep working without a new sign-in; it refuses a
+ * length the contract does not offer, or a grant that is not an OAuth sign-in's (those
+ * change through allowHcpFromTerms with `duration`).
+ */
+export const setHcpGrantDuration = async (
+    wallet: BespokeLearnCard,
+    { grantId, duration }: { grantId: string; duration: GrantDuration }
+): Promise<void> => {
+    const hcp: HcpClient = await wallet.invoke.getHcpClient();
+    await hcp.grants.setDuration.mutate({ grantId, duration });
 };
