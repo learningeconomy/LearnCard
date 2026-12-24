@@ -4,7 +4,6 @@ import { awsLambdaRequestHandler } from '@trpc/server/adapters/aws-lambda';
 import * as Sentry from '@sentry/serverless';
 import Fastify, { type FastifyInstance } from 'fastify';
 
-import app from './src/openapi';
 import { appRouter, createContext } from './src/app';
 import { createOpenApiAwsLambdaHandler } from './src/helpers/shim';
 import {
@@ -89,9 +88,15 @@ export const shareContentHandler = async (
     return proxy(event, context);
 };
 
-export const swaggerUiHandler = serverlessHttp(toServerlessApplication(app), {
-    basePath: '/docs',
-});
+// ./src/openapi builds the whole OpenAPI document (every route's zod schemas) when it loads,
+// and only the /docs function serves it, so load it on that function's first request.
+let swaggerUiProxy: Promise<ReturnType<typeof serverlessHttp>> | undefined;
+export const swaggerUiHandler: ReturnType<typeof serverlessHttp> = async (event, context) => {
+    swaggerUiProxy ??= import('./src/openapi').then(({ default: app }) =>
+        serverlessHttp(toServerlessApplication(app), { basePath: '/docs' })
+    );
+    return (await swaggerUiProxy)(event, context);
+};
 
 export const _openApiHandler = createOpenApiAwsLambdaHandler({
     router: appRouter,

@@ -43,7 +43,6 @@
     },
     "devDependencies": {
         "@learncard/did-web-plugin": "workspace:*",
-        "@learncard/types": "workspace:*",
         "@types/lodash": "^4.17.28",
         "@types/node": "^24.0.0",
         "aqu": "0.4.3",
@@ -58,6 +57,7 @@
         "@learncard/didkit-plugin": "workspace:*",
         "@learncard/helpers": "workspace:^",
         "@learncard/learn-cloud-client": "workspace:*",
+        "@learncard/types": "workspace:*",
         "json-stringify-deterministic": "^1.0.19",
         "lodash": "^4.17.21",
         "pbkdf2-hmac": "^1.2.1"

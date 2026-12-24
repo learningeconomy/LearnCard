@@ -18,3 +18,5 @@ export {
 } from './stageConfig';
 
 export { bootstrapLambda, type BootstrapLambdaOptions } from './bootstrapLambda';
+
+export { CORS_PREFLIGHT_RESPONSE, isCorsPreflight } from './corsPreflight';
