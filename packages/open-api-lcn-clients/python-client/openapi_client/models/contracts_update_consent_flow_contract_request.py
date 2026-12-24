@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, field_
 from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
 from openapi_client.models.contracts_update_consent_flow_contract_request_changes import ContractsUpdateConsentFlowContractRequestChanges
+from openapi_client.models.contracts_update_consent_flow_contract_request_referral_audience import ContractsUpdateConsentFlowContractRequestReferralAudience
 from typing import Optional, Set
 from typing_extensions import Self
 from pydantic_core import to_jsonable_python
@@ -36,7 +37,8 @@ class ContractsUpdateConsentFlowContractRequest(BaseModel):
     reconsent_deadline: Optional[datetime] = Field(default=None, alias="reconsentDeadline")
     dry_run: Optional[StrictBool] = Field(default=None, alias="dryRun")
     expected_version: Optional[Annotated[int, Field(le=9007199254740991, strict=True, gt=0)]] = Field(default=None, alias="expectedVersion")
-    __properties: ClassVar[List[str]] = ["uri", "changes", "reason", "reconsentDeadline", "dryRun", "expectedVersion"]
+    referral_audience: Optional[ContractsUpdateConsentFlowContractRequestReferralAudience] = Field(default=None, alias="referralAudience")
+    __properties: ClassVar[List[str]] = ["uri", "changes", "reason", "reconsentDeadline", "dryRun", "expectedVersion", "referralAudience"]
 
     @field_validator('reconsent_deadline', mode="before")
     def reconsent_deadline_validate_regular_expression(cls, value):
@@ -89,6 +91,9 @@ class ContractsUpdateConsentFlowContractRequest(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of changes
         if self.changes:
             _dict['changes'] = self.changes.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of referral_audience
+        if self.referral_audience:
+            _dict['referralAudience'] = self.referral_audience.to_dict()
         # Preserve a supplied nullable value.
         if self.reconsent_deadline is None and "reconsent_deadline" in self.model_fields_set and "reconsent_deadline" not in excluded_fields:
             _dict['reconsentDeadline'] = None
@@ -110,7 +115,8 @@ class ContractsUpdateConsentFlowContractRequest(BaseModel):
             "reason": obj.get("reason"),
             "reconsentDeadline": obj.get("reconsentDeadline"),
             "dryRun": obj.get("dryRun"),
-            "expectedVersion": obj.get("expectedVersion")
+            "expectedVersion": obj.get("expectedVersion"),
+            "referralAudience": ContractsUpdateConsentFlowContractRequestReferralAudience.from_dict(obj["referralAudience"]) if obj.get("referralAudience") is not None else None
         }
         # Missing properties must remain unset; explicit nulls still participate in validation.
         _obj = cls.model_validate({key: value for key, value in _values.items() if key in obj})

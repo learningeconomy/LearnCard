@@ -20,7 +20,7 @@ import json
 from pydantic import BaseModel, ConfigDict
 from typing import Any, ClassVar, Dict, List, Optional
 from openapi_client.models.contracts_create_consent_flow_contract_request_contract_read_personal_value import ContractsCreateConsentFlowContractRequestContractReadPersonalValue
-from openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract_read_credentials import ContractsUpdateConsentFlowContractRequestChangesContractReadCredentials
+from openapi_client.models.contracts_update_consent_flow_contract_request_changes_contract_write_credentials import ContractsUpdateConsentFlowContractRequestChangesContractWriteCredentials
 from typing import Optional, Set
 from typing_extensions import Self
 from pydantic_core import to_jsonable_python
@@ -29,7 +29,7 @@ class ContractsUpdateConsentFlowContractRequestChangesContractWrite(BaseModel):
     """
     ContractsUpdateConsentFlowContractRequestChangesContractWrite
     """ # noqa: E501
-    credentials: Optional[ContractsUpdateConsentFlowContractRequestChangesContractReadCredentials] = None
+    credentials: Optional[ContractsUpdateConsentFlowContractRequestChangesContractWriteCredentials] = None
     personal: Optional[Dict[str, Optional[ContractsCreateConsentFlowContractRequestContractReadPersonalValue]]] = None
     __properties: ClassVar[List[str]] = ["credentials", "personal"]
 
@@ -92,7 +92,7 @@ class ContractsUpdateConsentFlowContractRequestChangesContractWrite(BaseModel):
             return cls.model_validate(obj)
 
         _values = {
-            "credentials": ContractsUpdateConsentFlowContractRequestChangesContractReadCredentials.from_dict(obj["credentials"]) if obj.get("credentials") is not None else None,
+            "credentials": ContractsUpdateConsentFlowContractRequestChangesContractWriteCredentials.from_dict(obj["credentials"]) if obj.get("credentials") is not None else None,
             "personal": dict(
                 (_k, ContractsCreateConsentFlowContractRequestContractReadPersonalValue.from_dict(_v))
                 for _k, _v in obj["personal"].items()

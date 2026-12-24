@@ -17,10 +17,12 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 from typing import Any, ClassVar, Dict, List, Optional
-from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_contract_contract_write import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite
+from typing_extensions import Annotated
+from openapi_client.models.storage_resolve200_response_any_of_any_of1_hcp import StorageResolve200ResponseAnyOfAnyOf1Hcp
 from openapi_client.models.storage_resolve200_response_any_of_any_of1_read import StorageResolve200ResponseAnyOfAnyOf1Read
+from openapi_client.models.storage_resolve200_response_any_of_any_of1_write import StorageResolve200ResponseAnyOfAnyOf1Write
 from typing import Optional, Set
 from typing_extensions import Self
 from pydantic_core import to_jsonable_python
@@ -29,14 +31,16 @@ class ContractsGetAllContractRequestsForProfile200ResponseInnerContract(BaseMode
     """
     ContractsGetAllContractRequestsForProfile200ResponseInnerContract
     """ # noqa: E501
+    expected_issuers: Optional[Annotated[List[Annotated[str, Field(strict=True, max_length=2048)]], Field(max_length=50)]] = Field(default=None, alias="expectedIssuers")
     read: StorageResolve200ResponseAnyOfAnyOf1Read
-    write: CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite
+    write: StorageResolve200ResponseAnyOfAnyOf1Write
+    hcp: Optional[StorageResolve200ResponseAnyOfAnyOf1Hcp] = None
     uri: StrictStr
     name: Optional[StrictStr] = None
     image: Optional[StrictStr] = None
     description: Optional[StrictStr] = None
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["read", "write", "uri", "name", "image", "description"]
+    __properties: ClassVar[List[str]] = ["expectedIssuers", "read", "write", "hcp", "uri", "name", "image", "description"]
 
     model_config = ConfigDict(
         validate_by_name=True,
@@ -84,6 +88,9 @@ class ContractsGetAllContractRequestsForProfile200ResponseInnerContract(BaseMode
         # override the default output from pydantic by calling `to_dict()` of write
         if self.write:
             _dict['write'] = self.write.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of hcp
+        if self.hcp:
+            _dict['hcp'] = self.hcp.to_dict()
         # puts key-value pairs in additional_properties in the top level
         if self.additional_properties is not None:
             for _key, _value in self.additional_properties.items():
@@ -101,8 +108,10 @@ class ContractsGetAllContractRequestsForProfile200ResponseInnerContract(BaseMode
             return cls.model_validate(obj)
 
         _values = {
+            "expectedIssuers": obj.get("expectedIssuers"),
             "read": StorageResolve200ResponseAnyOfAnyOf1Read.from_dict(obj["read"]) if obj.get("read") is not None else None,
-            "write": CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite.from_dict(obj["write"]) if obj.get("write") is not None else None,
+            "write": StorageResolve200ResponseAnyOfAnyOf1Write.from_dict(obj["write"]) if obj.get("write") is not None else None,
+            "hcp": StorageResolve200ResponseAnyOfAnyOf1Hcp.from_dict(obj["hcp"]) if obj.get("hcp") is not None else None,
             "uri": obj.get("uri"),
             "name": obj.get("name"),
             "image": obj.get("image"),

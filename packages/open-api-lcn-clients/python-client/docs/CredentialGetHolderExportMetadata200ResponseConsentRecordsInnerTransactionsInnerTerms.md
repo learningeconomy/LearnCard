@@ -2,11 +2,14 @@
 
 ## Properties
 
-| Name               | Type                                                                                                                                                                                          | Description | Notes      |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
-| **read**           | [**CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsRead**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsRead.md) |             |
-| **write**          | [**CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsWrite**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsWrite.md)                                 |             |
-| **denied_writers** | **List[str]**                                                                                                                                                                                 |             | [optional] |
+| Name               | Type                                                                                                                                                                                                            | Description | Notes      |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
+| **external_grant** | [**CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsExternalGrant**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsExternalGrant.md) |             | [optional] |
+| **outcomes**       | **List[str]**                                                                                                                                                                                                   |             | [optional] |
+| **read**           | [**CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsRead**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsRead.md)                   |             |
+| **write**          | [**CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsWrite**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsWrite.md)                                                   |             |
+| **denied_writers** | **List[str]**                                                                                                                                                                                                   |             | [optional] |
+| **hcp**            | [**CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsHcp**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTransactionsInnerTermsHcp.md)                     |             | [optional] |
 
 ## Example
 

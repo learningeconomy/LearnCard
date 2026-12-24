@@ -17,8 +17,10 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict
-from typing import Any, ClassVar, Dict, List
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Any, ClassVar, Dict, List, Optional
+from typing_extensions import Annotated
+from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_contract_contract_hcp import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractHcp
 from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_contract_contract_read import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractRead
 from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_contract_contract_write import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite
 from typing import Optional, Set
@@ -29,10 +31,12 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractCon
     """
     CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContract
     """ # noqa: E501
+    expected_issuers: Optional[Annotated[List[Annotated[str, Field(strict=True, max_length=2048)]], Field(max_length=50)]] = Field(default=None, alias="expectedIssuers")
     read: CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractRead
     write: CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite
+    hcp: Optional[CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractHcp] = None
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["read", "write"]
+    __properties: ClassVar[List[str]] = ["expectedIssuers", "read", "write", "hcp"]
 
     model_config = ConfigDict(
         validate_by_name=True,
@@ -80,6 +84,9 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractCon
         # override the default output from pydantic by calling `to_dict()` of write
         if self.write:
             _dict['write'] = self.write.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of hcp
+        if self.hcp:
+            _dict['hcp'] = self.hcp.to_dict()
         # puts key-value pairs in additional_properties in the top level
         if self.additional_properties is not None:
             for _key, _value in self.additional_properties.items():
@@ -97,8 +104,10 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractCon
             return cls.model_validate(obj)
 
         _values = {
+            "expectedIssuers": obj.get("expectedIssuers"),
             "read": CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractRead.from_dict(obj["read"]) if obj.get("read") is not None else None,
-            "write": CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite.from_dict(obj["write"]) if obj.get("write") is not None else None
+            "write": CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWrite.from_dict(obj["write"]) if obj.get("write") is not None else None,
+            "hcp": CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractHcp.from_dict(obj["hcp"]) if obj.get("hcp") is not None else None
         }
         # Missing properties must remain unset; explicit nulls still participate in validation.
         _obj = cls.model_validate({key: value for key, value in _values.items() if key in obj})

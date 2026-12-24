@@ -44,7 +44,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContrac
                             type = 'credential', 
                             key = '', 
                             required = True, 
-                            reason = '', ), 
+                            reason = '', 
+                            can_write = True, ), 
                         change = 'added', 
                         label = '', 
                         subtitle = '', )
@@ -62,7 +63,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContrac
                             type = 'credential', 
                             key = '', 
                             required = True, 
-                            reason = '', ), 
+                            reason = '', 
+                            can_write = True, ), 
                         change = 'added', 
                         label = '', 
                         subtitle = '', )

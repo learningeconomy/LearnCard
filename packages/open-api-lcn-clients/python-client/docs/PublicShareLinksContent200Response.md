@@ -2,13 +2,15 @@
 
 ## Properties
 
-| Name                | Type                                                                      | Description | Notes |
-| ------------------- | ------------------------------------------------------------------------- | ----------- | ----- |
-| **id**              | **str**                                                                   |             |
-| **content_version** | **int**                                                                   |             |
-| **envelope**        | [**ShareLinksCreateRequestEnvelope**](ShareLinksCreateRequestEnvelope.md) |             |
-| **content_url**     | **str**                                                                   |             |
-| **receipt**         | **str**                                                                   |             |
+| Name                       | Type                                                                                                                    | Description | Notes      |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
+| **id**                     | **str**                                                                                                                 |             |
+| **content_version**        | **int**                                                                                                                 |             |
+| **envelope**               | [**ShareLinksCreateRequestEnvelope**](ShareLinksCreateRequestEnvelope.md)                                               |             |
+| **content_url**            | **str**                                                                                                                 |             |
+| **receipt**                | **str**                                                                                                                 |             |
+| **clr_endorsements_bound** | **bool**                                                                                                                |             | [optional] |
+| **clr_endorsement_access** | [**PublicShareLinksContent200ResponseClrEndorsementAccess**](PublicShareLinksContent200ResponseClrEndorsementAccess.md) |             | [optional] |
 
 ## Example
 

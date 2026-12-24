@@ -37,6 +37,9 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsWr
             return CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerTermsWriteCredentials(
                 categories = {
                     'key' : True
+                    },
+                can_write = {
+                    'key' : True
                     }
             )
         else:

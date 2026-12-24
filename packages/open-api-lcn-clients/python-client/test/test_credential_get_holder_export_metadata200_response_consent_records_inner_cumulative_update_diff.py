@@ -41,7 +41,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerCumulat
                         type = 'credential', 
                         key = '', 
                         required = True, 
-                        reason = '', )
+                        reason = '', 
+                        can_write = True, )
                     ],
                 removed = [
                     openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_latest_update_diff_removed_inner.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_latestUpdate_diff_removed_inner(
@@ -49,7 +50,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerCumulat
                         type = 'credential', 
                         key = '', 
                         required = True, 
-                        reason = '', )
+                        reason = '', 
+                        can_write = True, )
                     ],
                 changed = [
                     openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_latest_update_diff_removed_inner.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_latestUpdate_diff_removed_inner(
@@ -57,7 +59,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerCumulat
                         type = 'credential', 
                         key = '', 
                         required = True, 
-                        reason = '', )
+                        reason = '', 
+                        can_write = True, )
                     ],
                 details = [
                     openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_cumulative_update_diff_details_inner.credential_getHolderExportMetadata_200_response_consentRecords_inner_cumulativeUpdate_diff_details_inner(
@@ -74,7 +77,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerCumulat
                         type = 'credential', 
                         key = '', 
                         required = True, 
-                        reason = '', )
+                        reason = '', 
+                        can_write = True, )
                     ],
                 removed = [
                     openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_latest_update_diff_removed_inner.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_latestUpdate_diff_removed_inner(
@@ -82,7 +86,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerCumulat
                         type = 'credential', 
                         key = '', 
                         required = True, 
-                        reason = '', )
+                        reason = '', 
+                        can_write = True, )
                     ],
                 changed = [
                     openapi_client.models.credential_get_holder_export_metadata_200_response_consent_records_inner_contract_latest_update_diff_removed_inner.credential_getHolderExportMetadata_200_response_consentRecords_inner_contract_latestUpdate_diff_removed_inner(
@@ -90,7 +95,8 @@ class TestCredentialGetHolderExportMetadata200ResponseConsentRecordsInnerCumulat
                         type = 'credential', 
                         key = '', 
                         required = True, 
-                        reason = '', )
+                        reason = '', 
+                        can_write = True, )
                     ],
         )
         """

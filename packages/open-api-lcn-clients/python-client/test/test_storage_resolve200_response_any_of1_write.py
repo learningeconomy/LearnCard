@@ -38,6 +38,9 @@ class TestStorageResolve200ResponseAnyOf1Write(unittest.TestCase):
                 credentials = openapi_client.models.storage_resolve_200_response_any_of_1_write_credentials.storage_resolve_200_response_anyOf_1_write_credentials(
                     categories = {
                         'key' : True
+                        }, 
+                    can_write = {
+                        'key' : True
                         }, ),
                 personal = {
                     'key' : True
@@ -47,6 +50,9 @@ class TestStorageResolve200ResponseAnyOf1Write(unittest.TestCase):
             return StorageResolve200ResponseAnyOf1Write(
                 credentials = openapi_client.models.storage_resolve_200_response_any_of_1_write_credentials.storage_resolve_200_response_anyOf_1_write_credentials(
                     categories = {
+                        'key' : True
+                        }, 
+                    can_write = {
                         'key' : True
                         }, ),
                 personal = {

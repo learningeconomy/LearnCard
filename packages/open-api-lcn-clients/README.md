@@ -67,6 +67,36 @@ the exported schema and actual source validator reject that prepared payload.
 The source-owned `x-python-preserve-explicit-null` annotation preserves this
 existing strict allocation case without changing serialization for other models.
 
+## Python package version
+
+The Python client package version is `2.0.0`, set by
+`--additional-properties=packageVersion=2.0.0` in `generate-python.sh`. The
+OpenAPI document version stays `1.0.0`. Regeneration, including the bot-opened
+`open-api-generator` pull requests, keeps `2.0.0`. Change the version in that
+flag, not by editing generated files, because generation replaces
+`python-client/`.
+
+This file is not generated, so it is the durable place for Python client release
+notes. `python-client/README.md` is regenerated on every run.
+
+### 2.0.0 breaking changes
+
+Compared with the `1.0.0` client on `main`:
+
+- `BoostSend200ResponseInboxRefreshRefreshServiceAuthorization` is no longer
+  exported, and its module
+  `openapi_client/models/boost_send200_response_inbox_refresh_refresh_service_authorization.py`
+  is removed. There is no compatibility alias. The same model is now
+  `BoostSend200ResponseInboxRefreshRefreshServiceAnyOfAuthorization` in
+  `openapi_client/models/boost_send200_response_inbox_refresh_refresh_service_any_of_authorization.py`.
+- `BoostSend200ResponseInboxRefreshRefreshService` is no longer a flat model
+  with `.id`, `.type`, and `.authorization`. It is an `anyOf` wrapper whose
+  value is `.actual_instance`: either a
+  `BoostSend200ResponseInboxRefreshRefreshServiceAnyOf` (the previous flat
+  shape, with `.id`, `.type`, and `.authorization`) or a
+  `List[BoostSendBoostRequestCredentialAnyOfRefreshServiceAnyOf]`. Read the
+  fields from `.actual_instance` after checking its type.
+
 ## Offline verification
 
 Use Python 3.14.7 and the complete pinned verification dependency set:

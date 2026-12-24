@@ -19,7 +19,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict
 from typing import Any, ClassVar, Dict, List
-from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_contract_contract_read_personal_value import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadPersonalValue
+from openapi_client.models.credential_get_holder_export_metadata200_response_consent_records_inner_contract_contract_write_credentials_categories_value import CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentialsCategoriesValue
 from typing import Optional, Set
 from typing_extensions import Self
 from pydantic_core import to_jsonable_python
@@ -28,7 +28,8 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractCon
     """
     CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentials
     """ # noqa: E501
-    categories: Dict[str, CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadPersonalValue]
+    categories: Dict[str, CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentialsCategoriesValue]
+    additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["categories"]
 
     model_config = ConfigDict(
@@ -60,8 +61,10 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractCon
 
         * Unset `None` defaults and nonnullable optional values are omitted.
           Nullable values and explicitly marked strict inputs preserve supplied `None`.
+        * Fields in `self.additional_properties` are added to the output dict.
         """
         excluded_fields: Set[str] = set([
+            "additional_properties",
         ])
 
         _dict = self.model_dump(
@@ -75,6 +78,11 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractCon
             for _key_categories in self.categories:
                 _field_dict[_key_categories] = self.categories[_key_categories].to_dict() if self.categories[_key_categories] is not None else None
             _dict['categories'] = _field_dict
+        # puts key-value pairs in additional_properties in the top level
+        if self.additional_properties is not None:
+            for _key, _value in self.additional_properties.items():
+                _dict[_key] = _value
+
         return _dict
 
     @classmethod
@@ -88,7 +96,7 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractCon
 
         _values = {
             "categories": dict(
-                (_k, CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadPersonalValue.from_dict(_v))
+                (_k, CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentialsCategoriesValue.from_dict(_v))
                 for _k, _v in obj["categories"].items()
             )
             if obj.get("categories") is not None
@@ -96,6 +104,11 @@ class CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractCon
         }
         # Missing properties must remain unset; explicit nulls still participate in validation.
         _obj = cls.model_validate({key: value for key, value in _values.items() if key in obj})
+        # store additional fields in additional_properties
+        for _key in obj.keys():
+            if _key not in cls.__properties:
+                _obj.additional_properties[_key] = obj.get(_key)
+
         return _obj
 
 

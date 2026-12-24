@@ -35,7 +35,8 @@ class TestContractsDenyContractRequestRequest(unittest.TestCase):
         model = ContractsDenyContractRequestRequest()
         if include_optional:
             return ContractsDenyContractRequestRequest(
-                contract_uri = ''
+                contract_uri = '',
+                request_id = '0'
             )
         else:
             return ContractsDenyContractRequestRequest(

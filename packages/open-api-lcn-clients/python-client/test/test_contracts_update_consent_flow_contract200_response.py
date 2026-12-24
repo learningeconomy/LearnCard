@@ -48,7 +48,8 @@ class TestContractsUpdateConsentFlowContract200Response(unittest.TestCase):
                                 type = 'credential', 
                                 key = '', 
                                 required = True, 
-                                reason = '', ), 
+                                reason = '', 
+                                can_write = True, ), 
                             change = 'added', 
                             label = '', 
                             subtitle = '', )
@@ -70,7 +71,8 @@ class TestContractsUpdateConsentFlowContract200Response(unittest.TestCase):
                                 type = 'credential', 
                                 key = '', 
                                 required = True, 
-                                reason = '', ), 
+                                reason = '', 
+                                can_write = True, ), 
                             change = 'added', 
                             label = '', 
                             subtitle = '', )

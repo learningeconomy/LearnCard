@@ -30,6 +30,7 @@ class ContractsCreateConsentFlowContractRequest(BaseModel):
     """
     ContractsCreateConsentFlowContractRequest
     """ # noqa: E501
+    referral_program: Optional[Annotated[str, Field(min_length=1, strict=True, max_length=100)]] = Field(default=None, alias="referralProgram")
     contract: ContractsCreateConsentFlowContractRequestContract
     name: StrictStr
     subtitle: Optional[StrictStr] = None
@@ -43,7 +44,7 @@ class ContractsCreateConsentFlowContractRequest(BaseModel):
     autoboosts: Optional[List[ContractsCreateConsentFlowContractRequestAutoboostsInner]] = None
     writers: Optional[List[StrictStr]] = None
     recipients: Optional[Annotated[List[StrictStr], Field(max_length=50)]] = None
-    __properties: ClassVar[List[str]] = ["contract", "name", "subtitle", "description", "reasonForAccessing", "needsGuardianConsent", "redirectUrl", "frontDoorBoostUri", "image", "expiresAt", "autoboosts", "writers", "recipients"]
+    __properties: ClassVar[List[str]] = ["referralProgram", "contract", "name", "subtitle", "description", "reasonForAccessing", "needsGuardianConsent", "redirectUrl", "frontDoorBoostUri", "image", "expiresAt", "autoboosts", "writers", "recipients"]
 
     model_config = ConfigDict(
         validate_by_name=True,
@@ -104,6 +105,7 @@ class ContractsCreateConsentFlowContractRequest(BaseModel):
             return cls.model_validate(obj)
 
         _values = {
+            "referralProgram": obj.get("referralProgram"),
             "contract": ContractsCreateConsentFlowContractRequestContract.from_dict(obj["contract"]) if obj.get("contract") is not None else None,
             "name": obj.get("name"),
             "subtitle": obj.get("subtitle"),

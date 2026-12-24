@@ -17,7 +17,7 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 from typing import Any, ClassVar, Dict, List, Optional
 from typing import Optional, Set
 from typing_extensions import Self
@@ -33,8 +33,19 @@ class ContractsGetCredentialsForContract200ResponseRecordsInner(BaseModel):
     boost_uri: StrictStr = Field(alias="boostUri")
     category: Optional[StrictStr] = None
     var_date: StrictStr = Field(alias="date")
+    action: Optional[StrictStr] = None
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["credentialUri", "termsUri", "contractUri", "boostUri", "category", "date"]
+    __properties: ClassVar[List[str]] = ["credentialUri", "termsUri", "contractUri", "boostUri", "category", "date", "action"]
+
+    @field_validator('action')
+    def action_validate_enum(cls, value):
+        """Validates the enum"""
+        if value is None:
+            return value
+
+        if value not in set(['write', 'suggest']):
+            raise ValueError("must be one of enum values ('write', 'suggest')")
+        return value
 
     model_config = ConfigDict(
         validate_by_name=True,
@@ -98,7 +109,8 @@ class ContractsGetCredentialsForContract200ResponseRecordsInner(BaseModel):
             "contractUri": obj.get("contractUri"),
             "boostUri": obj.get("boostUri"),
             "category": obj.get("category"),
-            "date": obj.get("date")
+            "date": obj.get("date"),
+            "action": obj.get("action")
         }
         # Missing properties must remain unset; explicit nulls still participate in validation.
         _obj = cls.model_validate({key: value for key, value in _values.items() if key in obj})

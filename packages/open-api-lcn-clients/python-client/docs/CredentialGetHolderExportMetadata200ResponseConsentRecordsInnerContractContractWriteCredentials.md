@@ -2,9 +2,9 @@
 
 ## Properties
 
-| Name           | Type                                                                                                                                                                                                                   | Description | Notes |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ----- |
-| **categories** | [**Dict[str, CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadPersonalValue]**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractReadPersonalValue.md) |             |
+| Name           | Type                                                                                                                                                                                                                                               | Description | Notes |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ----- |
+| **categories** | [**Dict[str, CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentialsCategoriesValue]**](CredentialGetHolderExportMetadata200ResponseConsentRecordsInnerContractContractWriteCredentialsCategoriesValue.md) |             |
 
 ## Example
 

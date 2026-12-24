@@ -2,10 +2,12 @@
 
 ## Properties
 
-| Name      | Type                                                                                                                                  | Description | Notes      |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
-| **read**  | [**ContractsUpdateConsentFlowContractRequestChangesContractRead**](ContractsUpdateConsentFlowContractRequestChangesContractRead.md)   |             | [optional] |
-| **write** | [**ContractsUpdateConsentFlowContractRequestChangesContractWrite**](ContractsUpdateConsentFlowContractRequestChangesContractWrite.md) |             | [optional] |
+| Name                 | Type                                                                                                                                  | Description | Notes      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- |
+| **expected_issuers** | **List[str]**                                                                                                                         |             | [optional] |
+| **read**             | [**ContractsUpdateConsentFlowContractRequestChangesContractRead**](ContractsUpdateConsentFlowContractRequestChangesContractRead.md)   |             | [optional] |
+| **write**            | [**ContractsUpdateConsentFlowContractRequestChangesContractWrite**](ContractsUpdateConsentFlowContractRequestChangesContractWrite.md) |             | [optional] |
+| **hcp**              | [**ContractsUpdateConsentFlowContractRequestChangesContractHcp**](ContractsUpdateConsentFlowContractRequestChangesContractHcp.md)     |             | [optional] |
 
 ## Example
 
