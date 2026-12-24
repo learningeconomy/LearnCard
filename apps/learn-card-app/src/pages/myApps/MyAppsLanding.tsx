@@ -1,3 +1,4 @@
+import { useOpenDataSharingDrawer } from '../data-sharing/useOpenDataSharingDrawer';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useDeviceTypeByWidth, useFeatureConfig } from 'learn-card-base';
@@ -57,6 +58,7 @@ const MOBILE_HEADER_STYLE: React.CSSProperties = {
 
 const MyAppsLanding: React.FC = () => {
     const navigate = useNavigate();
+    const openDataSharingDrawer = useOpenDataSharingDrawer();
     const { search } = useLocation();
     const { isMobile } = useDeviceTypeByWidth();
     const { apps: moreApps, isSuggested, isLoading: isLoadingMore } = useMoreApps();
@@ -84,7 +86,13 @@ const MyAppsLanding: React.FC = () => {
         if (hasDeepLink) navigate(`/launchpad/browse${search}`, { replace: true });
     }, [hasDeepLink, search, navigate]);
 
-    const helpers = useMemo(() => ({ push: (path: string) => navigate(path) }), [navigate]);
+    const helpers = useMemo(
+        () => ({
+            push: (path: string) => navigate(path),
+            openDataSharing: openDataSharingDrawer,
+        }),
+        [navigate, openDataSharingDrawer]
+    );
 
     const query = searchInput.trim().toLowerCase();
     const isSearching = query.length > 0;

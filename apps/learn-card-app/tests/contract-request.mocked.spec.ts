@@ -258,7 +258,9 @@ test.use({ screenshot: 'only-on-failure' });
 const openPrivacyAndData = async (page: Page): Promise<void> => {
     await page.getByRole('button', { name: 'Open profile', exact: true }).click();
     await page.getByRole('button', { name: 'Data Sharing', exact: true }).click();
-    await expect(page).toHaveURL(/\/privacy-and-data$/);
+    await expect(page.getByRole('heading', { name: 'Data Sharing', exact: true })).toBeVisible({
+        timeout: 30_000,
+    });
 };
 
 test.describe('Generic referrals @mocked', () => {
@@ -283,7 +285,9 @@ test.describe('Generic referrals @mocked', () => {
             );
             await expect(page.getByTestId('contract-request-card')).toHaveCount(0);
             await openPrivacyAndData(page);
-            await expect(page.getByRole('heading', { name: /Privacy/ }).first()).toBeAttached({
+            await expect(
+                page.getByRole('heading', { name: 'Data Sharing', exact: true })
+            ).toBeVisible({
                 timeout: 30_000,
             });
             await expect(page.getByTestId('pending-contract-requests')).toHaveCount(0);
@@ -352,6 +356,10 @@ test.describe('Generic referrals @mocked', () => {
         }, testInfo) => {
             await setup(page, { connected: true, recipients });
             await openPrivacyAndData(page);
+            const appsButton = page.getByRole('button', { name: /Apps & AI Access/ });
+            if ((await appsButton.getAttribute('aria-expanded')) !== 'true') {
+                await appsButton.click();
+            }
             await page.getByText('Partner services', { exact: true }).click();
             const detailsAudience = page.getByTestId('contract-shared-with');
             if (recipients) {

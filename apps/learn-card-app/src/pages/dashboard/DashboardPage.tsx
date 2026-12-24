@@ -1,3 +1,4 @@
+import { useOpenDataSharingDrawer } from '../data-sharing/useOpenDataSharingDrawer';
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { wasProtectStepOffered } from '../../components/recovery/protectStepFlag';
 import { useNavigate } from 'react-router';
@@ -224,6 +225,7 @@ const DashboardPage: React.FC = () => {
     // LC-1921: shared right-loading profile/settings modal, same entry point as
     // the side-menu Settings row and the header avatar.
     const openMyLearnCard = useOpenMyLearnCard();
+    const openDataSharingDrawer = useOpenDataSharingDrawer();
     const openNotifications = useOpenNotifications();
     const openQrScanner = () => {
         openHeaderModal(
@@ -236,8 +238,8 @@ const DashboardPage: React.FC = () => {
         );
     };
     const openManageDataSharing = useCallback(() => {
-        navigate('/privacy-and-data');
-    }, [navigate]);
+        openDataSharingDrawer();
+    }, [openDataSharingDrawer]);
 
     const pathways = pathwayStore.use.pathways();
     const activePathwayId = pathwayStore.use.activePathwayId();

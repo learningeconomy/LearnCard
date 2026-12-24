@@ -17,6 +17,7 @@ import SchoolConnectTileIcon from './icons/SchoolConnectTileIcon';
 
 export type ShortcutActionHelpers = {
     push: (path: string) => void;
+    openDataSharing?: () => void;
 };
 
 export type LearnCardAppShortcut = {
@@ -114,7 +115,8 @@ export const LEARNCARD_APP_SHORTCUTS: LearnCardAppShortcut[] = [
         gradientFrom: '#FDE047',
         gradientTo: '#FACC15',
         Icon: DataSharingTileIcon,
-        getAction: route('/privacy-and-data'),
+        getAction: h => () =>
+            h.openDataSharing ? h.openDataSharing() : h.push('/privacy-and-data'),
     },
     {
         key: 'families',

@@ -102,19 +102,27 @@ export default async function verifyReferralOutcomes(v: VerificationContext) {
         return ReadableDeliveryPageValidator.parse(await response.json());
     };
     await v.step(page, 'consent-referral-outcome', async () => {
-        const editor = page.getByRole('dialog', { name: /^Edit Access$/i });
+        // /privacy-and-data now hosts the Data Sharing drawer: connected apps live in the
+        // collapsed "Apps & AI Access" accordion, and each app's detail view owns its
+        // referral outcomes ("Add an outcome").
+        const appRow = page.getByRole('button', { name: new RegExp(name) });
+        const openAppDetail = async () => {
+            const accordion = page.getByRole('button', { name: /Apps & AI Access/ });
+            await expect(accordion).toBeVisible({ timeout: 60_000 });
+            if ((await accordion.getAttribute('aria-expanded')) !== 'true') {
+                await accordion.click();
+            }
+            await appRow.click();
+        };
+        const addOutcome = page.getByRole('button', { name: 'Add an outcome', exact: true });
         const expectCleanEditor = async () => {
-            await expect(editor.getByTestId('consent-privacy-and-data')).toBeVisible();
-            await expect(
-                editor.getByRole('button', { name: 'Add an outcome', exact: true })
-            ).toBeEnabled();
-            await expect(editor.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+            await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+            await expect(addOutcome).toBeEnabled();
         };
 
         await page.goto('/privacy-and-data?insets=47,34');
-        await page.getByRole('button', { name: new RegExp(name) }).click();
-        await page.getByRole('button', { name: /^Edit Access$/i }).click();
-        await page.getByRole('button', { name: 'Add an outcome', exact: true }).click();
+        await openAppDetail();
+        await addOutcome.click();
         await expect(page.getByRole('heading', { name: 'Referral outcomes' })).toBeVisible();
         await expect(page.getByTestId('outcome-audience')).toContainText(recipient.displayName);
         await expect(
@@ -177,19 +185,11 @@ export default async function verifyReferralOutcomes(v: VerificationContext) {
         await otherLearner.invoke.detachReferralOutcome(otherConsent.uri, uri, audienceVersion);
         await page.getByRole('button', { name: 'Close', exact: true }).click();
         await expectCleanEditor();
-        await editor.getByRole('button', { name: 'Back', exact: true }).click();
-        await expect(
-            page
-                .getByRole('dialog', { name: 'App details', exact: true })
-                .getByText('Selected outcomes: 1', { exact: true })
-        ).toBeVisible();
+        await expect(page.getByText('1 outcome shared', { exact: true })).toBeVisible();
         await v.capture(page, 'referral-outcome-permissions');
         await page.reload();
-        await expect(page.getByRole('button', { name: new RegExp(name) })).toContainText(
-            'Selected outcomes: 1'
-        );
-        await page.getByRole('button', { name: new RegExp(name) }).click();
-        await page.getByRole('button', { name: /^Edit Access$/i }).click();
+        await openAppDetail();
+        await expect(page.getByText('1 outcome shared', { exact: true })).toBeVisible();
         await page.getByRole('button', { name: 'Add an outcome', exact: true }).click();
         await expect(
             page.getByRole('button', { name: 'Remove outcome 1', exact: true })

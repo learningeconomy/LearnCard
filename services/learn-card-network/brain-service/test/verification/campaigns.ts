@@ -55,6 +55,11 @@ const script: VerificationScript = async v => {
         // wallet to boot (~25s on hosted runners), so it gets the catalog journeys' UI_TIMEOUT
         // rather than the shared 30s assertion budget.
         await page.goto('/privacy-and-data');
+        // /privacy-and-data now hosts the Data Sharing drawer; announcement switches live
+        // under the "Product announcements" row.
+        const announcements = page.getByRole('button', { name: 'Product announcements' });
+        await v.expect(announcements).toBeVisible({ timeout: UI_TIMEOUT });
+        await announcements.click();
         const email = page.getByRole('switch', { name: 'Email', exact: true });
         const push = page.getByRole('switch', { name: 'Push notifications', exact: true });
         await v.expect(email).toHaveAttribute('aria-checked', 'true', { timeout: UI_TIMEOUT });
@@ -63,6 +68,8 @@ const script: VerificationScript = async v => {
         await push.click();
         await v.expect(push).toHaveAttribute('aria-checked', 'false');
         await page.reload();
+        await v.expect(announcements).toBeVisible({ timeout: UI_TIMEOUT });
+        await announcements.click();
         await v.expect(email).toHaveAttribute('aria-checked', 'false', { timeout: UI_TIMEOUT });
         await v.expect(push).toHaveAttribute('aria-checked', 'false');
         v.expect(await learner.invoke.getAnnouncementPreferences()).toEqual({
