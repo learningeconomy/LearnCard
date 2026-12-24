@@ -1,5 +1,26 @@
 # lca-api-plugin
 
+## 6.0.3
+
+### Patch Changes
+
+- [#2359](https://github.com/learningeconomy/LearnCard/pull/2359) [`489f35945287f8a8d67e0af01044b9257ddb5f1c`](https://github.com/learningeconomy/LearnCard/commit/489f35945287f8a8d67e0af01044b9257ddb5f1c) Thanks [@Custard7](https://github.com/Custard7)! - Retry a transcript issuer's transient failures durably. When the issuer is unreachable before the request is sent, or answers 429, 502, 503 or 504, the request stays `requested` with `issuerRetry` set, and the new `transcriptIssuerRetry` scheduled job (every minute, 60-second timeout, new attempts only in its first 30 seconds) re-sends it with the same `jti`/`request_id` in a freshly signed assertion: up to 6 attempts in all, backing off from 30 seconds to 8 minutes, honoring `Retry-After` between 30 seconds and 15 minutes. A 409 on a retry means the issuer already has it. A delivery stops the retries; running out of attempts marks the request `failed`. `transcripts.request` and `transcripts.getStatus` return `retrying: true` meanwhile, and the app says "We're getting your transcript from your school. We'll let you know." instead of an error. A timeout after sending is still kept as `requested` and never retried.
+
+    Only requests the issuer answered (accepted, `none_yet`, or ambiguous) count toward the per-account budget of 5 per hour; a separate cap of 15 raw attempts per hour, the lock, and dedupe (which now also covers a request still being retried) keep abuse protection.
+
+- [#2357](https://github.com/learningeconomy/LearnCard/pull/2357) [`d531879761ef2dba8eed48eaffa602f315c4c488`](https://github.com/learningeconomy/LearnCard/commit/d531879761ef2dba8eed48eaffa602f315c4c488) Thanks [@Custard7](https://github.com/Custard7)! - Link a delivered transcript to its request on the server. When the network delivers a credential from a configured transcript issuer's profile, lca-api records `deliveredAt` (the network's `sent` time) and `deliveredCredentialUri` on the recipient account's open request, using only authenticated facts: the sender profile, the recipient and the delivery time (at most 5 minutes before the request). Linking never overwrites a link, never touches a received request, and never fails notification ingest. `transcripts.getStatus` exposes both fields, and a scheduled check (`transcriptDeliveryReconciler`, every 15 minutes) logs `transcripts.delivery.unclaimed` with counts only when a linked delivery is still not received after 15 minutes.
+
+    The app claims exactly the linked credential (still checking its issuer DID, `ClrCredential` type, subject and verification) and falls back to scanning when there is no link or the linked credential fails those checks. The transcript card shows "Arrived, adding it to your Passport" as soon as a delivery is linked.
+
+- [#2359](https://github.com/learningeconomy/LearnCard/pull/2359) [`489f35945287f8a8d67e0af01044b9257ddb5f1c`](https://github.com/learningeconomy/LearnCard/commit/489f35945287f8a8d67e0af01044b9257ddb5f1c) Thanks [@Custard7](https://github.com/Custard7)! - Tier how an arriving transcript is judged: first whether it is this request's transcript (sender profile, issuer DID, `ClrCredential`, delivered after the request, request-ID echo), then how well it verifies. A transient or inconclusive verification problem (DID resolution, status-list fetch, network, JSON-LD context load, unrecognized errors) is retried and never cached as a rejection; after 3 inconclusive checks over at least 30 seconds the transcript is accepted anyway, and the viewer shows each record's verification status. A definitive problem (wrong subject, missing or bad signature, revoked, suspended, expired) is never claimed: the card and request flow say "We received a record from your school but couldn't confirm it" and offer **Request Again**, which replaces that request inside the dedupe window (`transcripts.request` takes an optional `replaceRequestId`; budget and lock still apply). `classifyVerificationProblems` in `learn-card-base` is the shared classifier, using the same evidence rules as the CLR viewer.
+
+- Updated dependencies [[`05e8900a0edad4dfb89609cfbfcc7c8046a253fb`](https://github.com/learningeconomy/LearnCard/commit/05e8900a0edad4dfb89609cfbfcc7c8046a253fb), [`6e1634968369dda54d5ff98b36b6133608e73227`](https://github.com/learningeconomy/LearnCard/commit/6e1634968369dda54d5ff98b36b6133608e73227), [`395fab0f9a5bf62658655406500f5c790b988950`](https://github.com/learningeconomy/LearnCard/commit/395fab0f9a5bf62658655406500f5c790b988950), [`d9a2475063ee1b1e037fe32635046c7d932bb26a`](https://github.com/learningeconomy/LearnCard/commit/d9a2475063ee1b1e037fe32635046c7d932bb26a)]:
+    - @learncard/types@7.7.0
+    - @learncard/lca-api-client@2.0.1
+    - @learncard/core@11.0.7
+    - @learncard/init@5.0.3
+    - @learncard/didkit-plugin@2.0.7
+
 ## 6.0.2
 
 ### Patch Changes

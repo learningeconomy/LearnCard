@@ -1,5 +1,13 @@
 # @learncard/app-store-demo-basic-launchpad
 
+## 0.0.66
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @learncard/init@5.0.3
+    - @learncard/partner-connect@1.0.7
+
 ## 0.0.65
 
 ### Patch Changes
