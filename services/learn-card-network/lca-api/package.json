@@ -1,6 +1,6 @@
 {
     "name": "@learncard/lca-api-service",
-    "version": "1.10.4",
+    "version": "1.11.0",
     "description": "",
     "engines": {
         "node": ">=24.12 <25"

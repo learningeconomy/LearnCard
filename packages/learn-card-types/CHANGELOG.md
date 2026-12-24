@@ -1,5 +1,17 @@
 # learn-card-types
 
+## 7.7.0
+
+### Minor Changes
+
+- [#2285](https://github.com/learningeconomy/LearnCard/pull/2285) [`05e8900a0edad4dfb89609cfbfcc7c8046a253fb`](https://github.com/learningeconomy/LearnCard/commit/05e8900a0edad4dfb89609cfbfcc7c8046a253fb) Thanks [@TaylorBeeston](https://github.com/TaylorBeeston)! - MCP sign-in to HCP now goes through ConsentFlow (LC-2461). When a host such as Claude Code signs in, the brain finds or creates that client's own ConsentFlow contract (`hcp.v1.oauth.contract`), and the app shows the standard ConsentFlow confirmation with category toggles, purpose and duration in place of the duration picker. Accepting creates the person's terms and a grant from them; `hcp.v1.oauth.approveFromTerms` then completes the sign-in for that grant. The token's scope is everything the host asked for and the live grant decides each call, so narrowing or withdrawing the terms in Privacy & data takes effect on the next MCP call and refresh, and a category the host asked for but the person left off at sign-in works on the same token once it is switched on. A requested write stays a write (suggest-write) and is never turned into a read. `ConsentFlowContractHcp` accepts `write` in `actions` and an optional `categoryActions`. HCP now reads a blank ConsentFlow terms expiry as no expiry, as ConsentFlow does, so saving edited terms in Privacy & data no longer cuts an HCP app off. Privacy & data counts and lists the HCP categories an app can read. The contract owner is a private service profile whose ID prefix `hcp-oauth-` is now reserved. `learn-card-base` replaces `useHcpOAuthApprove` with `useHcpOAuthContract` and `useHcpOAuthApproveFromTerms`. The HCP E2E stack ports can be moved with `HCP_E2E_*_PORT`. The HCP MCP tools make suggest-only plain: `hcp://grant` lists each category's `access` as read, suggest or write; a write to a suggest-only category returns `status: "pending_suggestion"` with a note; reading its own pending suggestion by ref returns that status instead of scope-denied; a model-inferred write defaults `assertedBy` to the client.
+
+- [#2329](https://github.com/learningeconomy/LearnCard/pull/2329) [`6e1634968369dda54d5ff98b36b6133608e73227`](https://github.com/learningeconomy/LearnCard/commit/6e1634968369dda54d5ff98b36b6133608e73227) Thanks [@goblincore](https://github.com/goblincore)! - Let users preview a personal badge addressed by email in Recognition MCP and confirm the email delivery in LearnCard.
+
+- [#2335](https://github.com/learningeconomy/LearnCard/pull/2335) [`395fab0f9a5bf62658655406500f5c790b988950`](https://github.com/learningeconomy/LearnCard/commit/395fab0f9a5bf62658655406500f5c790b988950) Thanks [@goblincore](https://github.com/goblincore)! - Let personal Recognition connections preview, save, and reuse badge templates with separate consent and a confirmation for each save or send.
+
+- [#2328](https://github.com/learningeconomy/LearnCard/pull/2328) [`d9a2475063ee1b1e037fe32635046c7d932bb26a`](https://github.com/learningeconomy/LearnCard/commit/d9a2475063ee1b1e037fe32635046c7d932bb26a) Thanks [@goblincore](https://github.com/goblincore)! - Preview personal badges in a Recognition MCP client and confirm delivery with the sender’s LearnCard wallet.
+
 ## 7.6.0
 
 ### Minor Changes
