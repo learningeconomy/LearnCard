@@ -8,9 +8,15 @@ export const completeIssueCredential: (a: number, b: number, c: number, d: numbe
 export const completeIssuePresentation: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
 export const contextLoader: (a: number, b: number) => number;
 export const createDagJwe: (a: number, b: number, c: number) => number;
+export const createDagJweExact: (a: number, b: number, c: number) => number;
+export const createDagJweForKeys: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
 export const createJwe: (a: number, b: number, c: number, d: number) => number;
+export const createJweExact: (a: number, b: number, c: number, d: number) => number;
+export const createJweForKeys: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
 export const decryptDagJwe: (a: number, b: number, c: number, d: number) => number;
 export const decryptJwe: (a: number, b: number, c: number, d: number) => number;
+export const deriveXWingKeyFromBytes: (a: number, b: number, c: number) => void;
+export const deriveXWingKeyFromJwk: (a: number, b: number, c: number) => void;
 export const didResolver: (a: number, b: number, c: number, d: number) => number;
 export const didToVerificationMethod: (a: number, b: number) => number;
 export const generateEd25519Key: (a: number) => void;
