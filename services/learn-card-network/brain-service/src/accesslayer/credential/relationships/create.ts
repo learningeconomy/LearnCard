@@ -4,6 +4,11 @@ import {
 } from '@helpers/contract-write-mode.helpers';
 import { termsReferralSnapshotCypher } from '@helpers/consent-referral.helpers';
 import { QueryBuilder, BindParam } from 'neogma';
+import type { ContractWriteKeyClaim } from '@accesslayer/consentflowcontract/contract-write-key';
+import {
+    contractWriteAllowed,
+    contractExternalGrantMatches,
+} from '@accesslayer/consentflowcontract/write-gate';
 import { neogma } from '@instance';
 import type { Transaction } from 'neo4j-driver';
 import type { ConsentFlowExternalGrantExpectation } from '@learncard/types';
@@ -267,6 +272,7 @@ export const createContractCredentialRelationships = async ({
     allowConsumedOneTime = false,
     forceSuggest = false,
     referralSelfTestClaim,
+    contractWriteKeyClaim,
 }: {
     issuer: CredentialIssuer;
     writerProfileId: string;
@@ -283,6 +289,7 @@ export const createContractCredentialRelationships = async ({
     /** The sender asked for a suggestion even where it could write (LC-2423). */
     forceSuggest?: boolean;
     referralSelfTestClaim?: ReferralSelfTestIssuanceClaim;
+    contractWriteKeyClaim?: ContractWriteKeyClaim;
 }): Promise<ContractWriteAction> => {
     const date = new Date().toISOString();
     const owner = getIssuerOwnerProfile(issuer);
@@ -314,6 +321,7 @@ export const createContractCredentialRelationships = async ({
                 listingIds,
                 allowConsumedOneTime,
                 forceSuggest,
+                ...(contractWriteKeyClaim && { keyClaim: contractWriteKeyClaim }),
                 ...(referralSelfTestClaim && {
                     testId: referralSelfTestClaim.id,
                     testOwnerToken: referralSelfTestClaim.ownerToken,
@@ -333,21 +341,9 @@ export const createContractCredentialRelationships = async ({
                 MATCH (terms:ConsentFlowTerms {id:$termsId})-[:CONSENTS_TO]->(contract:ConsentFlowContract)
                 SET contract.audienceLock = coalesce(contract.audienceLock, 0) + 1
                 WITH terms, contract
-                WHERE coalesce(contract.status, 'active') <> 'retired'
-                  AND contract.currentVersion = $expectedVersion
-                  AND terms.consentedVersion = $expectedVersion
-                  AND (terms.status = 'live' OR
-                    ($allowConsumedOneTime AND terms.status = 'consumed' AND terms.oneTime = true))
-                  AND (terms.expiresAt IS NULL OR trim(terms.expiresAt) = '' OR datetime(terms.expiresAt) > datetime.realtime())
-                  AND (contract.expiresAt IS NULL OR trim(contract.expiresAt) = '' OR datetime(contract.expiresAt) > datetime.realtime())
-                  AND NOT $writerProfileId IN coalesce(terms['terms.deniedWriters'], [])
-                  AND EXISTS { MATCH (contract)-[:CREATED_BY|CAN_WRITE]->(:Profile {profileId:$writerProfileId}) }
-                  AND EXISTS { MATCH (:Profile {profileId:$recipientId})-[:CREATED_BY]->(terms) }
+                WHERE ${contractWriteAllowed}
                 WITH terms, contract,
-                    ($expectedExternalRevision IS NULL OR coalesce(
-                        terms['terms.externalGrant.revision'] = $expectedExternalRevision
-                        AND terms['terms.externalGrant.hash'] = $expectedExternalHash,
-                        false)) AS externalGrantMatches
+                    ${contractExternalGrantMatches} AS externalGrantMatches
                 CALL {
                     WITH terms, contract, externalGrantMatches
                     WITH terms, contract WHERE NOT externalGrantMatches
@@ -359,8 +355,9 @@ export const createContractCredentialRelationships = async ({
                     (issuer:Profile {profileId:$issuerId})
                 WHERE boost.category IS NULL OR terms['terms.write.credentials.categories.' + boost.category] = true
                 ${testClaimCheck}
+                ${contractWriteKeyClaim ? `MATCH (keyAttempt:ContractWriteKey {id: $keyClaim.id, ownerToken: $keyClaim.ownerToken, credentialId: $credentialId}) WHERE keyAttempt.completedAt IS NULL` : ''}
                 OPTIONAL MATCH (listing:AppStoreListing) WHERE listing.listing_id IN $listingIds
-                WITH terms, contract, credential, boost, issuer, collect(DISTINCT listing) AS listings${referralSelfTestClaim ? ', attempt' : ''}
+                WITH terms, contract, credential, boost, issuer, collect(DISTINCT listing) AS listings${referralSelfTestClaim ? ', attempt' : ''}${contractWriteKeyClaim ? ', keyAttempt' : ''}
                 WHERE size(listings) = size($listingIds)
                 CREATE (credential)-[:${Credential.getRelationshipByAlias('instanceOf').name}]->(boost)
                 CREATE (issuer)-[sent:${Profile.getRelationshipByAlias('credentialSent').name}]->(credential)
@@ -376,6 +373,7 @@ export const createContractCredentialRelationships = async ({
                         transaction.externalGrantHash = terms['terms.externalGrant.hash'])
                 ${termsReferralSnapshotCypher()}
                 CREATE (credential)-[:${Credential.getRelationshipByAlias('issuedViaTransaction').name} {date:$date}]->(transaction)
+                ${contractWriteKeyClaim ? 'SET keyAttempt.completedAt = timestamp(), keyAttempt.expiresAt = timestamp() + 86400000' : ''}
                 ${
                     referralSelfTestClaim
                         ? `CREATE (attempt)-[:ISSUED_TEST_OUTCOME]->(credential)

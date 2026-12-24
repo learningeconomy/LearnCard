@@ -27,6 +27,10 @@ import {
 import { getContractRequestInvite } from '@accesslayer/contract-request-invite/read';
 import { acceptContractRequestOnLiveConsent } from '@helpers/live-referral.helpers';
 import { environment } from '@environment';
+import {
+    reserveContractWriteKey,
+    type ContractWriteKeyClaim,
+} from '@accesslayer/consentflowcontract/contract-write-key';
 import { reserveProfileFieldRevision } from '@accesslayer/profile/update';
 import {
     smartResumeFingerprint,
@@ -1158,24 +1162,29 @@ export const contractsRouter = t.router({
                 summary:
                     'Write credential through signing authority for a DID consented to a contract',
                 description:
-                    'Issues and sends a boost credential via a registered signing authority to a DID that has consented to a contract.',
+                    'Issues and sends a boost credential via a registered signing authority to a DID that has consented to a contract. An optional idempotencyKey (1-256 characters) is scoped to the domain, contract and writer. The same request replays its credential URI for 24 hours after completion, only while current consent and any expectedExternalGrant pass. A changed request or an unconfirmed attempt returns CONFLICT. Cannot be combined with referralSelfTest.',
             },
             requiredScope: 'contracts-data:write',
         })
         .input(
-            z.object({
-                did: z.string(),
-                contractUri: z.string(),
-                boostUri: z.string(),
-                signingAuthority: z.object({
-                    name: z.string(),
-                    endpoint: z.string(),
-                }),
-                /** 'suggest' lands it for the holder to accept even where the app may write. */
-                mode: z.enum(['suggest']).optional(),
-                expectedExternalGrant: ConsentFlowExternalGrantExpectationValidator.optional(),
-                referralSelfTest: ReferralSelfTestIssuanceValidator.optional(),
-            })
+            z
+                .object({
+                    did: z.string(),
+                    contractUri: z.string(),
+                    boostUri: z.string(),
+                    signingAuthority: z.object({
+                        name: z.string(),
+                        endpoint: z.string(),
+                    }),
+                    /** 'suggest' lands it for the holder to accept even where the app may write. */
+                    mode: z.enum(['suggest']).optional(),
+                    expectedExternalGrant: ConsentFlowExternalGrantExpectationValidator.optional(),
+                    referralSelfTest: ReferralSelfTestIssuanceValidator.optional(),
+                    idempotencyKey: z.string().min(1).max(256).optional(),
+                })
+                .refine(input => !input.idempotencyKey || !input.referralSelfTest, {
+                    message: 'Use either idempotencyKey or referralSelfTest, not both.',
+                })
         )
         .output(z.string())
         .mutation(async ({ ctx, input }) => {
@@ -1372,6 +1381,30 @@ export const contractsRouter = t.router({
                 referralSelfTestClaim = attempt.claim;
             }
 
+            let contractWriteKeyClaim: ContractWriteKeyClaim | undefined;
+            if (input.idempotencyKey) {
+                const attempt = await reserveContractWriteKey({
+                    domain: ctx.domain,
+                    contractId: contractDetails.contract.id,
+                    writerProfileId: profile.profileId,
+                    recipientId: otherProfile.profileId,
+                    termsId: terms.id,
+                    expectedVersion: terms.consentedVersion,
+                    boostId: boost.id,
+                    signingAuthority: normalizedSigningAuthority,
+                    mode,
+                    idempotencyKey: input.idempotencyKey,
+                    expectedExternalGrant: input.expectedExternalGrant,
+                });
+                switch (attempt.status) {
+                    case 'complete':
+                        return getCredentialUri(attempt.credentialId, ctx.domain);
+                    case 'claimed':
+                        contractWriteKeyClaim = attempt.claim;
+                        break;
+                }
+            }
+
             // Issue VC with signing authority
             let credential: IssuedCredential;
             try {
@@ -1404,6 +1437,10 @@ export const contractsRouter = t.router({
                 ...(referralSelfTestClaim && {
                     credentialId: referralSelfTestClaim.credentialId,
                     referralSelfTestClaim,
+                }),
+                ...(contractWriteKeyClaim && {
+                    credentialId: contractWriteKeyClaim.credentialId,
+                    contractWriteKeyClaim,
                 }),
             });
         }),
