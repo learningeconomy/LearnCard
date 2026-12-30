@@ -15,6 +15,15 @@ name: OpenID4VC Interop Tests
 # run overrides WALTID_IMAGE_TAG=latest as a canary for upstream
 # drift (e.g. the 2026-08-05 Crypto2 kid-resolution change) without
 # blocking PRs.
+#
+# walt.id issuer unavailable: Docker Hub no longer serves
+# waltid/issuer-api (pulls fail with "pull access denied", repository
+# 404), and waltid/issuer-api2 is a different, OID4VCI 1.0 API. The
+# issuer services are behind the compose profile `waltid-issuer`, and
+# specs that mint from the issuer are skipped with a logged reason.
+# waltid/verifier-api is still published, so the verifier and EUDI
+# checks keep running. See
+# tests/openid4vc-interop-e2e/setup/waltid-issuer-availability.ts.
 
 on:
     pull_request:
@@ -96,4 +105,4 @@ jobs:
             - name: Tear down docker compose
               if: always()
               working-directory: tests/openid4vc-interop-e2e
-              run: docker compose down -v --remove-orphans || true
+              run: docker compose --profile waltid-issuer down -v --remove-orphans || true
