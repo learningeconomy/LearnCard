@@ -6,12 +6,12 @@ root uses the same module, then reads only dev users and `ci-tests` from the fix
 Existing fixture-based compose and CI remain unchanged.
 
 Terraform **>= 1.10** (runner **1.15.8**), AWS **~> 6.0** (lock **6.74.0**),
-Keycloak-org provider **5.11.0**, pinned exactly in root/module/local. See
-[v5.11.0](https://github.com/keycloak/terraform-provider-keycloak/releases/tag/v5.11.0);
+Keycloak-org provider **5.12.0**, pinned exactly in root/module/local. See
+[v5.12.0](https://github.com/keycloak/terraform-provider-keycloak/releases/tag/v5.12.0);
 its acceptance matrix includes 26.8.2. Local apply was originally tested on server
 **26.7.4**. Lockfiles cover linux_amd64, linux_arm64, darwin_arm64. Resource
 arguments were checked against the versioned
-[provider docs](https://github.com/keycloak/terraform-provider-keycloak/tree/v5.11.0/docs).
+[provider docs](https://github.com/keycloak/terraform-provider-keycloak/tree/v5.12.0/docs).
 
 ## Behavior and deliberate environment differences
 
@@ -43,7 +43,7 @@ arguments were checked against the versioned
   `UpdateProfile.processAction`, with no password required. This broker-owned realm
   does not need that completion form; email and names remain optional.
   **Do not make email admin-only:** the `IDP_REVIEW` context would drop broker email.
-  The pinned provider is `keycloak/keycloak` **5.11.0** (not the old mrparkers source)
+  The pinned provider is `keycloak/keycloak` **5.12.0** (not the old mrparkers source)
   and supports `keycloak_required_action`. The fixture includes all 14 default
   actions: 26.7.4's `DefaultExportImportManager` imports a supplied array instead
   of calling `DefaultRequiredActions.addActions` (except its delete-account fallback).
