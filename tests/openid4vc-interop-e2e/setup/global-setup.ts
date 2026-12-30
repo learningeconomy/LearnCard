@@ -10,6 +10,7 @@
  * walt.id running locally and just want to run the specs against it.
  */
 import { execa } from 'execa';
+import { WALTID_ISSUER_AVAILABLE, WALTID_ISSUER_SKIP_REASON } from './waltid-issuer-availability';
 
 // walt.id prefixes OID4VCI metadata routes with `{standardVersion}` —
 // metadata lives at `/draft13/.well-known/openid-credential-issuer`,
@@ -99,16 +100,24 @@ export async function setup() {
     const t0 = performance.now();
 
     if (MANAGE_DOCKER) {
+        // The issuer services sit behind the `waltid-issuer` compose
+        // profile because the image is gone from Docker Hub. Only start
+        // them when the issuer specs are explicitly re-enabled.
+        const profileArgs = WALTID_ISSUER_AVAILABLE ? ['--profile', 'waltid-issuer'] : [];
         console.log('[interop] docker compose up -d ...');
-        await execa('docker', ['compose', '-f', COMPOSE_FILE, 'up', '-d'], {
+        await execa('docker', ['compose', '-f', COMPOSE_FILE, ...profileArgs, 'up', '-d'], {
             stdio: 'inherit',
         });
     } else {
         console.log('[interop] E2E_MANAGE_DOCKER=false — expecting stack already running');
     }
 
+    if (!WALTID_ISSUER_AVAILABLE) {
+        console.warn(WALTID_ISSUER_SKIP_REASON);
+    }
+
     await Promise.all([
-        waitFor('waltid-issuer', isIssuerUp),
+        ...(WALTID_ISSUER_AVAILABLE ? [waitFor('waltid-issuer', isIssuerUp)] : []),
         waitFor('waltid-verifier', isVerifierUp),
         // EUDI cold start can take longer on emulated arm64 — give it
         // a generous timeout. Tests opt out via E2E_SKIP_EUDI=1 if
@@ -118,9 +127,7 @@ export async function setup() {
             : [waitFor('eudi-verifier', isEudiVerifierUp, 180_000)]),
     ]);
 
-    console.log(
-        `[interop] stack ready in ${((performance.now() - t0) / 1000).toFixed(1)}s`
-    );
+    console.log(`[interop] stack ready in ${((performance.now() - t0) / 1000).toFixed(1)}s`);
 
     return async () => {
         if (!MANAGE_DOCKER) {
@@ -129,7 +136,8 @@ export async function setup() {
         }
 
         console.log('[interop] docker compose down ...');
-        await execa('docker', ['compose', '-f', COMPOSE_FILE, 'down', '-v'], {
+        const profileArgs = WALTID_ISSUER_AVAILABLE ? ['--profile', 'waltid-issuer'] : [];
+        await execa('docker', ['compose', '-f', COMPOSE_FILE, ...profileArgs, 'down', '-v'], {
             stdio: 'inherit',
         });
     };
