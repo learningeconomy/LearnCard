@@ -48,7 +48,7 @@
     "devDependencies": {
         "@esbuild-plugins/node-resolve": "^0.1.4",
         "@types/node": "^24.0.0",
-        "@types/react": "^19.3.3",
+        "@types/react": "^19.3.4",
         "aqu": "0.4.3",
         "esbuild": "^0.28.2",
         "shx": "^0.3.4"
